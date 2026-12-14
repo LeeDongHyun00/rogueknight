@@ -2002,8 +2002,19 @@ def part_cape():
         return u, v
 
     def outward(u, v):
+        # true surface normal of the folded outer cloth (finite differences), oriented away from the
+        # body: the lining is offset along it, so it can never poke through the outer layer on fold
+        # flanks or over the shoulders (it used to be offset along a horizontal approximation)
         p, Wd, k = cape_base(u, v)
-        return Vector((2 * k * u / max(Wd, 1e-3), 1.0, 0.0)).normalized()
+        rough = Vector((2 * k * u / max(Wd, 1e-3), 1.0, 0.0)).normalized()
+        h = 1e-3
+        du = cape_point(min(u + h, 1.0), v) - cape_point(max(u - h, -1.0), v)
+        dv = cape_point(u, min(v + h, 1.0)) - cape_point(u, max(v - h, 0.0))
+        n = du.cross(dv)
+        if n.length < 1e-9:
+            return rough
+        n.normalize()
+        return n if n.dot(rough) >= 0 else -n
 
     # vertex table: (i, j, side) -> index; centre column is doubled below the slit
     keys = []
@@ -2024,7 +2035,7 @@ def part_cape():
             ao = 1 - 0.42 * max(0.0, -f) * smoothstep(0.08, 0.5, v)
             ao *= 1 - 0.18 * (1 - smoothstep(0.0, 0.07, v))
             if layer == 1:
-                p = p - n * 0.009
+                p = p - n * 0.008
                 ao *= 0.34
             index[(i, j, side)] = len(mb.v)
             mb.v.append(p)
