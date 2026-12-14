@@ -1,0 +1,17 @@
+{
+  "tracks": [
+    {"id": "CHAR", "goal": "Knight model/rig/anims matching the turnaround sheet; Blender source", "best": "stub capsule", "rounds": 0, "status": "building"},
+    {"id": "ENV", "goal": "Barley field, 석등, 누각, black-sun sky, fog depth", "best": "stub plane", "rounds": 0, "status": "building"},
+    {"id": "MOVE", "goal": "Input (kb/mouse/pad/touch), locomotion, AAA follow camera", "best": "MOVE r1 (0e41f13)", "rounds": 1, "status": "accepted r1"},
+    {"id": "RENDER", "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res", "best": "direct render", "rounds": 0, "status": "building"},
+    {"id": "BOSS", "goal": "일식의 수호자 model/anims/attacks", "best": "none", "rounds": 0, "status": "building"}
+  ],
+  "rounds": [
+    {"id": "R1", "track": "MOVE", "candidate": "MOVE r1 (0e41f13)", "against": "v0 stub", "verdict": "blind pairs: candidate 6, best 0, tie 6 (12 pairs)", "smoke": "18/18 (was 17/18)", "accepted": true, "gap": "Critic: subject is a placeholder capsule, environment empty — owned by CHAR/ENV tracks already in progress. Camera-specific note: hero_front never showed a true front view; contact shadow drops out (stub world shadow frustum)."}
+  ],
+  "open": [
+    "Walk framing: knight fills ~55% of frame height at 3.8 m / FOV 50 — reference video keeps the character ~35–40% (lower third). Revisit after the real knight lands.",
+    "Camera treats colliders as infinitely tall (pulls in for short props)."
+  ],
+  "next": ["Integrate CHAR, ENV, RENDER as they land; judge each blind against the current best."]
+}

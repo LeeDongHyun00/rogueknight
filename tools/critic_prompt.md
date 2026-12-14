@@ -23,7 +23,8 @@ lighting, atmosphere & color grade [20], technical cleanliness (aliasing, z-figh
 clipping, broken shading, obvious placeholder art) [15].
 
 Process: Read every pair image (and the target_look images). For each pair decide X, Y or tie with a
-one-line reason. Then give an overall winner. Then, for the overall WINNER, name the SINGLE largest
+one-line reason. X/Y are assigned independently and randomly for EACH pair, so never aggregate
+labels across pairs. Then, considering the stronger image of each pair, name the SINGLE largest
 quality gap between it and the target look — the one change that would most raise perceived quality —
 precisely and actionably (what is wrong, where in the frame, what it should look like instead).
 Also list up to 3 secondary issues and any functional red flags (character missing, frozen
@@ -33,8 +34,7 @@ Reply in exactly this format:
 PAIRS:
 NN_view: X|Y|tie — reason
 ...
-OVERALL: X|Y|tie (confidence: low|medium|high)
-SCORES: X=<0-100> Y=<0-100>
+CONFIDENCE: low|medium|high
 LARGEST_GAP: <one paragraph>
 SECONDARY: <bullets>
 RED_FLAGS: <bullets or none>
