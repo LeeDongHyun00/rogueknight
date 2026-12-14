@@ -470,75 +470,116 @@ def build_cloth_textures(N=1024):
         metal[sl] = metal[sl] * (1 - mask) + 0.75 * mask
         hgt[sl] = hgt[sl] + mask * 0.9
 
-    # ---------------- cape (512 x 1024): crimson coarse weave, emblem, ragged hem (alpha)
+    # ---------------- cape (512 x 1024): heavy coarse-woven crimson, gold-thread emblem, ragged hem (alpha)
+    # Read at game distance: big low-frequency tone (plaid thread groups, mottling, slubs) on top of
+    # a coarse 6 px yarn weave; the emblem is raised satin-stitched metallic gold with a dark couching
+    # outline so it separates from the red under rim light.
     sl = rsl(C_CAPE, H, W)
     h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
-    wh, tid, over = weave(h, w, 5, rng, 0.35)
+    wh, tid, over = weave(h, w, 6, rng, 0.5)
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     v = 1.0 - ys / h          # cape param: 0 top .. 1 bottom
     u = xs / w                # 0 right edge .. 1 left edge (cape u=-1..1)
     mott = value_noise(h, w, 60, rng, 4)
-    top_c, bot_c = np.array([0.56, 0.085, 0.095]), np.array([0.33, 0.05, 0.06])
-    base = top_c * (1 - v[..., None] ** 1.3) + bot_c * (v[..., None] ** 1.3)
-    tcol = base * (0.78 + 0.34 * tid[..., None]) * (0.72 + 0.4 * mott[..., None]) * (0.8 + 0.3 * wh[..., None])
-    # subtle plaid: darker thread groups
-    xg = (np.floor(xs / 5) % 17 == 0) | (np.floor(ys / 5) % 19 == 0)
-    tcol = np.where(xg[..., None], tcol * 0.88, tcol)
+    blot = value_noise(h, w, 170, rng, 2)
+    top_c, bot_c = np.array([0.66, 0.075, 0.07]), np.array([0.46, 0.045, 0.05])
+    base = top_c * (1 - v[..., None] ** 1.2) + bot_c * (v[..., None] ** 1.2)
+    # coarse plaid: groups of darker threads (warp and weft) + a thin lighter tracer line
+    gx = (xs / 6.0) % 13.0
+    gy = (ys / 6.0) % 15.0
+    band = np.maximum(((gx > 0.0) & (gx < 3.0)).astype(np.float32), ((gy > 0.0) & (gy < 3.0)).astype(np.float32))
+    both = ((gx < 3.0) & (gy < 3.0)).astype(np.float32)
+    tracer = (((gx > 7.0) & (gx < 8.0)) | ((gy > 8.0) & (gy < 9.0))).astype(np.float32)
+    shade = (1 - 0.30 * band - 0.12 * both + 0.16 * tracer)
+    # slubs: irregular thick weft threads that catch the light
+    slub = np.zeros((h, w), np.float32)
+    for _ in range(260):
+        yy = int(rng.random() * h)
+        x0 = rng.random() * w
+        L = 20 + rng.random() * 90
+        x1 = int(min(w, x0 + L))
+        x0 = int(x0)
+        k = (rng.random() - 0.4) * 0.5
+        slub[max(0, yy - 1):yy + 2, x0:x1] += k
+    tcol = base * (0.72 + 0.4 * tid[..., None]) * (0.75 + 0.38 * mott[..., None]) * (0.82 + 0.3 * wh[..., None])
+    tcol = tcol * shade[..., None] * (0.88 + 0.24 * blot[..., None]) * (1 + slub[..., None])
     col[sl] = np.concatenate([tcol, np.ones((h, w, 1))], -1)
-    rough[sl] = 0.86 + 0.1 * mott
-    hgt[sl] = wh
-    # emblem: gold ring (eclipse) + barley sheaves + thread lines running down
+    rough[sl] = 0.84 + 0.12 * mott
+    hgt[sl] = wh * 1.25 + slub * 0.8 - band * 0.15
+    # emblem: gold ring (eclipse, open at the top-left like the reference) + barley sheaves + hanging threads
     cv = Canvas(h, w)
-    ecx, ecy = w * 0.5, h * (1 - 0.205)
-    rx, ry = 74, 56
+    ecx, ecy = w * 0.5, h * (1 - 0.215)
+    rx, ry = 78, 62
     pts = []
-    for i in range(121):
-        a = -math.pi / 2 + 0.22 + i / 120 * (2 * math.pi - 0.44)
+    for i in range(141):
+        a = -math.pi / 2 + 0.30 + i / 140 * (2 * math.pi - 0.60)
         pts.append((ecx + rx * math.cos(a), ecy + ry * math.sin(a)))
-    cv.poly(pts, 11)
+    cv.poly(pts, 15)
     for side in (-1, 1):
-        for k, (a0, L, gw) in enumerate(((2.25, 98, 8.0), (2.62, 108, 8.5), (2.98, 100, 8.0), (3.35, 84, 7.0))):
+        for k, (a0, L, gw) in enumerate(((2.25, 104, 9.5), (2.62, 116, 10.0), (2.98, 108, 9.5), (3.35, 90, 8.5))):
             ang = a0 if side < 0 else math.pi - a0
-            bx = ecx + side * (rx * 0.82)
-            by = ecy - ry * 0.55
-            barley(cv, bx, by, ang, L, gw, 3.0, 6, True, curve=0.10 * -side)
-    for k, (dx, L) in enumerate(((-21, 150), (-14, 205), (-7, 250), (0, 290), (7, 240), (14, 195), (21, 140))):
+            bx = ecx + side * (rx * 0.84)
+            by = ecy - ry * 0.5
+            barley(cv, bx, by, ang, L, gw, 4.0, 6, True, curve=0.10 * -side)
+    for k, (dx, L) in enumerate(((-24, 150), (-16, 215), (-8, 265), (0, 310), (8, 255), (16, 205), (24, 145))):
         x = ecx + dx * 1.3
         y0 = ecy - ry - 2
-        cv.seg(x, y0 + 8, x, y0 - L, 3.2)
-        cv.ellipse(x, y0 - L - 3, 3.5, 3.5)
-    gold_thread(sl, cv.m, wh)
-    # ragged hem / tears / fringe (alpha)
+        cv.seg(x, y0 + 10, x, y0 - L, 4.2)
+        cv.ellipse(x, y0 - L - 4, 4.8, 4.8)
+    m = np.clip(cv.m, 0, 1)
+    # dark couching outline around the gold so it reads against the red
+    pad = np.zeros_like(m)
+    for dy in range(-4, 5, 2):
+        for dx in range(-4, 5, 2):
+            pad = np.maximum(pad, np.roll(np.roll(m, dy, 0), dx, 1))
+    outline = np.clip(pad - m, 0, 1)
+    c = col[sl]
+    c[..., :3] *= (1 - 0.55 * outline[..., None])
+    col[sl] = c
+    # satin stitches: fine diagonal ridges inside the gold for glints
+    stitch = 0.5 + 0.5 * np.sin((xs + ys) * 1.9)
+    c = col[sl]
+    gold_c = np.array([1.0, 0.76, 0.34], np.float32) * (0.78 + 0.3 * stitch[..., None]) * (0.9 + 0.15 * mott[..., None])
+    c[..., :3] = c[..., :3] * (1 - m[..., None]) + gold_c * m[..., None]
+    col[sl] = c
+    rough[sl] = rough[sl] * (1 - m) + (0.26 + 0.12 * stitch) * m
+    metal[sl] = metal[sl] * (1 - m) + 1.0 * m
+    hgt[sl] = hgt[sl] * (1 - m) + m * (1.5 + 0.35 * stitch) - outline * 0.3
+    # ragged hem: sides hang longer than the middle (the back slit is in the geometry), torn notches,
+    # long fringe threads (alpha)
     un = np.linspace(0, 1, w)
-    n1d = value_noise(1, w, 18, rng, 3)[0]
-    cut = 0.958 - 0.05 * n1d
-    for (uc, dep, wid) in ((0.5, 0.10, 0.045), (0.12, 0.075, 0.05), (0.31, 0.05, 0.035), (0.67, 0.065, 0.04),
-                           (0.84, 0.045, 0.03), (0.22, 0.035, 0.02), (0.58, 0.035, 0.02), (0.95, 0.065, 0.05)):
-        cut -= dep * np.clip(1 - np.abs(un - uc) / wid, 0, 1) ** 1.4
-    cut += 0.03 * np.clip(1 - np.abs(un - 0.07) / 0.06, 0, 1)   # long point at one corner
-    cutv = cut[None, :] + (value_noise(h, w, 3, rng, 1) - 0.5) * 0.012
+    n1d = value_noise(1, w, 14, rng, 3)[0]
+    n2d = value_noise(1, w, 4, rng, 1)[0]
+    cut = 0.975 - 0.045 * n1d - 0.03 * (n2d - 0.5) - 0.05 * np.clip(1 - np.abs(un - 0.5) / 0.30, 0, 1) ** 1.5
+    for (uc, dep, wid) in ((0.13, 0.085, 0.045), (0.30, 0.06, 0.03), (0.40, 0.045, 0.02), (0.62, 0.05, 0.025),
+                           (0.71, 0.075, 0.04), (0.86, 0.05, 0.03), (0.22, 0.035, 0.015), (0.95, 0.06, 0.035)):
+        cut -= dep * np.clip(1 - np.abs(un - uc) / wid, 0, 1) ** 1.3
+    cut += 0.02 * np.clip(1 - np.abs(un - 0.04) / 0.05, 0, 1)   # long points at the outer corners
+    cut += 0.02 * np.clip(1 - np.abs(un - 0.97) / 0.04, 0, 1)
+    cutv = cut[None, :] + (value_noise(h, w, 3, rng, 1) - 0.5) * 0.014
     alpha = (v < cutv).astype(np.float32)
-    # fringe threads
+    # fringe threads hanging from the torn edge
     fr = Canvas(h, w)
     for x in range(1, w - 1, 2):
-        if rng.random() < 0.55:
+        if rng.random() < 0.6:
             c0 = cut[x]
-            L = rng.random() * 0.035
-            fr.seg(x, (1 - c0) * h + 2, x + rng.normal() * 2, (1 - c0 - L) * h, 1.3, 0.5)
+            L = 0.008 + rng.random() * 0.05
+            fr.seg(x, (1 - c0) * h + 2, x + rng.normal() * 2.5, (1 - c0 - L) * h, 1.4, 0.5)
     alpha = np.maximum(alpha, fr.m)
     # side fray
-    e = 0.006 + 0.012 * value_noise(h, 1, 20, rng, 2)[:, 0]
+    e = 0.006 + 0.014 * value_noise(h, 1, 20, rng, 2)[:, 0]
     alpha *= ((u > e[:, None]) & (u < 1 - e[:, None])).astype(np.float32)
-    # holes near the bottom
+    # moth / battle holes near the bottom
     ho = Canvas(h, w)
-    for _ in range(9):
-        hx, hy = rng.random() * w, (0.05 + rng.random() * 0.07) * h
-        ho.ellipse(hx, hy, 3 + rng.random() * 6, 2 + rng.random() * 5, rng.random() * 3)
+    for _ in range(7):
+        hx, hy = rng.random() * w, (0.06 + rng.random() * 0.07) * h
+        ho.ellipse(hx, hy, 3 + rng.random() * 5, 2 + rng.random() * 4, rng.random() * 3)
     alpha *= 1 - (ho.m > 0.5)
-    # darken worn edges
-    edge = np.clip(1 - (cutv - v) / 0.05, 0, 1) * (v > 0.6)
+    # darken / bleach worn edges near the hem and the outer sides
+    edge = np.clip(1 - (cutv - v) / 0.07, 0, 1) * (v > 0.55)
+    side = np.clip(1 - np.minimum(u, 1 - u) / 0.04, 0, 1)
     c = col[sl]
-    c[..., :3] *= (1 - 0.45 * edge[..., None])
+    c[..., :3] *= (1 - 0.5 * edge[..., None]) * (1 - 0.25 * side[..., None])
     c[..., 3] = alpha
     col[sl] = c
 
@@ -617,7 +658,8 @@ def build_plume_texture(w=256, h=1024):
             m = cv.m
             shade = (0.80 + rng.random() * 0.16) if layer == 0 else (0.9 + rng.random() * 0.1)
             tint = np.array([1.0, 0.985, 0.955]) * shade
-            c = tint[None, None, :] * (0.82 + 0.18 * (1 - np.clip((ys - 0.75) * 3, 0, 1)))[..., None]
+            # root-to-tip: shadowed grey-cream at the crest ring, bright off-white along the fall
+            c = tint[None, None, :] * (0.62 + 0.38 * (1 - np.clip((ys - 0.62) * 2.6, 0, 1)))[..., None]
             rgb = rgb * (1 - m[..., None]) + c * m[..., None]
             alpha = np.maximum(alpha, m)
     # soft strand gaps: keep a few see-through slits, solid near the root
@@ -671,7 +713,7 @@ def build_textures():
 # Materials
 # =============================================================================================
 def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1), metallic=0.0, roughness=0.5,
-                  emission=None, emission_strength=0.0, alpha_clip=False, normal_strength=1.0):
+                  emission=None, emission_strength=0.0, alpha_clip=False, normal_strength=1.0, vcol=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -691,7 +733,21 @@ def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1),
         t.image = base
         t.location = (-500, y)
         t.label = 'Base Color'
-        nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+        if vcol:
+            # base colour x vertex colour 'Col' (cape lining darkening and fold occlusion; white elsewhere)
+            va = nt.nodes.new('ShaderNodeVertexColor')
+            va.layer_name = 'Col'
+            va.location = (-500, y + 220)
+            mix = nt.nodes.new('ShaderNodeMix')
+            mix.data_type = 'RGBA'
+            mix.blend_type = 'MULTIPLY'
+            mix.location = (-150, y + 100)
+            mix.inputs['Factor'].default_value = 1.0
+            nt.links.new(t.outputs['Color'], mix.inputs[6])
+            nt.links.new(va.outputs['Color'], mix.inputs[7])
+            nt.links.new(mix.outputs[2], bsdf.inputs['Base Color'])
+        else:
+            nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
         if alpha_clip:
             rnd = nt.nodes.new('ShaderNodeMath')
             rnd.operation = 'ROUND'
@@ -740,7 +796,7 @@ def build_materials():
     return {
         'armor': make_material('M_Armor', a_base, a_orm, a_nrm, normal_strength=0.8),
         'gold': make_material('M_Gold', color=(0.80, 0.56, 0.24, 1), metallic=1.0, roughness=0.27),
-        'cloth': make_material('M_Cloth', c_base, c_orm, c_nrm, alpha_clip=True, normal_strength=1.0),
+        'cloth': make_material('M_Cloth', c_base, c_orm, c_nrm, alpha_clip=True, normal_strength=1.0, vcol=True),
         'plume': make_material('M_Plume', p_base, color=(1, 1, 1, 1), roughness=0.55, alpha_clip=True),
         'visor': make_material('M_Visor', color=(0.02, 0.05, 0.04, 1), roughness=0.3,
                                emission=(0.38, 1.0, 0.78, 1), emission_strength=5.0),
@@ -753,20 +809,39 @@ def build_materials():
 # Cape surface: u in [-1, 1] (-1 = knight's right side / -X), v in [0, 1] top -> hem.
 CAPE_KEYS = [  # v, z, y_center, half_width, wrap(k)
     (0.00, 1.515, 0.120, 0.205, 0.105),
-    (0.10, 1.375, 0.158, 0.245, 0.050),
-    (0.25, 1.165, 0.190, 0.285, 0.045),
-    (0.50, 0.860, 0.262, 0.335, 0.050),
-    (0.75, 0.560, 0.345, 0.375, 0.065),
-    (1.00, 0.250, 0.405, 0.410, 0.075),
+    (0.10, 1.375, 0.158, 0.250, 0.060),
+    (0.25, 1.165, 0.192, 0.292, 0.050),
+    (0.50, 0.860, 0.262, 0.340, 0.048),
+    (0.75, 0.560, 0.342, 0.380, 0.052),
+    (1.00, 0.250, 0.400, 0.415, 0.058),
 ]
+CAPE_SLIT_V = 21 / 34      # the back slit runs from here down to the hem
+CAPE_SLIT_GAP = 0.075      # half-opening at the hem (cape u units)
 
 
-def cape_point(u, v):
+def cape_fold(u, v):
+    """Signed fold profile (-1 valley .. +1 ridge) and its amplitude in metres. Ridges at the centre
+    (where the slit opens) and fanning out from the shoulder blades toward the hem."""
+    uf = u * (0.82 + 0.18 * v)
+    f = math.cos(math.pi * 3.0 * uf) + 0.38 * math.sin(math.pi * 5.3 * uf + 0.6 + 0.9 * v) + 0.18 * math.sin(math.pi * 9.1 * uf + 2.0)
+    f = max(-1.0, min(1.0, f / 1.2))
+    f = math.copysign(abs(f) ** 0.8, f)
+    amp = 0.003 + 0.040 * smoothstep(0.06, 0.95, v) ** 1.1
+    return f, amp
+
+
+def cape_base(u, v):
     z, yc, Wd, k = interp_keys([(c[0], c[1:]) for c in CAPE_KEYS], v)
-    x = Wd * u
-    y = yc - k * u * u
-    y += 0.017 * smoothstep(0.04, 0.6, v) * math.sin(u * math.pi * 3.3 + 0.7 + v * 0.8)
-    return Vector((x, y, z))
+    return Vector((Wd * u, yc - k * u * u, z)), Wd, k
+
+
+def cape_point(u, v, fold=True):
+    p, Wd, k = cape_base(u, v)
+    if fold:
+        f, amp = cape_fold(u, v)
+        n = Vector((2 * k * u / max(Wd, 1e-3), 1.0, 0.0)).normalized()
+        p = p + n * (f * amp)
+    return p
 
 
 SKIRT_TOP = 1.142
@@ -788,9 +863,9 @@ def skirt_point(a, v, pleat=True):
 
 
 SKIRT_CHAINS = {'FL': 0.62, 'FR': -0.62, 'L': 1.55, 'R': -1.55, 'BL': 2.35, 'BR': -2.35, 'B': math.pi}
-CAPE_COLS = {'R': -0.62, 'M': 0.0, 'L': 0.62}
-PLUME_PTS = [(0, 0.036, 1.866), (0, 0.090, 1.935), (0, 0.180, 1.950), (0, 0.262, 1.885), (0, 0.305, 1.755),
-             (0, 0.318, 1.600), (0, 0.312, 1.420)]
+CAPE_COLS = {'RR': -0.78, 'R': -0.26, 'L': 0.26, 'LL': 0.78}
+PLUME_PTS = [(0, 0.030, 1.872), (0, 0.070, 1.980), (0, 0.160, 2.025), (0, 0.255, 1.975), (0, 0.320, 1.840),
+             (0, 0.352, 1.650), (0, 0.360, 1.450)]
 TASSEL_PTS = [(0.062, -0.128, 1.092), (0.062, -0.165, 0.935), (0.062, -0.21, 0.735)]
 SCAB_TOP = Vector((0.262, -0.085, 1.075))
 SCAB_TIP = Vector((0.445, 0.300, 0.455))
@@ -828,7 +903,7 @@ def bone_table():
         add('foot_' + s, (0.11 * sg, 0.02, 0.095), (0.115 * sg, -0.115, 0.03), 'shin_' + s, True)
         add('toe_' + s, (0.115 * sg, -0.115, 0.03), (0.115 * sg, -0.19, 0.025), 'foot_' + s, True)
     for col, u in CAPE_COLS.items():
-        pts = [cape_point(u, k / 5) for k in range(6)]
+        pts = [cape_point(u, k / 5, fold=False) for k in range(6)]
         for k in range(5):
             add('cape_%s_%02d' % (col, k + 1), pts[k], pts[k + 1], 'spine_03' if k == 0 else 'cape_%s_%02d' % (col, k), k > 0)
         add('cape_%s_end' % col, pts[5], pts[5] + (pts[5] - pts[4]).normalized() * 0.05, 'cape_%s_05' % col, True, False)
@@ -949,6 +1024,7 @@ class MB:
     def __init__(self):
         self.v, self.f, self.uv, self.w = [], [], [], []
         self.n = None
+        self.col = None  # optional per-vertex RGBA (multiplies M_Cloth base colour; white elsewhere)
 
     def _w(self, W, i, j, p):
         if callable(W):
@@ -1041,6 +1117,11 @@ def finalize(name, mb, mat, mirror=False, subsurf=0, solidify=0.0, sharp=None, s
             flat.extend(uv)
     uvl.data.foreach_set('uv', flat)
     me.materials.append(MATS[mat])
+    ca = me.color_attributes.new(name='Col', type='FLOAT_COLOR', domain='POINT')
+    cols_ = mb.col if mb.col is not None else [(1.0, 1.0, 1.0, 1.0)] * len(mb.v)
+    ca.data.foreach_set('color', [c for rgba in cols_ for c in rgba])
+    me.color_attributes.active_color = ca
+    me.color_attributes.render_color_index = 0
     obj = bpy.data.objects.new(name, me)
     COLL.objects.link(obj)
     groups = {}
@@ -1311,18 +1392,18 @@ def part_plume():
 
     mb = MB()
     mb.n = []
-    ncards = 170
+    ncards = 230
     for c in range(ncards):
         Lk = 0.62 + 0.38 * rng.random() ** 0.5
-        a = rng.normal() * 0.8
-        b = rng.normal() * 0.55
+        a = rng.normal() * 0.62
+        b = rng.normal() * 0.62
         r0 = rng.random() * 0.010
         r0a = rng.random() * 6.283
         twist0 = rng.normal() * 0.9
         twist1 = rng.normal() * 0.7
         ph = rng.random() * 6.283
         wav = 0.004 + rng.random() * 0.007
-        width0 = 0.030 + rng.random() * 0.024
+        width0 = 0.018 + rng.random() * 0.016
         u0 = rng.random() * 0.62
         sag = rng.normal() * 0.02
         nseg = 10
@@ -1334,7 +1415,8 @@ def part_plume():
             p, T = curve(s)
             lat = Vector((1, 0, 0))
             nn = T.cross(lat).normalized()
-            spread = 0.012 + 0.10 * s ** 0.8
+            # gathered tight in the crest ring, a narrow horsehair tail that only fans a little at the tip
+            spread = 0.008 + 0.034 * s ** 0.9 + 0.03 * smoothstep(0.7, 1.0, s)
             off = lat * (a * spread + wav * math.sin(11 * s + ph) * s * 3) + nn * (b * spread * 0.55 + sag * s * s)
             off += (lat * math.cos(r0a) + nn * math.sin(r0a)) * r0 * (1 - s)
             p = p + off
@@ -1870,35 +1952,98 @@ def part_legs():
 
 
 def part_cape():
+    """Outer cloth + an inner lining layer (darker via vertex colour, so the back of the cape never shows
+    the bright outer face), with geometric folds and a back slit from CAPE_SLIT_V to the hem. Two
+    vertex copies along the slit: the right flap is skinned to the R columns, the left flap to L."""
     mb = MB()
-    nu, nv = 22, 28
-    rows = [[cape_point(-1 + 2 * i / nu, j / nv) for i in range(nu + 1)] for j in range(nv + 1)]
+    mb.col = []
+    nu, nv = 26, 34
+    ic = nu // 2
+    js = int(round(CAPE_SLIT_V * nv))
     cols = sorted(CAPE_COLS.items(), key=lambda kv: kv[1])
+    e = 0.003
+    u0, v0, u1, v1 = (C_CAPE[0] + e, C_CAPE[3] - e, C_CAPE[2] - e, C_CAPE[1] + e)
 
-    def W(i, j, p):
-        u, v = -1 + 2 * i / nu, j / nv
-        # column interpolation
+    def col_weights(u, v):
         if u <= cols[0][1]:
-            cw = [(cols[0][0], 1.0)]
-        elif u >= cols[-1][1]:
-            cw = [(cols[-1][0], 1.0)]
-        else:
-            k = 0
-            while cols[k + 1][1] < u:
-                k += 1
-            f = (u - cols[k][1]) / (cols[k + 1][1] - cols[k][1])
-            cw = [(cols[k][0], 1 - f), (cols[k + 1][0], f)]
+            return [(cols[0][0], 1.0)]
+        if u >= cols[-1][1]:
+            return [(cols[-1][0], 1.0)]
+        k = 0
+        while cols[k + 1][1] < u:
+            k += 1
+        f = (u - cols[k][1]) / (cols[k + 1][1] - cols[k][1])
+        return [(cols[k][0], 1 - f), (cols[k + 1][0], f)]
+
+    def W(u, v, side):
+        cw = col_weights(u, v)
+        if side and abs(u) < CAPE_COLS['L']:
+            sp = smoothstep(CAPE_SLIT_V - 0.12, CAPE_SLIT_V + 0.08, v)
+            own = 'R' if side == 'R' else 'L'
+            d = {}
+            for c, cf in cw:
+                d[c] = d.get(c, 0) + cf * (1 - sp)
+            d[own] = d.get(own, 0) + sp
+            cw = list(d.items())
         out = {}
         for c, cf in cw:
             for bn, bw in chain_weights(['cape_%s_%02d' % (c, n + 1) for n in range(5)], v).items():
                 out[bn] = out.get(bn, 0) + bw * cf
-        top = 1 - smoothstep(0.0, 0.08, v)
+        top = 1 - smoothstep(0.0, 0.12, v)
         out = {k2: w2 * (1 - top) for k2, w2 in out.items()}
         out['spine_03'] = out.get('spine_03', 0) + top
         return out
-    e = 0.003
-    mb.grid(rows, rect=(C_CAPE[0] + e, C_CAPE[3] - e, C_CAPE[2] - e, C_CAPE[1] + e), W=W)
-    finalize('Cape', mb, 'cloth')
+
+    def place(i, j, side):
+        u, v = -1 + 2 * i / nu, j / nv
+        if v > CAPE_SLIT_V and side:
+            gap = CAPE_SLIT_GAP * smoothstep(CAPE_SLIT_V, 1.0, v) ** 1.2
+            u = -1 + (u + 1) * (1 - gap) if side == 'R' else 1 - (1 - u) * (1 - gap)
+        return u, v
+
+    def outward(u, v):
+        p, Wd, k = cape_base(u, v)
+        return Vector((2 * k * u / max(Wd, 1e-3), 1.0, 0.0)).normalized()
+
+    # vertex table: (i, j, side) -> index; centre column is doubled below the slit
+    keys = []
+    for j in range(nv + 1):
+        for i in range(nu + 1):
+            if i == ic and j >= js:
+                keys += [(i, j, 'R'), (i, j, 'L')]
+            else:
+                keys.append((i, j, 'R' if i < ic else ('L' if i > ic else None)))
+    for layer in (0, 1):
+        base = len(mb.v)
+        index = {}
+        for (i, j, side) in keys:
+            u, v = place(i, j, side)
+            p = cape_point(u, v)
+            f, amp = cape_fold(u, v)
+            n = outward(u, v)
+            ao = 1 - 0.42 * max(0.0, -f) * smoothstep(0.08, 0.5, v)
+            ao *= 1 - 0.18 * (1 - smoothstep(0.0, 0.07, v))
+            if layer == 1:
+                p = p - n * 0.009
+                ao *= 0.34
+            index[(i, j, side)] = len(mb.v)
+            mb.v.append(p)
+            mb.w.append(W(u, v, side))
+            mb.col.append((ao, ao, ao, 1.0))
+
+        def vid(i, j, fside):
+            k = (i, j, fside) if (i == ic and j >= js) else (i, j, 'R' if i < ic else ('L' if i > ic else None))
+            return index[k]
+        for j in range(nv):
+            for i in range(nu):
+                fside = 'R' if i < ic else 'L'
+                f = [vid(i, j, fside), vid(i + 1, j, fside), vid(i + 1, j + 1, fside), vid(i, j + 1, fside)]
+                q = [(i / nu, j / nv), ((i + 1) / nu, j / nv), ((i + 1) / nu, (j + 1) / nv), (i / nu, (j + 1) / nv)]
+                if layer == 1:
+                    f, q = f[::-1], q[::-1]
+                mb.f.append(f)
+                mb.uv.append([(u0 + (u1 - u0) * a_, v0 + (v1 - v0) * b_) for a_, b_ in q])
+    finalize('Cape', mb, 'cloth', recalc=False)
 
 
 def part_pendant():
@@ -2300,7 +2445,7 @@ def idle_params(t):
         P[s + '_clav_e'] = (1.2 * b + 1.0) * D2R
         P[s + '_clav_f'] = 2 * D2R
         P[s + '_flex'] = (4.0 + 1.5 * math.sin(w + 1.0 + sg)) * D2R
-        P[s + '_abd'] = 8.0 * D2R
+        P[s + '_abd'] = (13.0 if s == 'L' else 8.0) * D2R   # left arm held clear of the sword hilt
         P[s + '_twist'] = 6 * D2R
         P[s + '_el'] = (17.0 + 2.0 * b) * D2R
         P[s + '_pron'] = 10 * D2R
@@ -2903,7 +3048,7 @@ def export_glb():
         export_optimize_animation_size=False, export_anim_slide_to_zero=True,
         export_def_bones=False, export_leaf_bone=False, export_skins=True, export_morph=False,
         export_image_format='WEBP', export_image_quality=88, export_tangents=False, export_yup=True,
-        export_vertex_color='NONE', export_rest_position_armature=True, export_reset_pose_bones=True)
+        export_vertex_color='MATERIAL', export_rest_position_armature=True, export_reset_pose_bones=True)
     for o in (j_body, j_sword):
         me = o.data
         bpy.data.objects.remove(o)

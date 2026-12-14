@@ -22,7 +22,7 @@ const DEFAULT_SETTINGS = {
   tonemap: 'aces',                      // 'aces' | 'agx'
   hueProtect: 0.85,                     // keep hue of bright cool emissives (jade)
   whiteBalance: [1.06, 1.0, 0.9],       // linear multipliers (warm)
-  lift: [-0.012, 0.004, 0.032],         // display-space: teal-indigo shadows
+  lift: [-0.014, -0.004, 0.02],         // display-space: teal-indigo shadows
   gamma: [1.0, 1.0, 0.98],
   gain: [1.03, 1.0, 0.95],              // amber highlights
   shadowTint: [0.84, 0.96, 1.16],
@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS = {
   splitStrength: 0.85,
   saturation: 1.1,
   highlightSat: 1.06,
-  contrast: 0.28,
+  contrast: 0.36,
   aoStrength: 0.85,
   aoRadius: 0.8,
   aoThickness: 0.9,
@@ -40,7 +40,7 @@ const DEFAULT_SETTINGS = {
   bloomThreshold: 1.6,
   bloomKnee: 0.8,
   bloomScatter: 0.55,
-  raysStrength: 0.9,
+  raysStrength: 1.1,
   raysTint: [1.0, 0.78, 0.5],
   raysThreshold: 0.9,
   raysRadius: 0.4,
@@ -51,10 +51,22 @@ const DEFAULT_SETTINGS = {
   vignette: 0.3,
   grain: 0.022,
   chromatic: 0.008,
+  contactStrength: 0.55,                // blob contact shadows under knight / enemies / boss
+  fieldDesat: 0.36,                     // desaturation of hot orange/gold surfaces (barley)
+  fieldDarken: 0.55,                    // their mid-value compression (sheen above fieldHi is kept)
+  fieldHi: 0.75,
+  hazeColor: [0.07, 0.085, 0.14],       // cool slate haze (linear)
+  hazeAmount: 0.38,
+  hazeStart: 14,
+  hazeEnd: 140,
+  heroLift: 0.12,
+  nightDarken: 0.62,                    // 'light and darkness of the eclipse': dim, unlit areas sink further
+  nightKnee: 0.4,
   mbShutter: 0.5,                       // fraction of a 60 Hz frame
   mbMax: 0.035,                         // max blur length (uv)
 };
 
+const MAX_CASTERS = 8;
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export function createPost(ctx, world) {
@@ -62,7 +74,7 @@ export function createPost(ctx, world) {
   const P = quality.post || {};
   const fx = {
     ao: !!P.ao, bloom: !!P.bloom, godRays: P.godRays !== false, motionBlur: !!P.motionBlur,
-    smaa: P.aa === 'smaa', fxaa: P.aa === 'fxaa', grain: P.grain !== false, chromatic: !!P.chromatic, vignette: P.vignette !== false,
+    smaa: P.aa === 'smaa', fxaa: P.aa === 'fxaa', integrate: P.integrate !== false, grain: P.grain !== false, chromatic: !!P.chromatic, vignette: P.vignette !== false,
   };
   const settings = { ...DEFAULT_SETTINGS };
 
@@ -144,6 +156,10 @@ export function createPost(ctx, world) {
     gain: { value: new THREE.Vector3() }, shadowTint: { value: new THREE.Vector3() }, highlightTint: { value: new THREE.Vector3() },
     splitStrength: { value: 1 }, saturation: { value: 1 }, contrast: { value: 0 }, highlightSat: { value: 1 },
     reproj: { value: new THREE.Matrix4() }, mbAmount: { value: 0 }, mbMax: { value: 0.03 },
+    invViewProj: { value: new THREE.Matrix4() }, casters: { value: Array.from({ length: MAX_CASTERS }, () => new THREE.Vector4()) },
+    casterOffset: { value: new THREE.Vector2() }, contactStrength: { value: 0.6 },
+    fieldDesat: { value: 0 }, fieldDarken: { value: 1 }, fieldHi: { value: 1 },
+    hazeColor: { value: new THREE.Vector3() }, hazeAmount: { value: 0 }, hazeRange: { value: new THREE.Vector2(15, 150) }, heroLift: { value: 0 }, nightDarken: { value: 1 }, nightKnee: { value: 0.4 },
   };
   const compositeMat = mat(S.compositeFrag, cu);
 
@@ -156,7 +172,7 @@ export function createPost(ctx, world) {
   const smaa = new SMAAPass();
 
   // ?postdbg=ao|bloom|rays shows that buffer instead of the graded image (dev aid)
-  let debugView = { ao: 1, bloom: 2, rays: 3 }[ctx.params && ctx.params.get && ctx.params.get('postdbg')] || 0;
+  let debugView = { ao: 1, bloom: 2, rays: 3, hero: 4, luma: 5 }[ctx.params && ctx.params.get && ctx.params.get('postdbg')] || 0;
   function applyDefines() {
     const setD = (m, d) => {
       let changed = false;
@@ -166,7 +182,7 @@ export function createPost(ctx, world) {
     setD(compositeMat, {
       USE_AO: fx.ao ? 1 : 0, USE_BLOOM: fx.bloom ? 1 : 0, USE_RAYS: fx.godRays ? 1 : 0,
       MOTION_BLUR: fx.motionBlur ? 1 : 0, MB_SAMPLES: P.mbSamples || 8, TONEMAP: settings.tonemap === 'agx' ? 1 : 0,
-      DEBUG_VIEW: debugView,
+      DEBUG_VIEW: debugView, SCENE_INTEGRATION: fx.integrate ? 1 : 0, MAX_CASTERS,
     });
     setD(finalMat, { USE_FXAA: fx.fxaa ? 1 : 0, USE_CA: fx.chromatic ? 1 : 0, USE_GRAIN: fx.grain ? 1 : 0 });
   }
@@ -261,6 +277,30 @@ export function createPost(ctx, world) {
     const edge = Math.max(Math.abs(sunNdc.x), Math.abs(sunNdc.y));
     const visible = smoothstep(0.02, 0.3, cosA) * (1 - smoothstep(1.0, 1.6, edge));
     return { visible, u: sunNdc.x * 0.5 + 0.5, v: sunNdc.y * 0.5 + 0.5 };
+  }
+
+  // Contact-shadow casters: the knight, live enemies, the boss. Read-only lookups on the game
+  // objects main.js exposes; post.setCasters(fn) can replace this (fn(out: Vector4[]) -> count).
+  let casterFn = null;
+  function gatherCasters(out) {
+    for (const v of out) v.set(0, 0, 0, 0);
+    stats.casters = 0;
+    if (casterFn) { casterFn(out); return; }
+    const G = typeof window !== 'undefined' ? window.__game : null;
+    if (!G) return;
+    let n = 0;
+    const put = (x, y, z, r) => { if (n < out.length) { out[n++].set(x, y, z, r); stats.casters = n; } };
+    const pl = G.player && G.player.position;
+    if (pl) put(pl.x, pl.y, pl.z, 0.8);
+    const game = G.game;
+    try {
+      const boss = game && game.bossActiveOrDying && game.bossActiveOrDying();
+      if (boss && boss.root && boss.root.visible !== false) { const p = boss.root.position; put(p.x, p.y, p.z, 3.0); }
+      const list = game && game.enemies && game.enemies.list;
+      if (list && (!game.root || game.root.visible !== false)) {
+        for (const e of list) if (e.alive && e.state !== 'dying' && e.state !== 'none') put(e.x, e.y, e.z, 0.7 * (e.scale || 1));
+      }
+    } catch { /* game layer optional */ }
   }
 
   const pass = (m, target) => { quad.material = m; renderer.setRenderTarget(target); quad.render(renderer); };
@@ -385,6 +425,15 @@ export function createPost(ctx, world) {
     cu.splitStrength.value = s.splitStrength;
     cu.saturation.value = s.saturation; cu.highlightSat.value = s.highlightSat; cu.contrast.value = s.contrast;
     cu.mbAmount.value = mb; cu.mbMax.value = s.mbMax;
+    if (fx.integrate) {
+      cu.invViewProj.value.copy(curVP).invert();
+      gatherCasters(cu.casters.value);
+      cu.contactStrength.value = s.contactStrength;
+      if (world && world.sun) { tmpV.copy(world.sun.position).sub(world.sun.target ? world.sun.target.position : tmpV.set(0, 0, 0)).normalize(); cu.casterOffset.value.set(-tmpV.x, -tmpV.z).normalize(); }
+      cu.fieldDesat.value = s.fieldDesat; cu.fieldDarken.value = s.fieldDarken; cu.fieldHi.value = s.fieldHi;
+      setV3(cu.hazeColor, s.hazeColor); cu.hazeAmount.value = s.hazeAmount; cu.hazeRange.value.set(s.hazeStart, s.hazeEnd);
+      cu.heroLift.value = s.heroLift; cu.nightDarken.value = s.nightDarken; cu.nightKnee.value = s.nightKnee;
+    }
     pass(compositeMat, ldrA);
 
     // 7) AA
@@ -423,6 +472,7 @@ export function createPost(ctx, world) {
       applyDefines();
       allocate();
     },
+    setCasters(fn) { casterFn = fn; },
     setTonemap(kind) { settings.tonemap = kind; applyDefines(); },
     get renderScale() { return scale; },
     dispose() {
