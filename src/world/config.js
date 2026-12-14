@@ -22,8 +22,9 @@ export const SPAWN_YAW = Math.PI; // facing -Z
 
 export const PLAZA = { x: 0, z: -62, r: 18, paveR: 20.5 };
 export const TERRACE = { x0: -15, x1: 15, z0: -100, z1: -80, h: 1.6 };
-export const STEPS = { x0: -3.6, x1: 3.6, z0: -80, z1: -77.2, n: 4 };
-export const PAVILION = { cx: 0, cz: -90, floorH: 0.5, colsX: [-8, -4, 0, 4, 8], colsZ: [-4, 0, 4] };
+// 11 treads of 0.31 m, 12 risers of 0.133 m (real stair proportions; every riser < 15 cm)
+export const STEPS = { x0: -3.6, x1: 3.6, z0: -80, z1: -76.6, n: 11 };
+export const PAVILION = { cx: 0, cz: -90, floorH: 0.12, hx: 9, hz: 5, colsX: [-8, -4, 0, 4, 8], colsZ: [-4, 0, 4] };
 
 // Path centre line: gentle S-curve that straightens into the plaza.
 export const PATH_Z0 = 95; // starts behind the spawn
@@ -66,3 +67,11 @@ export function lin(hex, mul = 1) {
 export function glslVec3(a) {
   return `vec3(${a.map((v) => v.toFixed(5)).join(', ')})`;
 }
+
+// Secondary structures that keep every view direction inhabited (see structures.js).
+export const SITES = {
+  hongsal: { z: 58 }, // 홍살문 red arrow gate across the path behind the spawn
+  iljumun: { z: 90 }, // 일주문 roofed gate where the path begins
+  jeongja: { x: 46, z: 116, r: 7, rot: -0.55 }, // 정자 small pavilion on the knoll behind the spawn (right)
+  village: { x: -62, z: 182, r: 34 }, // hamlet of tiled and thatched roofs on the rise (left)
+};

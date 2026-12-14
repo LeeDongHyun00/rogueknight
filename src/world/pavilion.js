@@ -4,9 +4,15 @@
 import * as THREE from 'three';
 import { prep, merge, box, cyl, planarUV } from './geom.js';
 import { TERRACE, STEPS, PAVILION } from './config.js';
+import { latticeBay, LAT } from './lattice.js';
+
+const COL_STONE_R = 0.45;
+const polyR = (r, n) => (r * (1 + Math.cos(Math.PI / n))) / 2;
 
 // ---- roof surface definition (local coords: y up from the pavilion floor, z>0 = front/plaza side)
-const A = 10.6, B = 6.7, OUT = 0.65, YE = 4.7, LIFT = 0.95, H = 9.3, XG = 5.6, VB = 0.5;
+const PAV_ROOF = { A: 10.6, B: 6.7, OUT: 0.65, YE: 4.7, LIFT: 0.95, H: 9.3, XG: 5.6, VB: 0.5 };
+let A = 10.6, B = 6.7, OUT = 0.65, YE = 4.7, LIFT = 0.95, H = 9.3, XG = 5.6, VB = 0.5, RES = 1;
+const rs = (n) => Math.max(2, Math.round(n * RES));
 const prof = (v) => 0.28 * v + 0.72 * v * v; // concave: shallow at the eaves, steep near the ridge
 
 function frontPt(t, v, out = new THREE.Vector3()) {
@@ -89,19 +95,20 @@ function sweepRect(pts, w, h) {
 
 function buildRoof() {
   const tileW = 2.4, slopeL = 2.0;
-  const front = gridSurface((u, v, p) => frontPt(u * 2 - 1, v, p), 28, 14, (u, v, p) => [p.x / tileW, v * 7.5 / slopeL]);
-  const side = gridSurface((u, v, p) => sidePt(u * 2 - 1, v * VB, p), 18, 8, (u, v, p) => [p.z / tileW, v * VB * 7.5 / slopeL], true);
+  const front = gridSurface((u, v, p) => frontPt(u * 2 - 1, v, p), rs(28), rs(14), (u, v, p) => [p.x / tileW, v * 7.5 / slopeL]);
+  const side = gridSurface((u, v, p) => sidePt(u * 2 - 1, v * VB, p), rs(18), rs(8), (u, v, p) => [p.z / tileW, v * VB * 7.5 / slopeL], true);
   const top = [front, mirrored(front, 'z'), side, mirrored(side, 'x')];
   // underside (painted soffit), offset down and flipped
-  const T = 0.3;
-  const frontU = gridSurface((u, v, p) => { frontPt(u * 2 - 1, v, p); p.y -= T; }, 28, 10, () => [0, 0], true);
-  const sideU = gridSurface((u, v, p) => { sidePt(u * 2 - 1, v * VB, p); p.y -= T; }, 18, 6, () => [0, 0]);
+  const T = 0.3 * Math.min(1, A / 8);
+  const frontU = gridSurface((u, v, p) => { frontPt(u * 2 - 1, v, p); p.y -= T; }, rs(28), rs(10), () => [0, 0], true);
+  const sideU = gridSurface((u, v, p) => { sidePt(u * 2 - 1, v * VB, p); p.y -= T; }, rs(18), rs(6), () => [0, 0]);
   const under = [frontU, mirrored(frontU, 'z'), sideU, mirrored(sideU, 'x')];
   // fascia strip along the eave
   const eave = [];
   const q = new THREE.Vector3();
-  for (let i = 0; i <= 40; i++) eave.push(frontPt(i / 20 - 1, 0, q).clone());
-  for (let i = 1; i <= 24; i++) { const s = 1 - i / 12; eave.push(sidePt(s, 0, q).clone()); }
+  const ne1 = rs(20), ne2 = rs(12);
+  for (let i = 0; i <= 2 * ne1; i++) eave.push(frontPt(i / ne1 - 1, 0, q).clone());
+  for (let i = 1; i <= 2 * ne2; i++) { const s = 1 - i / ne2; eave.push(sidePt(s, 0, q).clone()); }
   const fpos = [], fidx = [];
   const ring = [...eave, ...eave.map((p) => new THREE.Vector3(-p.x, p.y, -p.z)).slice(1)];
   ring.forEach((p, i) => { fpos.push(p.x, p.y, p.z, p.x, p.y - T - 0.02, p.z); if (i) { const a = (i - 1) * 2; fidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } });
@@ -137,25 +144,34 @@ function buildRoof() {
   const ridges = [];
   const main = [];
   for (let i = 0; i <= 16; i++) { const x = -XG - 0.5 + ((2 * XG + 1) * i) / 16; const k = Math.abs(x) / (XG + 0.5); main.push(new THREE.Vector3(x, H - 0.05 + 0.32 * k ** 5, 0)); }
-  ridges.push(sweepRect(main, 0.5, 0.62));
+  const rk = A >= 10 ? 1 : 0.45 + A / 20;
+  ridges.push(sweepRect(main, 0.5 * rk, 0.62 * rk));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const hip = [];
     for (let i = 0; i <= 12; i++) { const v = VB * (1 - i / 12); const p = frontPt(sx, v, new THREE.Vector3()); p.z *= sz; hip.push(p.add(new THREE.Vector3(0, -0.02, 0))); }
     // upturned end beyond the corner
     const c = hip[hip.length - 1], d = hip[hip.length - 2];
     const dir = c.clone().sub(d).normalize();
-    hip.push(c.clone().addScaledVector(dir, 0.45).add(new THREE.Vector3(0, 0.22, 0)));
-    ridges.push(sweepRect(hip, 0.32, 0.36));
+    hip.push(c.clone().addScaledVector(dir, 0.45 * rk).add(new THREE.Vector3(0, 0.22 * rk, 0)));
+    ridges.push(sweepRect(hip, 0.32 * rk, 0.36 * rk));
     const vg = verge.map((p) => new THREE.Vector3(sx * (XG + 0.05), p.y - 0.02, p.z * sz));
-    ridges.push(sweepRect(vg.reverse(), 0.26, 0.3));
+    ridges.push(sweepRect(vg.reverse(), 0.26 * rk, 0.3 * rk));
   }
   // ridge-end ornaments (취두)
   for (const sx of [-1, 1]) {
-    const g = new THREE.BoxGeometry(0.55, 1.0, 0.62);
-    g.translate(sx * (XG + 0.55), H + 0.75, 0);
+    const g = new THREE.BoxGeometry(0.55 * rk, 1.0 * rk, 0.62 * rk);
+    g.translate(sx * (XG + 0.55 * rk), H + 0.75 * rk, 0);
     ridges.push(g);
   }
   return { top, under, gables, ridges };
+}
+
+// Build a 팔작 roof with other proportions (gates, small pavilions, village houses). res scales tessellation.
+export function buildKoreanRoof(params, res = 1) {
+  const keep = { A, B, OUT, YE, LIFT, H, XG, VB, RES };
+  ({ A, B, OUT, YE, LIFT, H, XG, VB } = { ...PAV_ROOF, ...params });
+  RES = res;
+  try { return buildRoof(); } finally { ({ A, B, OUT, YE, LIFT, H, XG, VB, RES } = keep); }
 }
 
 function bracketsAndBeams() {
@@ -193,7 +209,7 @@ function bracketsAndBeams() {
   return { dc, board };
 }
 
-export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, colliders, plazaH, terraceTop }) {
+export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, colliders, plazaH, terraceTop, lattice }) {
   const { scene } = ctx;
   const T = new THREE.Group();
   T.name = 'pavilion';
@@ -202,8 +218,14 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
   // ---------- terrace, steps, balustrade (granite)
   const stone = [];
   const tH = terraceTop - (plazaH - 0.8);
-  stone.push(box(TERRACE.x1 - TERRACE.x0, tH, TERRACE.z1 - TERRACE.z0, (TERRACE.x0 + TERRACE.x1) / 2, plazaH - 0.8 + tH / 2, (TERRACE.z0 + TERRACE.z1) / 2));
-  stone.push(box(TERRACE.x1 - TERRACE.x0 + 0.3, 0.14, TERRACE.z1 - TERRACE.z0 + 0.3, (TERRACE.x0 + TERRACE.x1) / 2, terraceTop - 0.05, (TERRACE.z0 + TERRACE.z1) / 2));
+  // body + flush cap slab, split at the stair opening (each face section then stands on its own ground)
+  const tz0 = TERRACE.z0, tz1 = TERRACE.z1;
+  for (const [a, b] of [[TERRACE.x0, STEPS.x0], [STEPS.x0, STEPS.x1], [STEPS.x1, TERRACE.x1]]) {
+    const ov0 = a === TERRACE.x0 ? 0.015 : 0, ov1 = b === TERRACE.x1 ? 0.015 : 0;
+    stone.push(box(b - a, tH, tz1 - tz0, (a + b) / 2, plazaH - 0.8 + tH / 2, (tz0 + tz1) / 2));
+    const ovF = a === STEPS.x0 ? 0 : 0.015; // flush over the stairs
+    stone.push(box(b - a + ov0 + ov1, 0.14, tz1 - tz0 + 0.015 + ovF, (a + b + ov1 - ov0) / 2, terraceTop - 0.07, (tz0 + tz1 - 0.015 + ovF) / 2));
+  }
   const stepD = (STEPS.z1 - STEPS.z0) / STEPS.n;
   for (let k = 0; k < STEPS.n; k++) {
     const top = plazaH + (TERRACE.h * (k + 1)) / (STEPS.n + 1);
@@ -233,19 +255,22 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
     const n = Math.max(1, Math.round(len / 2.2));
     for (let i = 0; i <= n; i++) {
       const x = x0 + ((x1 - x0) * i) / n, z = z0 + ((z1 - z0) * i) / n;
+      // 난간동자 posts with a small cap; all parts share one 0.22 m wide plane so the edge collider is exact
       stone.push(box(0.22, 0.85, 0.22, x, railY + 0.42, z));
-      stone.push(box(0.3, 0.12, 0.3, x, railY + 0.9, z));
+      stone.push(box(0.22, 0.12, 0.22, x, railY + 0.9, z));
+      stone.push(box(0.16, 0.06, 0.16, x, railY + 0.99, z));
     }
     const ang = Math.atan2(x1 - x0, z1 - z0);
-    stone.push(box(0.14, 0.12, len, (x0 + x1) / 2, railY + 0.7, (z0 + z1) / 2, ang));
-    stone.push(box(0.1, 0.08, len, (x0 + x1) / 2, railY + 0.25, (z0 + z1) / 2, ang));
+    stone.push(box(0.22, 0.12, len, (x0 + x1) / 2, railY + 0.7, (z0 + z1) / 2, ang));
+    stone.push(box(0.22, 0.1, len, (x0 + x1) / 2, railY + 0.25, (z0 + z1) / 2, ang));
   }
   // pavilion stone platform + column bases
   const fy = terraceTop;
-  stone.push(box(18.0, PAVILION.floorH, 10.0, cx, fy + PAVILION.floorH / 2, cz));
+  stone.push(box(PAVILION.hx * 2, PAVILION.floorH, PAVILION.hz * 2, cx, fy + PAVILION.floorH / 2, cz));
   const cols = [];
   for (const x of PAVILION.colsX) for (const z of PAVILION.colsZ) if (Math.abs(x) === 8 || Math.abs(z) === 4) cols.push([x, z]);
-  for (const [x, z] of cols) stone.push(cyl(0.42, 0.48, 0.3, 8, cx + x, fy + PAVILION.floorH, cz + z));
+  // 주초석: round, plumb column bases (their circle is the column's collider)
+  for (const [x, z] of cols) stone.push(cyl(COL_STONE_R, COL_STONE_R, 0.3, 16, cx + x, fy + PAVILION.floorH, cz + z));
   const stoneGeo = merge(stone.map((g) => planarUV(prep(g), 0.45)));
   const stoneMesh = new THREE.Mesh(stoneGeo, stoneMat.terrace);
   stoneMesh.castShadow = true; stoneMesh.receiveShadow = true;
@@ -258,19 +283,41 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
     const g = new THREE.CylinderGeometry(0.25, 0.28, 4.0 - 0.3 + 0.05, 16);
     g.translate(cx + x, base + (3.75) / 2, cz + z);
     red.push(g);
-    colliders.push({ x: cx + x, z: cz + z, r: 0.42 });
   }
-  // low railing between perimeter columns (skip the front centre bay = entrance)
-  const railSeg = (x0, z0, x1, z1) => {
-    const len = Math.hypot(x1 - x0, z1 - z0); const ang = Math.atan2(x1 - x0, z1 - z0);
-    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-    red.push(box(0.12, 0.1, len, cx + mx, base + 0.75, cz + mz, ang));
-    red.push(box(0.1, 0.08, len, cx + mx, base + 0.2, cz + mz, ang));
-    const n = Math.round(len / 0.5);
-    for (let i = 1; i < n; i++) red.push(box(0.05, 0.55, 0.05, cx + x0 + ((x1 - x0) * i) / n, base + 0.47, cz + z0 + ((z1 - z0) * i) / n));
-  };
-  for (let i = 0; i < 4; i++) { if (i !== 1 && i !== 2) railSeg(-8 + i * 4, 4, -4 + i * 4, 4); railSeg(-8 + i * 4, -4, -4 + i * 4, -4); }
-  for (const x of [-8, 8]) { railSeg(x, -4, x, 0); railSeg(x, 0, x, 4); }
+  // 창살: 분합문 lattice doors in every perimeter bay except the two open entrance bays at the front centre,
+  // 완자살 transoms all round; the back room is lamp-lit, so its paper glows through the open front
+  if (lattice) {
+    const y0 = fy + PAVILION.floorH, y1 = base + 3.24;
+    const sides = [
+      { o: [cx, cz + 4], rot: 0, pts: [-8, -4, 0, 4, 8].map((x) => [cx + x, cz + 4]), kind: (i) => (i === 1 || i === 2 ? 'open' : 'tti') },
+      { o: [cx, cz - 4], rot: Math.PI, pts: [-8, -4, 0, 4, 8].map((x) => [cx + x, cz - 4]), kind: () => 'tti' },
+      { o: [cx + 8, cz], rot: Math.PI / 2, pts: [-4, 0, 4].map((z) => [cx + 8, cz + z]), kind: () => 'bit' },
+      { o: [cx - 8, cz], rot: -Math.PI / 2, pts: [-4, 0, 4].map((z) => [cx - 8, cz + z]), kind: () => 'bit' },
+    ];
+    const mq = new THREE.Quaternion();
+    for (const sd of sides) {
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(sd.o[0], 0, sd.o[1]), mq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sd.rot), new THREE.Vector3(1, 1, 1));
+      const ax = [Math.cos(sd.rot), -Math.sin(sd.rot)];
+      for (let i = 0; i < sd.pts.length - 1; i++) {
+        const la = (sd.pts[i][0] - sd.o[0]) * ax[0] + (sd.pts[i][1] - sd.o[1]) * ax[1];
+        const lb = (sd.pts[i + 1][0] - sd.o[0]) * ax[0] + (sd.pts[i + 1][1] - sd.o[1]) * ax[1];
+        const k = sd.kind(i);
+        const back = sd.rot === Math.PI;
+        const bx0 = Math.min(la, lb) + 0.25, bx1 = Math.max(la, lb) - 0.25;
+        // closed bays: the sill/frame (0.16 deep) is the wall; open bays: only the door posts, which stand
+        // inside the column-base circles
+        if (k !== 'open') {
+          const mid = new THREE.Vector3((bx0 + bx1) / 2, 0, 0).applyMatrix4(m);
+          colliders.push({ type: 'box', x: mid.x, z: mid.z, hx: (bx1 - bx0) / 2, hz: 0.08, yaw: sd.rot });
+        }
+        latticeBay(lattice, red, m, {
+          x0: bx0, x1: bx1, y0, y1, sill: 0.44,
+          open: k === 'open', pat: k === 'bit' ? LAT.BIT : LAT.TTI, tpat: LAT.WANJA,
+          glow: back ? (i === 1 || i === 2 ? 0.9 : 0.5) : k === 'bit' ? 0.35 : 0.6, tglow: back ? 0.6 : 0.4, bar: 0x4a1c14,
+        });
+      }
+    }
+  }
   const roof = buildRoof();
   const roofY = base - 0.3; // roof coordinates are relative to the floor surface
   for (const g of roof.gables) { const c = g.clone(); c.translate(cx, roofY, cz); red.push(c); }
@@ -293,7 +340,10 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
   const roofMesh = new THREE.Mesh(roofGeo, stoneMat.tile);
   roofMesh.castShadow = true; roofMesh.receiveShadow = true;
   T.add(roofMesh);
-  const underGeo = merge([...roof.under.map((g) => { g.translate(cx, roofY, cz); return prep(g); }), prep(board)]);
+  // 우물천장: a flat coffered ceiling over the room, so the open bays show a finished interior
+  const ceil = new THREE.BoxGeometry(16.3, 0.06, 8.3);
+  ceil.translate(cx, roofY + 4.0 + 0.3, cz);
+  const underGeo = merge([...roof.under.map((g) => { g.translate(cx, roofY, cz); return prep(g); }), prep(board), prep(ceil)]);
   const underMesh = new THREE.Mesh(underGeo, stoneMat.soffit);
   T.add(underMesh);
   const ridgeGeo = merge(roof.ridges.map((g) => { g.translate(cx, roofY, cz); return prep(g); }));
@@ -339,13 +389,19 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
   endMesh.computeBoundingSphere(); rafMesh.computeBoundingSphere();
   T.add(endMesh, rafMesh);
 
-  // terrace-edge colliders (front edge except the steps, sides, back) so the player cannot walk through it
-  const edgeCol = (x0, z0, x1, z1) => { const len = Math.hypot(x1 - x0, z1 - z0); const n = Math.ceil(len / 1.0); for (let i = 0; i <= n; i++) colliders.push({ x: x0 + ((x1 - x0) * i) / n, z: z0 + ((z1 - z0) * i) / n, r: 0.6 }); };
-  edgeCol(TERRACE.x0, TERRACE.z1, STEPS.x0 - 0.5, TERRACE.z1);
-  edgeCol(STEPS.x1 + 0.5, TERRACE.z1, TERRACE.x1, TERRACE.z1);
-  edgeCol(TERRACE.x0, TERRACE.z0, TERRACE.x0, TERRACE.z1);
-  edgeCol(TERRACE.x1, TERRACE.z0, TERRACE.x1, TERRACE.z1);
-  edgeCol(TERRACE.x0, TERRACE.z0, TERRACE.x1, TERRACE.z0);
+  // colliders (exact footprints): terrace edges as thin boxes from the outer face to the balustrade's inner
+  // face (open at the steps), the step stringers, and the pavilion's stone platform
+  const EDGE = 0.41; // terrace face -> inner face of the 0.22 m balustrade at 0.3 m inset
+  const edgeBox = (x0, z0, x1, z1) => colliders.push({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: Math.abs(x1 - x0) / 2, hz: Math.abs(z1 - z0) / 2, yaw: 0 });
+  // front runs end at the last balustrade post's outer face (it stands over the stair stringer)
+  edgeBox(TERRACE.x0, TERRACE.z1 - EDGE, STEPS.x0 - 0.19, TERRACE.z1);
+  edgeBox(STEPS.x1 + 0.19, TERRACE.z1 - EDGE, TERRACE.x1, TERRACE.z1);
+  edgeBox(TERRACE.x0, TERRACE.z0, TERRACE.x0 + EDGE, TERRACE.z1 - EDGE);
+  edgeBox(TERRACE.x1 - EDGE, TERRACE.z0, TERRACE.x1, TERRACE.z1 - EDGE);
+  edgeBox(TERRACE.x0 + EDGE, TERRACE.z0, TERRACE.x1 - EDGE, TERRACE.z0 + EDGE);
+  for (const sx of [STEPS.x0 - 0.25, STEPS.x1 + 0.25]) colliders.push({ type: 'box', x: sx, z: (STEPS.z0 + STEPS.z1) / 2, hx: 0.25, hz: (STEPS.z1 - STEPS.z0 + 0.2) / 2, yaw: 0 });
+  // the stone floor slab is walkable (in heightAt, 12 cm riser); columns collide by their round bases
+  for (const [x, z] of cols) colliders.push({ x: cx + x, z: cz + z, r: polyR(COL_STONE_R, 16) });
 
   scene.add(T);
   return { group: T, roofTop: roofY + H };

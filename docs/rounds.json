@@ -12,21 +12,21 @@
    "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
    "best": "ENV r1 (54d83a3)",
    "rounds": 1,
-   "status": "r3 building: hero readability, far-field depth, 창살 lattice, 2 cm colliders (box)"
+   "status": "r3 accepted (11-7-1; collision 80/90); r4 building: mid-ground architecture scale, fog bands, horizon, trample"
   },
   {
    "id": "MOVE",
    "goal": "Input (kb/mouse/pad/touch), locomotion, AAA follow camera",
    "best": "MOVE r1 (0e41f13)",
    "rounds": 1,
-   "status": "r2 building: camera occlusion/framing, shared collide.js"
+   "status": "r2 accepted (10-8-1, occlusion fixed); r3: composition rule (thirds, hero size, eclipse safe-area, combat tightness)"
   },
   {
    "id": "RENDER",
    "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res",
    "best": "RENDER r2 (61e06a3)",
    "rounds": 2,
-   "status": "r4 accepted (17-2); r5: mask boss from grade, cloth rim clamp"
+   "status": "r5 rejected (2-17, white outline); r6: boss mask + cloth clamp only, fix specular aliasing"
   },
   {
    "id": "BOSS",
@@ -40,7 +40,7 @@
    "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
    "best": "GAME r2 (b087a14)",
    "rounds": 3,
-   "status": "r3 accepted (11-2-3); r4 building: finisher, combo/dodge, hit impact, HUD overlap fix, collide.js"
+   "status": "r4 rejected (regression: cape/plume vanish in attacks); r5 fix building"
   },
   {
    "id": "QA",
@@ -247,6 +247,47 @@
    "smoke": "47/47",
    "accepted": true,
    "gap": "Largest gap: plume is a thin flat ribbon that goes grey/blue-grey backlit and bends into a stiff hook in combat; needs a bright white strand bundle from a gold collar at helmet apex, cascading to shoulder blades, spring motion. Secondary: cape weave reads as Scottish tartan (want coarse slubby crimson), armor low-detail (hammered lamellar, engraved gold cloud motifs, specular breakup), scarf reads as stacked rings."
+  },
+  {
+   "id": "R21",
+   "track": "MOVE",
+   "candidate": "MOVE r2 (611bb5a): mesh-raycast occlusion (early pull-in, ease-out, lens swing), lens floor above barley, collide.js colliders, cam.setFraming",
+   "against": "main 014e9b1 (same base)",
+   "verdict": "blind pairs: candidate 10, best 8, tie 1 (medium) — narrow",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Accepted for functional fixes (lantern-at-lens occlusion gone in run/stop strips; boss wings framed). Loses where the wider camera shrinks the hero (combat, combo, orbit, hero_front, turn). Largest gap: no composition rule — hero dead-center at 20–30% frame height, 55–60% flat barley; eclipse cropped by top edge or under the HUD. Want over-shoulder offset (hero on a vertical third, ~40–55% frame height in exploration, tighter in combat), lower boom with slight upward pitch (horizon ~55–60% up), eclipse kept in a safe area away from HUD, recenter behind hero after turns."
+  },
+  {
+   "id": "R22",
+   "track": "RENDER",
+   "candidate": "RENDER r5 (192565b): boss grade-exempt mask, cloth rim clamp, screen-space silhouette rim",
+   "against": "main 00c8bae",
+   "verdict": "blind pairs: candidate 2, best 17, tie 0 (medium)",
+   "smoke": "47/47",
+   "accepted": false,
+   "gap": "Rejected: screen-space rim draws a 1–2 px cream/white outline around the whole knight (reads as a selection/mask-dilation bug, bleaches the crimson cape in side views). Won only boss_intro/boss_fight (boss grade mask works → keep it). r6: keep boss mask + cloth clamp, drop the screen-space outline; any rim must be a soft physically lit backlight. Also: specular sparkle aliasing on armor edges."
+  },
+  {
+   "id": "R23",
+   "track": "GAME",
+   "candidate": "GAME r4 (240ca66): finisher 처단, perfect dodge 간파, crescent trail, hitstop, victory panel, HUD overlap fixes, controller→collide.js",
+   "against": "main 00c8bae (game shots)",
+   "verdict": "blind pairs: candidate 6, best 4, tie 4 (medium)",
+   "smoke": "56/56",
+   "accepted": false,
+   "gap": "REJECTED on functional regression despite 6-4: knight's cape and plume vanish during attacks (combat, combat_heavy, combo_strip, boss_fight) — confirmed by lead in captures; struck wraiths flash to opaque flat grey (reads as untextured placeholder). Wins: victory panel, HUD layout, boss intro/fight framing, lantern beam. Perfect-dodge turns whole knight solid jade (lead check)."
+  },
+  {
+   "id": "R24",
+   "track": "ENV",
+   "candidate": "ENV r3 (bb8d454): hero readability restored (trample/wake/shadowed sheen), 창살 lattice (띠살/빗살/완자살, lit hanji), mesh-fitted circle+box colliders, raised floors in heightAt, cam-near blade fade",
+   "against": "main 00c8bae",
+   "verdict": "blind pairs: candidate 11, best 7, tie 1 (medium)",
+   "smoke": "47/47 (56/56 with GAME r4 controller)",
+   "qa": "collide_qa (with collide.js controller): 80/90 colliders pass, 97.9% approaches within ±2 cm, 0 ghosts, 0 phantoms (baseline 1/455)",
+   "accepted": true,
+   "gap": "Largest gap: mid-ground is a thin strip of toy-scale silhouettes; pale stippled horizon impostor band with sunk building bases; cotton-ball forest; no fog layering. Trample reads as criss-crossed bright stalk cards. Lead patched controller to use resolveCircle so boxes block on main."
   }
  ],
  "open": [

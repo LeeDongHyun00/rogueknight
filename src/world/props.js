@@ -34,9 +34,10 @@ export function createPath(ctx, { heightAt, terrainHeight, mats }) {
     const y = heightAt(s.x, s.z);
     const sx = (terrainHeight(s.x + 0.5, s.z) - terrainHeight(s.x - 0.5, s.z));
     const sz = (terrainHeight(s.x, s.z + 0.5) - terrainHeight(s.x, s.z - 0.5));
-    e.set(Math.atan(sz) * 0.9, s.r, -Math.atan(sx) * 0.9);
+    e.set(-Math.atan(sz), s.r, Math.atan(sx)); // follow the ground plane (Rx: +z up for -angle)
     q.setFromEuler(e);
-    m.compose(new THREE.Vector3(s.x, y + 0.0, s.z), q, new THREE.Vector3(s.w, 0.16, s.d));
+    // low walkable slabs: top 2.5 cm above the ground (never a step), so they need no collider
+    m.compose(new THREE.Vector3(s.x, y - 0.055, s.z), q, new THREE.Vector3(s.w, 0.16, s.d));
     mesh.setMatrixAt(i, m);
     const v = 0.75 + rand() * 0.4;
     mesh.setColorAt(i, col.setRGB(v, v * 0.98, v * 0.93));
@@ -50,11 +51,13 @@ export function createPath(ctx, { heightAt, terrainHeight, mats }) {
 }
 
 // ------------------------------------------------------------------ 돌담 stone walls with giwa caps
+const WALL_D = 0.62, WALL_TOP = 2.0;
 export function createWalls(ctx, { heightAt, mats, colliders }) {
   const { scene, rand } = ctx;
   const lines = [
     [[-27, -42.5], [-6.5, -42.5]], [[6.5, -42.5], [27, -42.5]],
-    [[-27, -42.5], [-27, -107]], [[27, -42.5], [27, -107]],
+    // side walls run 0.31 m past both ends so the corners close (no notch)
+    [[-27, -42.81], [-27, -107.31]], [[27, -42.81], [27, -107.31]],
     [[-27, -107], [27, -107]],
   ];
   const SEG = 2.6;
@@ -68,15 +71,13 @@ export function createWalls(ctx, { heightAt, mats, colliders }) {
       const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
       segs.push({ x, z, ang, len: len / n + 0.02 });
     }
-    const nc = Math.ceil(len / 0.9);
-    for (let i = 0; i <= nc; i++) colliders.push({ x: x0 + ((x1 - x0) * i) / nc, z: z0 + ((z1 - z0) * i) / nc, r: 0.5 });
+    // one exact box per wall line (mesh local x = along the line, rotated by ang + PI/2)
+    colliders.push({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: len / 2 + 0.01, hz: WALL_D / 2, yaw: ang + Math.PI / 2 });
   }
-  const bodyGeo = new THREE.BoxGeometry(1, 1.45, 0.62, 3, 2, 1);
-  bodyGeo.translate(0, 0.72 - 0.25, 0);
-  // slight batter: narrower at the top
+  // vertical faces (the collider box is exact); the tile cap's overhang sits above head height
+  const bodyGeo = new THREE.BoxGeometry(1, WALL_TOP + 0.25, WALL_D, 3, 3, 1);
+  bodyGeo.translate(0, (WALL_TOP - 0.25) / 2, 0);
   const bp = bodyGeo.attributes.position;
-  for (let i = 0; i < bp.count; i++) if (bp.getY(i) > 1) bp.setZ(i, bp.getZ(i) * 0.86);
-  bodyGeo.computeVertexNormals();
   // UV in metres (rubble texture ~1.6 m per repeat)
   const uv = bodyGeo.attributes.uv, nrm = bodyGeo.attributes.normal;
   for (let i = 0; i < uv.count; i++) {
@@ -85,7 +86,7 @@ export function createWalls(ctx, { heightAt, mats, colliders }) {
   }
   // tile cap: a small gabled giwa roof with a ridge
   const cap = new THREE.BufferGeometry();
-  const w = 0.62, ov = 0.18, hgt = 0.34;
+  const w = WALL_D, ov = 0.18, hgt = 0.34;
   const P = [
     [-0.5, 0, -w / 2 - ov], [0.5, 0, -w / 2 - ov], [0.5, hgt, 0], [-0.5, hgt, 0],
     [-0.5, hgt, 0], [0.5, hgt, 0], [0.5, 0, w / 2 + ov], [-0.5, 0, w / 2 + ov],
@@ -103,7 +104,7 @@ export function createWalls(ctx, { heightAt, mats, colliders }) {
   const ridge = new THREE.BoxGeometry(1.0, 0.12, 0.2);
   ridge.translate(0, hgt + 0.03, 0);
   const capGeo = merge([prep(cap), prep(ridge)]);
-  capGeo.translate(0, 1.2, 0);
+  capGeo.translate(0, WALL_TOP, 0);
 
   const body = new THREE.InstancedMesh(bodyGeo, mats.rubble, segs.length);
   const capM = new THREE.InstancedMesh(capGeo, mats.wallTile, segs.length);
@@ -141,6 +142,8 @@ function rockGeometry(seed, detail) {
   return ng;
 }
 
+export const inBounds = (x, z, m = 0) => x > BOUNDS.minX - m && x < BOUNDS.maxX + m && z > BOUNDS.minZ - m && z < BOUNDS.maxZ + m;
+
 export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
   const { scene, rand } = ctx;
   const variants = [rockGeometry(1.3, 1), rockGeometry(7.7, 1), rockGeometry(4.1, 2)];
@@ -151,26 +154,45 @@ export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
   for (let i = 0; i < 70; i++) {
     const x = (rand() - 0.5) * 220, z = -100 + rand() * 210;
     if (!pathClear(x, z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6) continue;
-    const s = 0.35 + Math.pow(rand(), 2.5) * 1.6;
-    lists[i % 3].push({ x, z, s, ry: rand() * 6.28, sink: 0.25 });
+    let s = 0.35 + Math.pow(rand(), 2.5) * 1.6;
+    // inside the play bounds only knee-low stones (step-over, no collider): an irregular boulder can't be
+    // matched to 2 cm by a circle/box, so the big ones live outside the playable area
+    const flat = inBounds(x, z, 3);
+    if (flat) s = Math.min(s, 0.6);
+    lists[i % 3].push({ x, z, s, ry: rand() * 6.28, sink: 0.25, flat });
   }
   // hill boulders
   for (let i = 0; i < 90; i++) {
     const side = rand() < 0.5 ? -1 : 1;
     const x = side * (75 + rand() * 170), z = -230 + rand() * 430;
-    hills[i % 3].push({ x, z, s: 1.5 + rand() * 4.5, ry: rand() * 6.28, sink: 0.35 });
+    if (rand() < 0.55) continue; // fewer lone boulders on the open slopes
+    const s = 1.5 + rand() * 4.5;
+    if (inBounds(x, z, s * 1.6 + 1)) continue;
+    hills[i % 3].push({ x, z, s, ry: rand() * 6.28, sink: 0.35 });
   }
   for (let v = 0; v < 6; v++) {
     const L = v < 3 ? lists[v] : hills[v - 3];
     const shadow = v < 3;
     const mesh = new THREE.InstancedMesh(variants[v % 3], mats.rock, L.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    const gb = variants[v % 3].boundingBox || (variants[v % 3].computeBoundingBox(), variants[v % 3].boundingBox);
     L.forEach((r, i) => {
+      const tx = (rand() - 0.5) * 0.3, tz = (rand() - 0.5) * 0.3, sx = 0.9 + rand() * 0.4, sy = 0.8 + rand() * 0.5;
+      if (r.flat) {
+        // inside the play area: half-buried flat stones whose top stays < 8 cm above the lowest ground they
+        // cover (walkable, no collider)
+        const ys = r.s * 0.14, R = r.s * 2.4;
+        let g = Infinity;
+        for (let k = 0; k < 9; k++) { const a = (k / 8) * Math.PI * 2; const rr = k === 8 ? 0 : R; g = Math.min(g, heightAt(r.x + Math.cos(a) * rr, r.z + Math.sin(a) * rr)); }
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r.ry);
+        m.compose(new THREE.Vector3(r.x, g + 0.07 - gb.max.y * ys, r.z), q, new THREE.Vector3(r.s * sx, ys, r.s));
+        mesh.setMatrixAt(i, m);
+        return;
+      }
       const y = heightAt(r.x, r.z) - r.s * r.sink;
-      q.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.3, r.ry, (rand() - 0.5) * 0.3));
-      m.compose(new THREE.Vector3(r.x, y, r.z), q, new THREE.Vector3(r.s * (0.9 + rand() * 0.4), r.s * (0.8 + rand() * 0.5), r.s));
+      q.setFromEuler(new THREE.Euler(tx, r.ry, tz));
+      m.compose(new THREE.Vector3(r.x, y, r.z), q, new THREE.Vector3(r.s * sx, r.s * sy, r.s));
       mesh.setMatrixAt(i, m);
-      if (r.x > BOUNDS.minX && r.x < BOUNDS.maxX && r.z > BOUNDS.minZ && r.z < BOUNDS.maxZ && r.s > 0.5) colliders.push({ x: r.x, z: r.z, r: r.s * 0.85 });
     });
     mesh.castShadow = shadow; mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
@@ -180,6 +202,10 @@ export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
 }
 
 // ------------------------------------------------------------------ Korean red pines (소나무)
+const PINE_BASE = 3.8, PINE_R = 0.34 * 1.15;
+const pineRS = (detail) => (detail ? 12 : 10);
+// collider radius: mean of the ring polygon's circumradius and apothem (error <= R(1-cos(pi/RS))/2)
+const pineColR = (detail, s) => PINE_R * s * (1 + Math.cos(Math.PI / pineRS(detail))) / 2;
 function pineVariant(rand, seed, detail = 1) {
   const trunk = [], foliage = [];
   const height = 9 + rand() * 5;
@@ -187,14 +213,18 @@ function pineVariant(rand, seed, detail = 1) {
   const pts = [];
   let x = 0, z = 0;
   const lean = rand() * Math.PI * 2, leanAmt = 0.25 + rand() * 0.35;
-  for (let i = 0; i <= 8; i++) {
+  // the lowest PINE_BASE m are a plumb, untapered cylinder so the circle collider is exact (<= 1 cm);
+  // the twist and lean start above head height
+  for (const y of [0, 1.6, 3.2, PINE_BASE]) pts.push(new THREE.Vector3(0, y, 0));
+  for (let i = 3; i <= 8; i++) {
     const t = i / 8;
-    x += Math.cos(lean) * leanAmt * (1.2 - t) + (vnoise(seed + i * 0.9, 1) - 0.5) * 0.9;
-    z += Math.sin(lean) * leanAmt * (1.2 - t) + (vnoise(seed - i * 0.9, 4) - 0.5) * 0.9;
-    pts.push(new THREE.Vector3(i === 0 ? 0 : x, t * height, i === 0 ? 0 : z));
+    x += Math.cos(lean) * leanAmt * (1.2 - t) * 1.4 + (vnoise(seed + i * 0.9, 1) - 0.5) * 0.9;
+    z += Math.sin(lean) * leanAmt * (1.2 - t) * 1.4 + (vnoise(seed - i * 0.9, 4) - 0.5) * 0.9;
+    pts.push(new THREE.Vector3(x, PINE_BASE + ((t - 0.25) / 0.75) * (height - PINE_BASE), z));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
-  const TS = detail ? 14 : 6, RS = detail ? 7 : 5;
+  const TS = detail ? 16 : 7, RS = pineRS(detail);
+  const tBase = PINE_BASE / curve.getLength();
   const tube = new THREE.TubeGeometry(curve, TS, 0.34, RS, false);
   // taper + bark UVs (v = height)
   const tp = tube.attributes.position, tuv = tube.attributes.uv;
@@ -202,7 +232,7 @@ function pineVariant(rand, seed, detail = 1) {
     const ring = Math.floor(i / (RS + 1));
     const t = ring / TS;
     const c = curve.getPointAt(Math.min(1, t));
-    const k = 1.15 - 0.85 * t;
+    const k = 1.15 - 0.85 * Math.max(0, (t - tBase) / (1 - tBase));
     tp.setXYZ(i, c.x + (tp.getX(i) - c.x) * k, c.y + (tp.getY(i) - c.y) * k, c.z + (tp.getZ(i) - c.z) * k);
     tuv.setXY(i, tuv.getX(i) * 2, t * 4);
   }
@@ -222,6 +252,7 @@ function pineVariant(rand, seed, detail = 1) {
     const buv = bt.attributes.uv; for (let i = 0; i < buv.count; i++) buv.setXY(i, buv.getX(i), 3.2 + buv.getY(i) * 0.5);
     trunk.push(bt);
     foliage.push({ c: end.clone().add(new THREE.Vector3(0, 0.25, 0)), r: 1.4 + len * 0.35 });
+    if (detail && len > 2.6) foliage.push({ c: bc.getPoint(0.6).add(new THREE.Vector3(0, 0.35, 0)), r: 0.9 + len * 0.2 });
   }
   const top = curve.getPointAt(1);
   foliage.push({ c: top.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 2.3 + rand() * 0.8 });
@@ -237,7 +268,7 @@ function pineVariant(rand, seed, detail = 1) {
       if (v.y < 0) v.y *= 0.5;
       p.setXYZ(i, v.x, v.y, v.z);
     }
-    g.scale(f.r * 0.55, f.r * 0.3, f.r * 0.55);
+    g.scale(f.r * 0.42, f.r * 0.22, f.r * 0.42);
     g.translate(f.c.x, f.c.y, f.c.z);
     g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); g.computeVertexNormals();
     fg.push(g);
@@ -245,10 +276,13 @@ function pineVariant(rand, seed, detail = 1) {
   // needle-clump billboards: positions hold the pad centre, aCorner the view-space corner offset
   const cpos = [], ccor = [], cuv = [], ccol = [], cidx = [];
   for (const f of foliage) {
-    const n = detail ? 3 : 2;
+    const n = detail ? 6 : 3;
     for (let k = 0; k < n; k++) {
-      const cx = f.c.x + (rand() - 0.5) * f.r * 0.7, cy = f.c.y + (rand() - 0.4) * f.r * 0.25, cz = f.c.z + (rand() - 0.5) * f.r * 0.7;
-      const w = f.r * (2.0 + rand() * 0.6), h = f.r * (1.05 + rand() * 0.3);
+      // irregular clump of needle tufts: bigger ones in the middle, smaller drooping/raised ones around it
+      const big = k < 2;
+      const sp = big ? 0.45 : 1.05;
+      const cx = f.c.x + (rand() - 0.5) * f.r * sp, cy = f.c.y + (rand() - 0.5) * f.r * (big ? 0.2 : 0.55), cz = f.c.z + (rand() - 0.5) * f.r * sp;
+      const w = f.r * (big ? 1.7 + rand() * 0.5 : 0.8 + rand() * 0.6), h = w * (0.5 + rand() * 0.2);
       const rot = (rand() - 0.5) * 0.25;
       const vu = rand() < 0.5 ? 0 : 0.5;
       const tint = 0.8 + rand() * 0.35;
@@ -356,10 +390,10 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
   const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-20, -28, 0.9]].map(([x, z, s]) => ({ x, z, s }));
   // hills: groves receding into fog (low detail, no shadow casting)
   const far = [];
-  const nHill = ctx.quality.tier === 'high' ? 420 : ctx.quality.tier === 'med' ? 110 : 70;
+  const nHill = ctx.quality.tier === 'high' ? 140 : ctx.quality.tier === 'med' ? 50 : 30;
   for (let i = 0; i < nHill; i++) {
     const side = rand() < 0.5 ? -1 : 1;
-    const x = side * (68 + Math.pow(rand(), 0.8) * 200);
+    const x = side * (68 + Math.pow(rand(), 1.6) * 150);
     const z = -270 + rand() * 500;
     if (maskAt(x, z) > 0.3) continue;
     far.push({ x, z, s: 0.8 + rand() * 0.7 });
@@ -383,7 +417,7 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28);
         m.compose(new THREE.Vector3(s.x, heightAt(s.x, s.z) - 0.2, s.z), q, new THREE.Vector3(s.s, s.s * (0.9 + rand() * 0.25), s.s));
         trunk.setMatrixAt(i, m); cards.setMatrixAt(i, m); if (fol) fol.setMatrixAt(i, m);
-        if (s.x > BOUNDS.minX - 5 && s.x < BOUNDS.maxX + 5 && s.z > BOUNDS.minZ - 5 && s.z < BOUNDS.maxZ + 5) colliders.push({ x: s.x, z: s.z, r: 0.45 * s.s });
+        if (inBounds(s.x, s.z, 5)) colliders.push({ x: s.x, z: s.z, r: pineColR(detail, s.s) });
       });
       trunk.castShadow = shadow;
       trunk.receiveShadow = cards.receiveShadow = true;
