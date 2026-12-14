@@ -1,6 +1,7 @@
 // Locomotion controller — camera-relative movement for a heavy armoured knight.
 // Contract: docs/CONTRACTS.md. Pure dt-driven (no wall clock) so captures are deterministic.
 import * as THREE from 'three';
+import { resolveCircle } from '../core/collide.js';
 
 const TAU = Math.PI * 2;
 const wrap = (a) => { a = (a + Math.PI) % TAU; return a < 0 ? a + Math.PI : a - Math.PI; };
@@ -173,21 +174,8 @@ export function createController(ctx, { input, world, cameraYaw }) {
       s.t -= dt;
     }
 
-    // colliders (circle push-out, two passes for clusters)
-    const cols = world.colliders || [];
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < cols.length; i++) {
-        const o = cols[i];
-        const dx = c.position.x - o.x, dz = c.position.z - o.z;
-        const rr = o.r + T.radius;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < rr * rr) {
-          const d = Math.sqrt(d2) || 1e-4;
-          c.position.x = o.x + (dx / d) * rr;
-          c.position.z = o.z + (dz / d) * rr;
-        }
-      }
-    }
+    // colliders: shared resolver (circles + oriented boxes, optional y0/y1) — src/core/collide.js
+    resolveCircle(c.position, T.radius, world.colliders, { y: c.position.y, height: 1.8 });
     const b = world.bounds;
     if (b) {
       c.position.x = clamp(c.position.x, b.minX + T.radius, b.maxX - T.radius);
