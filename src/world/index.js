@@ -90,7 +90,7 @@ export async function createWorld(ctx) {
     update(dt, t, focus) {
       sky.update(t, camera);
       lighting.update(focus || spawn);
-      terrain.update(t);
+      terrain.update(t, focus);
       barley.update(t, focus);
       lanterns.update(focus || spawn, t);
       ridges.update(t);

@@ -179,7 +179,7 @@ export function createTerrain(ctx) {
   };
 
   // ---------- material: procedural ground (dry grass, dirt path, plaza flagstones, barley carpet with gust sheen)
-  const shared = { uTime: { value: 0 }, uMask: { value: maskTex }, uForest: { value: forestTex }, uHalf: { value: half }, uSunCol: { value: new THREE.Color(1, 0.8, 0.55) } };
+  const shared = { uTime: { value: 0 }, uMask: { value: maskTex }, uForest: { value: forestTex }, uHalf: { value: half }, uSunCol: { value: new THREE.Color(1, 0.8, 0.55) }, uFocus: { value: new THREE.Vector3(0, -999, 0) } };
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared);
@@ -195,6 +195,7 @@ uniform sampler2D uMask;
 uniform sampler2D uForest;
 uniform float uHalf;
 uniform vec3 uSunCol;
+uniform vec3 uFocus;
 vec3 gCarpetGlow = vec3(0.0);
 ${GLSL_ATMOS}
 vec3 groundColor(vec3 wp, vec3 wn){
@@ -217,7 +218,11 @@ vec3 groundColor(vec3 wp, vec3 wn){
   float g = windGust(p, uTime);
   vec3 farB = mix(${glslVec3(lin(PAL.barleyShadow))}, ${glslVec3(lin(PAL.barleyRipe))}, 0.6 + 0.25 * n1 + 0.15 * n2) * (0.72 + 0.75 * g);
   vec3 nearB = mix(${glslVec3(lin(0x2c2617))}, ${glslVec3(lin(0x4a3d22))}, n2 * 0.6 + n3 * 0.4);
+  farB *= fieldPatch(p);
   vec3 carpet = mix(nearB, farB, smoothstep(10.0, 55.0, dC));
+  // trampled straw under the hero: pale flattened stalks instead of a dark hole
+  float dF = distance(p, uFocus.xz);
+  carpet = mix(carpet, ${glslVec3(lin(0x8c7444))} * (0.8 + 0.3 * n3), (1.0 - smoothstep(0.4, 1.6, dF)) * 0.75);
   col = mix(col, carpet, m.r);
   // silver-grass meadow: tawny with pale plume sheen further out
   vec3 meadowC = mix(${glslVec3(lin(0x3e3c22))}, ${glslVec3(lin(0x6a5e3a))}, 0.35 + 0.4 * n1 + 0.25 * n2) * (0.8 + 0.4 * g);
@@ -267,6 +272,6 @@ vec3 groundColor(vec3 wp, vec3 wn){
     mesh, heightAt, terrainHeight, maskAt, meadowAt, forestAt, forestTex, heightTex, maskTex, cells, half, step, N,
     plazaH: PLAZA_H, terraceTop,
     setSunColor(c) { shared.uSunCol.value.copy(c); },
-    update(t) { shared.uTime.value = t; },
+    update(t, focus) { shared.uTime.value = t; if (focus) shared.uFocus.value.copy(focus); },
   };
 }

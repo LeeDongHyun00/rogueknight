@@ -32,10 +32,10 @@ function paintAtlas(rand) {
   // a needle pad: dense dark core with lighter upper strokes
   const pad = (cx, cy, rx, ry, dark, light, dens = 1) => {
     g.fillStyle = rgb(...dark);
-    g.beginPath(); g.ellipse(cx, cy + ry * 0.15, rx * 0.86, ry * 0.7, 0, 0, Math.PI * 2); g.fill();
-    const n = Math.round(rx * ry * 0.22 * dens);
+    g.beginPath(); g.ellipse(cx, cy + ry * 0.2, rx * 0.62, ry * 0.5, 0, 0, Math.PI * 2); g.fill();
+    const n = Math.round(rx * ry * 0.3 * dens);
     for (let i = 0; i < n; i++) {
-      const a = rand() * Math.PI * 2, r = Math.sqrt(rand());
+      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * 1.08;
       const x = cx + Math.cos(a) * rx * r, y = cy + Math.sin(a) * ry * r;
       const top = 1 - (y - (cy - ry)) / (2 * ry);
       const c = lerpC(dark, light, Math.min(1, Math.max(0, top * 0.9 + (rand() - 0.5) * 0.5)));
@@ -173,7 +173,7 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] }) 
     const pick = rand();
     const autumn = Math.sin(x * 0.021 + 1.3) * Math.sin(z * 0.017 - 0.4) > 0.25;
     let slot;
-    if (autumn && pick < 0.55) slot = pick < 0.25 ? 4 : 5;
+    if (autumn && pick < 0.32) slot = pick < 0.14 ? 4 : 5;
     else if (pick < 0.68) slot = Math.floor(rand() * 4);
     else if (pick < 0.85) slot = 6;
     else slot = 7;
@@ -210,6 +210,8 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] }) 
 
   const uniforms = { uTime: { value: 0 }, uSunColor: { value: sunColor } };
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+  // depth layering: nearer groves stay crisp and dark, each further band steps into the haze
+  mat.defines = { FOG_EXTRA: '(smoothstep(110.0, 340.0, dist) * 0.22 - 0.12 * (1.0 - smoothstep(70.0, 190.0, dist)))' };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
@@ -238,7 +240,7 @@ vMapUv = vec2((uv.x + aInfo.x) / ${SLOTS.toFixed(1)}, uv.y);
   }
   #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'forest-imp-v2';
+  mat.customProgramCacheKey = () => 'forest-imp-v3';
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.name = 'forest_impostors';

@@ -4,13 +4,13 @@ import { SUN_DIR, WIND_DIR, GUST_SPEED, PAL, lin, glslVec3 } from './config.js';
 import { GLSL_NOISE } from './noise.js';
 
 export const FOG = {
-  cool: lin(0x5c6584, 1.0), // away from the sun: slate lavender
+  cool: lin(0x4e5774, 0.92), // away from the sun: slate lavender
   warm: lin(0xc98f5e, 0.62), // toward the sun: apricot
   hot: lin(PAL.horizonHot, 0.75), // inscatter right around the sun
-  density: 0.0017, // aerial perspective (per metre)
-  heightDensity: 0.0032, // extra low-lying valley haze
+  density: 0.0014, // aerial perspective (per metre)
+  heightDensity: 0.0026, // extra low-lying valley haze
   heightBase: 2.0,
-  heightFalloff: 0.035,
+  heightFalloff: 0.06,
   maxAmount: 0.985,
 };
 
@@ -30,6 +30,13 @@ float windGust(vec2 p, float t){
   float n = wNoise(q * 0.035) * 0.62 + wNoise(q * 0.09 + 5.7) * 0.38;
   float band = 0.5 + 0.5 * sin(dot(q, WIND_DIR) * 0.21 + n * 5.0);
   return smoothstep(0.32, 0.78, n) * (0.35 + 0.65 * band);
+}
+// Large-scale albedo variation of the crop: darker damp patches and faint furrow rows (shared by the
+// stalks and the ground carpet so near and far agree).
+float fieldPatch(vec2 p){
+  float n = wNoise(p * 0.022 + 3.7) * 0.6 + wNoise(p * 0.061 - 1.3) * 0.4;
+  float fur = 0.5 + 0.5 * sin(dot(p, vec2(0.83, 0.55)) * 1.9 + wNoise(p * 0.04) * 4.0);
+  return mix(0.68, 1.06, smoothstep(0.28, 0.72, n)) * (0.9 + 0.1 * fur);
 }
 // Slowly drifting cloud shadows on the ground (0 = shadowed, 1 = sunlit).
 float cloudShadow(vec2 p, float t){
@@ -94,7 +101,7 @@ float worldFogAmount(vec3 wp){
   // phase: haze reads strongest looking into the sun, thinner with the sun behind the viewer
   vec2 hz = normalize(r.xz + vec2(1e-5));
   float ph = 0.5 + 0.5 * dot(hz, normalize(SUN_DIR.xz));
-  amt *= mix(0.85, 1.0, ph * ph);
+  amt *= mix(0.72, 1.0, ph * ph);
   #ifdef FOG_SCALE
   amt *= FOG_SCALE;
   #endif

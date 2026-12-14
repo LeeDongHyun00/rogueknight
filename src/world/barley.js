@@ -192,6 +192,8 @@ uniform float uCells;
 uniform float uStep;
 uniform vec4 uPush[4];
 uniform vec4 uPushV[4];
+uniform vec4 uTrail[8];
+uniform vec4 uSight;
 uniform float uHeightScale;
 uniform float uWidthScale;
 uniform float uBillboard;
@@ -199,6 +201,7 @@ uniform float uFieldBoost;
 uniform float uMeadow;
 uniform float uNormUp;
 varying float vIsG;
+varying float vPush;
 attribute vec4 aInst;
 varying float vH;
 varying float vGust;
@@ -230,11 +233,19 @@ float isG = step(fract(seed * 5.77) * (mk.r + mk.a) + 1e-4, mk.a) * uMeadow; // 
 float fm = mix(mk.r, mk.a * 0.92, isG);
 vIsG = isG;
 float keep = smoothstep(rank, rank + 0.12, dens * min(fm * uFieldBoost, 1.0) * 1.12);
-float hs = (0.8 + 0.42 * fract(seed * 7.31) + uBillboard * (fract(seed * 3.17) - 0.5) * 0.5) * uHeightScale * mix(0.72, 1.0, fm) * mix(0.55, 1.0, keep) * mix(1.0, 1.25, isG);
+float hs = (0.8 + 0.42 * fract(seed * 7.31) + uBillboard * (fract(seed * 3.17) - 0.5) * 0.16) * uHeightScale * mix(0.72, 1.0, fm) * mix(0.55, 1.0, keep) * mix(1.0, 1.25, isG);
 float Ht = 1.08 * hs * step(0.001, keep);
 float rot = seed * 6.2831853;
 float cr = cos(rot), sr = sin(rot);
 float wsc = uWidthScale * (0.85 + 0.3 * fract(seed * 3.71)) * step(0.001, keep);
+float baseY = terrainH(wxz);
+{
+  // blades right at the lens (low orbit cameras) shrink away instead of crossing the screen
+  float dh = distance(wxz, cameraPosition.xz);
+  float vg = max(cameraPosition.y - (baseY + Ht), 0.0);
+  float nf = smoothstep(0.45, 1.1, length(vec2(dh, vg)));
+  Ht *= nf; wsc *= nf;
+}
 vec2 lp; vec3 cn;
 vec2 toC = normalize(cameraPosition.xz - wxz + 1e-4);
 if (uBillboard > 0.5) {
@@ -252,31 +263,54 @@ float gust = windGust(wxz, uTime);
 float ph = seed * 41.0 + uv.x * 7.0;
 vec2 flutter = vec2(sin(uTime * 2.9 + ph), cos(uTime * 2.3 + ph * 1.37)) * (0.03 + 0.05 * gust);
 vec2 bend = WIND_DIR * (0.05 + 0.4 * gust + 0.03 * sin(uTime * 0.8 + seed * 13.0)) + flutter;
+vPush = 0.0;
 for (int i = 0; i < 4; i++) {
   vec4 P = uPush[i];
   if (P.w > 0.0) {
-    // soft directional parting: stalks lean away from the body (more ahead of its motion), never flatten
-    vec2 d = wxz + lp * 0.35 - P.xz;
+    // trample: stalks around the body are pushed well aside (knight stays readable to the knees),
+    // a little further ahead of the motion so the parting leads the walk
+    vec2 d = wxz + lp * hN - P.xz;
     float r = length(d);
-    float k = 1.0 - smoothstep(0.0, P.w, r);
-    k *= k * (1.6 - 0.6 * k);
+    float k = 1.0 - smoothstep(P.w * 0.25, P.w, r);
     vec2 dir = d / max(r, 0.05);
     vec2 v = uPushV[i].xy;
     float sp = min(length(v) / 3.0, 1.0);
     vec2 vd = v / max(length(v), 1e-3);
-    float ahead = dot(dir, vd);
-    bend += dir * k * (0.62 + 0.3 * sp * ahead) + vd * k * 0.22 * sp;
+    bend += dir * k * (1.6 + 0.35 * sp * dot(dir, vd));
+    vPush = max(vPush, k);
   }
 }
+// the hero's wake (recent footsteps) and a soft parting toward the follow camera keep legs and cape readable
+for (int i = 0; i < 8; i++) {
+  vec4 T = uTrail[i];
+  if (T.w > 0.0) {
+    vec2 d = wxz + lp * hN - T.xy;
+    float r = length(d);
+    float k = (1.0 - smoothstep(T.z * 0.3, T.z, r)) * T.w;
+    bend += d / max(r, 0.05) * k;
+    vPush = max(vPush, k * 0.8);
+  }
+}
+if (uSight.w > 0.0) {
+  vec2 A = uSight.xy, ax = vec2(cos(uSight.z), sin(uSight.z));
+  vec2 d = wxz + lp * hN - A;
+  float t = clamp(dot(d, ax), 0.0, uSight.w);
+  vec2 perp = d - ax * t;
+  float r = length(perp);
+  float k = (1.0 - smoothstep(0.25, 1.05, r)) * (1.0 - 0.55 * t / uSight.w) * step(0.0, dot(d, ax));
+  bend += perp / max(r, 0.05) * k * 1.25;
+  vPush = max(vPush, k * 0.7);
+}
 float bl = length(bend);
-if (bl > 0.8) { bend *= 0.8 / bl; bl = 0.8; }
+if (bl > 0.92) { bend *= 0.92 / bl; bl = 0.92; }
 float curve = hN * hN * (0.6 + 0.4 * hN);
-vec3 bTransformed = vec3(wxz.x + lp.x + bend.x * curve * Ht, terrainH(wxz) + hN * Ht * (1.0 - 0.38 * bl * bl * hN), wxz.y + lp.y + bend.y * curve * Ht);
+vec3 bTransformed = vec3(wxz.x + lp.x + bend.x * curve * Ht, baseY + hN * Ht * (1.0 - 0.5 * bl * bl * hN), wxz.y + lp.y + bend.y * curve * Ht);
 vec3 objectNormal = normalize(mix(cn, vec3(0.0, 1.0, 0.0), uNormUp) + vec3(bend.x, 0.0, bend.y) * 0.7 * hN * (1.0 - uNormUp));
 float tv = fract(seed * 13.37);
 vTint = mix(vec3(1.0), vec3(0.78, 0.92, 0.62), smoothstep(0.75, 1.0, tv)) * (0.82 + 0.3 * fract(seed * 5.13));
 vTint *= mix(vec3(1.0), vec3(1.08, 1.0, 0.86), step(tv, 0.18)); // a few warmer, riper clumps
 vTint = mix(vTint, vec3(0.95 + 0.1 * fract(seed * 9.1)), isG);
+vTint *= mix(1.0, fieldPatch(wxz), 1.0 - isG);
 vH = hN;
 vGust = gust;
 vBWPos = bTransformed;
@@ -294,16 +328,21 @@ varying vec3 vTint;
 varying vec3 vBWPos;
 varying float vCloud;
 varying float vIsG;
+varying float vPush;
 `;
 
 export function createBarley(ctx, terrain) {
   const { scene, quality, rand, camera } = ctx;
   const dens = Math.max(0.05, quality.grassDensity ?? 1);
   const tex = makeBarleyTexture(rand.fork ? rand.fork(7) : rand);
+  const prand = rand.fork ? rand.fork(31) : rand; // placement independent of other modules' draws
   const texSize = new THREE.Vector2(tex.image.width, tex.image.height);
 
   const push = [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0));
   const pushV = [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0));
+  const trail = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)); // x, z, radius, strength
+  const steps = []; // recent footstep points {x, z, t}
+  const sight = new THREE.Vector4(0, 0, 0, 0); // x, z, angle, length
   const shared = {
     uTime: { value: 0 },
     uHeight: { value: terrain.heightTex },
@@ -313,6 +352,8 @@ export function createBarley(ctx, terrain) {
     uStep: { value: terrain.step },
     uPush: { value: push },
     uPushV: { value: pushV },
+    uTrail: { value: trail },
+    uSight: { value: sight },
     uSunColor: { value: new THREE.Color(1, 0.8, 0.55) },
   };
 
@@ -337,10 +378,10 @@ export function createBarley(ctx, terrain) {
     const cell = L.size / n;
     for (let i = 0; i < count; i++) {
       const gx = i % n, gz = Math.floor(i / n);
-      inst[i * 4] = (gx + rand()) * cell;
-      inst[i * 4 + 1] = (gz + rand()) * cell;
-      inst[i * 4 + 2] = rand();
-      inst[i * 4 + 3] = rand();
+      inst[i * 4] = (gx + prand()) * cell;
+      inst[i * 4 + 1] = (gz + prand()) * cell;
+      inst[i * 4 + 2] = prand();
+      inst[i * 4 + 3] = prand();
     }
     geo.setAttribute('aInst', new THREE.InstancedBufferAttribute(inst, 4));
     geo.instanceCount = count;
@@ -374,11 +415,16 @@ export function createBarley(ctx, terrain) {
         .replace('#include <alphatest_fragment>', `
   diffuseColor.rgb *= vTint;
   float dFar = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
-  diffuseColor.rgb *= mix(mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH)), 1.0, dFar * 0.8);
+  // AO toward the base (lifted on trampled stalks so the parting reads as pale straw, not a dark crater)
+  diffuseColor.rgb *= mix(mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH)), 1.0, max(dFar * 0.8, vPush * 0.7));
+  // bases slightly cooler/darker than the sunlit heads; a touch less saturation overall
+  diffuseColor.rgb *= mix(vec3(0.82, 0.86, 0.95), vec3(1.0), smoothstep(0.0, 0.75, vH));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), 0.12);
   {
     // far stalks converge on the field's carpet albedo so the distant field reads as one continuous crop
     vec2 fp = vBWPos.xz;
     vec3 farA = mix(${glslVec3(lin(PAL.barleyShadow))}, ${glslVec3(lin(PAL.barleyRipe))}, 0.6 + 0.25 * wNoise(fp * 0.08) + 0.15 * wNoise(fp * 0.55 + 3.0)) * 1.2;
+    farA *= fieldPatch(fp);
     farA = mix(farA, ${glslVec3(lin(0x7a6a48))}, vIsG);
     diffuseColor.rgb = mix(diffuseColor.rgb, farA * mix(vec3(1.0), vTint, 0.4), dFar * uConv);
   }
@@ -438,9 +484,23 @@ export function createBarley(ctx, terrain) {
         if (vel.length() > 20) vel.set(0, 0);
         lastFocus.set(focus.x, focus.y, focus.z, 1);
         pushV[k].set(vel.x, vel.y, 0, 0);
-        push[k++].set(focus.x, focus.y, focus.z, 1.35);
+        push[k++].set(focus.x, focus.y, focus.z, 1.5);
       }
       lastT = t;
+      if (focus) {
+        const last = steps[0];
+        if (!last || Math.hypot(focus.x - last.x, focus.z - last.z) > 0.45) { steps.unshift({ x: focus.x, z: focus.z, t }); if (steps.length > 8) steps.pop(); }
+        for (let i = 0; i < 8; i++) {
+          const st = steps[i];
+          // stalks spring back over ~5 s; the newest step is the body itself (handled by uPush)
+          if (!st || i === 0) { trail[i].w = 0; continue; }
+          const age = t - st.t;
+          trail[i].set(st.x, st.z, 1.15, Math.max(0, 1.25 * (1 - age / 5)));
+        }
+        const cx = camera.position.x - focus.x, cz = camera.position.z - focus.z;
+        const cl = Math.hypot(cx, cz);
+        if (cl > 0.5) sight.set(focus.x, focus.z, Math.atan2(cz, cx), Math.min(2.2, cl * 0.55)); else sight.w = 0;
+      } else sight.w = 0;
       for (const p of extra) { if (k >= 4) break; if (p) { pushV[k].set(p.vx || 0, p.vz || 0, 0, 0); push[k++].set(p.x, p.y, p.z, p.r || 1.3); } }
       for (; k < 4; k++) push[k].w = 0;
     },
