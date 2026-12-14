@@ -26,7 +26,8 @@ ctx = {
 {
   update(dt, t, focus /*Vector3 player pos*/),
   heightAt(x, z) -> number,                 // ground height (player/camera stand on it)
-  colliders: [{x, z, r}],                   // circular blockers (lanterns, pillars, pavilion posts)
+  colliders: [{x, z, r} | {type:'box', x, z, hx, hz, yaw}],  // blockers; optional y0/y1 vertical extent
+                                            // (see src/core/collide.js — the ONE resolver everyone uses)
   bounds: {minX,maxX,minZ,maxZ},            // playable area
   spawn: Vector3, spawnYaw: number,         // player start
   sun: DirectionalLight,                    // key light (post may read sun.position)
@@ -35,6 +36,13 @@ ctx = {
   setGrassInteraction?(positionsVec3Array)  // optional: bend barley around player/enemies
 }
 ```
+**Collision accuracy (acceptance, phase 3):** each collider must match its visual mesh footprint
+(at 0.1–1.8 m above ground) within **2 cm**: circles for round posts/lantern shafts, `box` for square
+bases, walls, steps, building plinths. No rows of overlapping circles standing in for straight edges.
+Player and camera resolve collisions only through `resolveCircle` / `clearance` from `src/core/collide.js`.
+Measured by `tools/qa/collide_qa.mjs` (player pushed into every collider from 16 directions; gap between
+player capsule and nearest real triangle must be within ±2 cm).
+
 World owns: lights, sky/black sun, fog, terrain, barley field, Korean architecture props
 (석등 stone lanterns, 누각 pavilion, walls/gates, paths), particles (petals/embers/dust).
 

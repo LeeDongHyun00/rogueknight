@@ -98,6 +98,7 @@ export function createCombat(game) {
   const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const qd = new THREE.Quaternion();
   const swordBase = new THREE.Vector3(), swordTip = new THREE.Vector3(), lastTip = new THREE.Vector3();
+  const trB = new THREE.Vector3(), trT = new THREE.Vector3();
 
   // fallback flash: collect emissive materials of the character
   const flashMats = [];
@@ -198,9 +199,11 @@ export function createCombat(game) {
   function crit() { return game.rng() < game.stats.crit; }
 
   function hitFx(x, y, z, heavy, critHit) {
-    game.fx.burst(x, y, z, heavy ? 18 : 11, 3.0, 2.0, 1.1, heavy ? 6 : 4.5);
-    game.fx.burst(x, y, z, heavy ? 8 : 5, 2.2, 0.35, 0.1, 3.0);
-    if (critHit) game.fx.burst(x, y, z, 10, 3.2, 2.6, 1.3, 7);
+    // impact flare + saturated gold/ember sparks (sized to read against the bright barley)
+    game.fx.flare(x, y, z, heavy ? 0.6 : 0.4, 2.4, 1.3, 0.35);
+    game.fx.burst(x, y, z, heavy ? 20 : 13, 3.4, 1.7, 0.35, heavy ? 7 : 5.5, 2.0);
+    game.fx.burst(x, y, z, heavy ? 10 : 6, 3.0, 0.38, 0.06, 3.5, 2.4);
+    if (critHit) { game.fx.flare(x, y + 0.1, z, 0.8, 2.8, 2.0, 0.8); game.fx.burst(x, y, z, 14, 3.6, 3.0, 1.6, 8, 1.8); }
   }
 
   function landHit(A, stage, x, y, z) {
@@ -220,7 +223,7 @@ export function createCombat(game) {
     if (!game.enemies.damage(e, dmg, player.position.x, player.position.z, A.knock, stage === 2)) return false;
     const hx = lerp(player.position.x, e.x, 0.75), hz = lerp(player.position.z, e.z, 0.75), hy = e.y + 1.1;
     hitFx(hx, hy, hz, stage === 2, c);
-    game.ui?.damageNumber(hx, hy + 0.4, hz, dmg, c);
+    game.ui?.damageNumber(e.x, e.y + 2.05, e.z, dmg, c, false, e);
     landHit(A, stage, hx, hy, hz);
     return true;
   }
@@ -532,7 +535,12 @@ export function createCombat(game) {
     // slash ribbon only during the swing
     if (st.atk >= 0) {
       const Acur = ATK[st.atk];
-      if (st.atkT >= Acur.a0 - 0.05 && st.atkT <= Acur.a1 + 0.05) game.trail.push(swordBase, swordTip);
+      if (st.atkT >= Acur.a0 - 0.05 && st.atkT <= Acur.a1 + 0.05) {
+        // a wide ribbon: from a third up the blade to well past the tip (the arc, not the steel)
+        trB.lerpVectors(swordBase, swordTip, 0.28);
+        trT.subVectors(swordTip, swordBase).multiplyScalar(st.atk === 2 ? 0.65 : 0.5).add(swordTip);
+        game.trail.push(trB, trT);
+      }
     }
     lastTip.copy(swordTip);
     rootFallback(dt);
@@ -549,7 +557,7 @@ export function createCombat(game) {
         for (const e of game.enemies.list) {
           if (!e.alive || e.state === 'dying') continue;
           const dx = e.x - p.x, dz = e.z - p.z;
-          if (dx * dx + dz * dz < R * R && game.enemies.damage(e, dmg, p.x, p.z, 0, false, true)) { game.fx.burst(e.x, e.y + 0.9, e.z, 4, 2.6, 0.7, 0.15, 2); game.ui?.damageNumber(e.x, e.y + 1.9, e.z, dmg, false, true); }
+          if (dx * dx + dz * dz < R * R && game.enemies.damage(e, dmg, p.x, p.z, 0, false, true)) { game.fx.burst(e.x, e.y + 0.9, e.z, 4, 2.6, 0.7, 0.15, 2); game.ui?.damageNumber(e.x, e.y + 1.9, e.z, dmg, false, true, e); }
         }
         const boss = game.bossActive();
         st.auraBoss = (st.auraBoss || 0) + 1;
