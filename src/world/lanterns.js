@@ -1,0 +1,114 @@
+// 석등 (Korean stone lanterns): octagonal base slab, down-turned lotus pedestal, slender octagonal pillar,
+// up-turned lotus, firebox with four glowing openings, octagonal roof with lifted corners, jewel finial.
+// One instanced stone draw + one instanced glow draw; up to 4 real point lights follow the nearest lit lanterns.
+import * as THREE from 'three';
+import { lathe } from './geom.js';
+import { LANTERN_ZS, LANTERN_OFFSET, PLAZA, pathX } from './config.js';
+
+export function lanternGeometry(segs = 32) {
+  const profile = [
+    [0.0, 0.0], [0.8, 0.0], [0.8, 0.14], [0.74, 0.18], // 지대석 base slab
+    [0.64, 0.18], [0.64, 0.28], [0.62, 0.31], [0.56, 0.37], [0.46, 0.44], [0.32, 0.5], [0.22, 0.54], // 하대석 + 복련
+    [0.2, 0.58], [0.155, 0.6], [0.145, 1.38], [0.19, 1.41], // 간주석 pillar
+    [0.24, 1.44], [0.36, 1.5], [0.47, 1.57], [0.53, 1.63], [0.53, 1.67], [0.44, 1.69], // 상대석 + 앙련
+    [0.31, 1.69], [0.31, 2.14], [0.37, 2.15], // 화사석 firebox
+    [0.62, 2.19], [0.7, 2.23], [0.7, 2.28], [0.6, 2.31], [0.44, 2.36], [0.3, 2.42], [0.2, 2.47], [0.14, 2.5], // 옥개석 roof
+    [0.12, 2.55], [0.145, 2.58], [0.1, 2.61], [0.13, 2.66], [0.135, 2.72], [0.1, 2.8], [0.045, 2.86], [0.0, 2.89], // 상륜 + 보주
+  ];
+  const geo = lathe(profile, { segs, oct: true, lift: { y: 2.255, band: 0.05, amp: 0.075, out: 0.06 } });
+  // lotus petals (scallops) on the two lotus bands
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const inLow = y > 0.29 && y < 0.53, inUp = y > 1.43 && y < 1.66;
+    if (!inLow && !inUp) continue;
+    const th = Math.atan2(x, z);
+    const w = Math.pow(Math.abs(Math.cos(th * 8)), 0.7);
+    const k = 0.9 + 0.1 * w;
+    p.setXYZ(i, x * k, y, z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function windowGeometry() {
+  const parts = [];
+  const ap = 0.31 * Math.cos(Math.PI / 8) + 0.004;
+  for (let k = 0; k < 4; k++) {
+    const th = Math.PI / 8 + (k * Math.PI) / 2;
+    const g = new THREE.PlaneGeometry(0.15, 0.25);
+    g.translate(0, 1.92, ap);
+    g.rotateY(th);
+    parts.push(g);
+  }
+  // inner glowing core seen through the openings (a small octagonal prism)
+  const core = new THREE.CylinderGeometry(0.2, 0.2, 0.3, 8, 1, true);
+  core.translate(0, 1.92, 0);
+  const all = [...parts.map((g) => g.toNonIndexed()), core.toNonIndexed()];
+  for (const g of all) { for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k); }
+  let n = 0; all.forEach((g) => (n += g.attributes.position.count));
+  const pos = new Float32Array(n * 3); let o = 0;
+  all.forEach((g) => { pos.set(g.attributes.position.array, o); o += g.attributes.position.array.length; });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return out;
+}
+
+export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
+  const { scene, rand } = ctx;
+  const spots = [];
+  for (const z of LANTERN_ZS) for (const s of [-1, 1]) spots.push({ x: pathX(z) + s * LANTERN_OFFSET, z, yaw: rand() * 0.2 - 0.1 });
+  for (const a of [35, -35, 148, -148]) {
+    const r = a > 90 || a < -90 ? 19.6 : 19.2;
+    const th = (a * Math.PI) / 180;
+    spots.push({ x: PLAZA.x + Math.sin(th) * r, z: PLAZA.z + Math.cos(th) * r, yaw: th });
+  }
+  const unlit = new Set([3, 6, 9]);
+  const geo = lanternGeometry(ctx.quality.tier === 'high' ? 32 : 16);
+  const body = new THREE.InstancedMesh(geo, stoneMat, spots.length);
+  body.castShadow = true; body.receiveShadow = true;
+  body.name = 'lanterns';
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  const glow = new THREE.InstancedMesh(windowGeometry(), glowMat, spots.length);
+  glow.name = 'lantern_glow';
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  const lit = [];
+  spots.forEach((s, i) => {
+    const y = heightAt(s.x, s.z) - 0.05;
+    const k = 0.95 + rand() * 0.12;
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw + (rand() - 0.5) * 0.1);
+    sc.set(k, k, k);
+    m.compose(new THREE.Vector3(s.x, y, s.z), q, sc);
+    body.setMatrixAt(i, m);
+    glow.setMatrixAt(i, m);
+    const on = !unlit.has(i);
+    glow.setColorAt(i, on ? new THREE.Color(2.6, 1.05, 0.3) : new THREE.Color(0.035, 0.03, 0.025));
+    if (on) lit.push(new THREE.Vector3(s.x, y + 1.92 * k, s.z));
+    colliders.push({ x: s.x, z: s.z, r: 0.62 });
+  });
+  body.computeBoundingSphere(); glow.computeBoundingSphere();
+  scene.add(body, glow);
+
+  // Real point lights (<=4) reassigned to the lit lanterns nearest the focus.
+  const nLights = ctx.quality.tier === 'low' ? 2 : 4;
+  const lights = [];
+  for (let i = 0; i < nLights; i++) {
+    const L = new THREE.PointLight(0xffa04a, 5.5, 10, 1.6);
+    L.castShadow = false;
+    scene.add(L);
+    lights.push(L);
+  }
+  const order = lit.map((p, i) => i);
+  return {
+    lit, body, glow,
+    update(focus, t) {
+      if (!focus) return;
+      order.sort((a, b) => lit[a].distanceToSquared(focus) - lit[b].distanceToSquared(focus));
+      lights.forEach((L, i) => {
+        const p = lit[order[i]];
+        L.position.copy(p);
+        L.intensity = 5.5 * (0.92 + 0.08 * Math.sin(t * 9.0 + i * 2.1) * Math.sin(t * 5.3 + i));
+      });
+    },
+  };
+}
