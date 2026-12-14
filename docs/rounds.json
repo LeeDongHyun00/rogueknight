@@ -40,7 +40,7 @@
    "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
    "best": "GAME r2 (b087a14)",
    "rounds": 3,
-   "status": "r4 rejected (regression: cape/plume vanish in attacks); r5 fix building"
+   "status": "r5 accepted (11-1-2); r6 next: wraith redesign & reactions, death-pose timing"
   },
   {
    "id": "QA",
@@ -288,6 +288,16 @@
    "qa": "collide_qa (with collide.js controller): 80/90 colliders pass, 97.9% approaches within ±2 cm, 0 ghosts, 0 phantoms (baseline 1/455)",
    "accepted": true,
    "gap": "Largest gap: mid-ground is a thin strip of toy-scale silhouettes; pale stippled horizon impostor band with sunk building bases; cotton-ball forest; no fog layering. Trample reads as criss-crossed bright stalk cards. Lead patched controller to use resolveCircle so boxes block on main."
+  },
+  {
+   "id": "R25",
+   "track": "GAME",
+   "candidate": "GAME r5 (918ce13): r4 (finisher 처단, perfect dodge 간파, crescent trail, hitstop, victory panel, HUD fixes) + cape/plume NaN fix (dt=0 hitstop), rim hit-flash, anchored damage numbers, death/victory beats, soft lantern beam",
+   "against": "main cb08e44 (game shots)",
+   "verdict": "blind pairs: candidate 11, best 1, tie 2 (medium)",
+   "smoke": "58/58 (incl. cape/plume-through-hitstop selfTests)",
+   "accepted": true,
+   "gap": "Largest gap: wraiths read as static plush hooded dolls (cat-ear heads, dot eyes) — need tattered floating wraith silhouette, 0.4–0.6 s rear-back wind-up with red emissive + ground arc decal, stagger/knockback + smoke shreds, smoke dissolve on death. Red flags: knight upright at 0 HP in defeat_moment capture; boss upright at 0 HP in victory_moment; objective subtitle unbacked (washed by VFX)."
   }
  ],
  "open": [
