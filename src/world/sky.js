@@ -51,6 +51,11 @@ void main(){
   // glowing apricot band hugging the horizon, hottest under the sun
   float band = exp(-abs(y - 0.01) * 22.0);
   sky += AMBER * band * (0.12 + 1.1 * pow(azSun, 4.0));
+  // opposite the low sun: Earth's-shadow slate under a dusky rose "belt of Venus"
+  float azF = dot(normalize(rd.xz + 1e-5), normalize(SUN_DIR.xz));
+  float antiK = smoothstep(0.2, -0.8, azF);
+  sky += ${glslVec3(lin(0x9a6f7e, 0.42))} * exp(-pow((y - 0.085) / 0.07, 2.0)) * (0.35 + 0.65 * antiK);
+  sky += ${glslVec3(lin(0x5a6684, 0.22))} * exp(-max(y, 0.0) / 0.05) * antiK;
   // glow around the sun
   sky += AMBER * 0.35 * pow(max(sunCos, 0.0), 14.0) + CORONA * 0.4 * pow(max(sunCos, 0.0), 120.0);
 
@@ -75,6 +80,9 @@ void main(){
   cloudDark = mix(cloudDark, cloudDark * vec3(1.15, 0.95, 0.9), horiz);
   vec3 rim = mix(AMBER, CORONA, 0.35) * (0.03 + 0.22 * sunBroad + 3.0 * nearSun + 0.8 * horiz * pow(azSun, 3.0)) + ${glslVec3(lin(0x6a6f90, 0.35))} * (1.0 - azSun);
   vec3 cloudCol = cloudDark + rim * pow(lit, 1.5) * (0.3 + 0.7 * thin);
+  // front-lit storm clouds behind the viewer: rose-lavender faces, cool shadowed bellies
+  float face = smoothstep(0.35, 0.85, cf) * (0.55 + 0.45 * (1.0 - lit));
+  cloudCol += mix(${glslVec3(lin(0x6c5a78, 0.5))}, ${glslVec3(lin(0xb88a86, 0.55))}, face) * antiK * (0.25 + 0.75 * face) * (1.0 - 0.6 * smoothstep(0.1, 0.7, yy));
   cloudCol += CORONA * 2.0 * pow(max(sunCos, 0.0), 300.0) * thin; // silver lining next to the disc
   sky = mix(sky, cloudCol, cd);
 
