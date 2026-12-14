@@ -20,14 +20,17 @@ import * as THREE from 'three';
 // fill: diffuse fill; wrap: fill wrap (0 = Lambert, 1 = flat); spec: fill glint; shade: plume self-shadow;
 // tint: runtime albedo override (plume brought to off-white so it never clips);
 // trans: thin-material back-light transmission (hair / cloth glowing warm when the sun is behind).
+// edge: neutral gold-white silhouette line (thin fresnel, independent of albedo) so dark steel and
+// crimson cloth still get a corona outline; rimMax: soft ceiling on the rim's brightest channel (keeps
+// grazing cloth panels from blowing out to white).
 const PER_MATERIAL = {
-  M_Armor: { rim: 1.4, sheen: 0.22, fill: 0.22, wrap: 0.15, spec: 1.6, shade: 0, trans: 0 },
-  M_Gold: { rim: 1.2, sheen: 0.0, fill: 0.35, wrap: 0.2, spec: 1.2, shade: 0, trans: 0 },
-  M_Cloth: { rim: 3.5, sheen: 0.0, fill: 0.95, wrap: 0.1, spec: 0.0, shade: 0, trans: 0.05 },
-  M_Plume: { rim: 0.3, sheen: 0.0, fill: 0.35, wrap: 0.35, spec: 0.0, shade: 1, tint: 0.62, trans: 0.1 },
+  M_Armor: { rim: 1.4, sheen: 0.22, edge: 0.12, rimMax: 1.6, fill: 0.22, wrap: 0.15, spec: 1.6, shade: 0, trans: 0 },
+  M_Gold: { rim: 1.2, sheen: 0.0, edge: 0.06, rimMax: 2.4, fill: 0.35, wrap: 0.2, spec: 1.2, shade: 0, trans: 0 },
+  M_Cloth: { rim: 1.3, sheen: 0.0, edge: 0.07, rimMax: 0.6, fill: 0.95, wrap: 0.1, spec: 0.0, shade: 0, trans: 0.05 },
+  M_Plume: { rim: 0.3, sheen: 0.0, edge: 0.02, rimMax: 0.6, fill: 0.35, wrap: 0.35, spec: 0.0, shade: 1, tint: 0.62, trans: 0.1 },
   M_Visor: null, // emissive only
 };
-const DEFAULT_AMT = { rim: 0.9, sheen: 0.05, fill: 0.6, wrap: 0.3, spec: 0.6, shade: 0, trans: 0 };
+const DEFAULT_AMT = { rim: 0.9, sheen: 0.05, edge: 0.05, rimMax: 1.5, fill: 0.6, wrap: 0.3, spec: 0.6, shade: 0, trans: 0 };
 
 const DEFAULTS = {
   rimColor: [1.0, 0.84, 0.6],      // gold-white corona light
@@ -46,6 +49,7 @@ export function createHeroLight(ctx, { world, character, camera }) {
     uHeroRimDir: { value: new THREE.Vector3(0, 0, -1) },
     uHeroRimColor: { value: new THREE.Color() },
     uHeroRimPower: { value: settings.rimPower },
+    uHeroBack: { value: 0 },
     uHeroFillDir: { value: new THREE.Vector3() },
     uHeroFillColor: { value: new THREE.Color() },
     // ?herodbg=1 rim only, 2 fill only, 3 base lighting only (no hero terms)
@@ -56,6 +60,7 @@ export function createHeroLight(ctx, { world, character, camera }) {
   function patch(m) {
     if (!m || patched.has(m) || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) return;
     patched.add(m);
+    m.userData.gradeMask = 0; // hero mask (alpha 0), see gradeMask.js
     const amt = m.name in PER_MATERIAL ? PER_MATERIAL[m.name] : DEFAULT_AMT;
     if (!amt) {
       if (m.name === 'M_Visor') {
@@ -76,6 +81,7 @@ export function createHeroLight(ctx, { world, character, camera }) {
 uniform vec3 uHeroRimDir;
 uniform vec3 uHeroRimColor;
 uniform float uHeroRimPower;
+uniform float uHeroBack;
 uniform vec3 uHeroFillDir;
 uniform vec3 uHeroFillColor;
 uniform float uHeroDbg;
@@ -84,13 +90,23 @@ void main() {`)
 {
   vec3 hN = normalize(normal);
   vec3 hV = normalize(vViewPosition);
-  float hNdV = clamp(dot(hN, hV), 0.0, 1.0);
+  // abs: some cloth faces carry normals pointing away from their winding (N·V < 0 on a visible
+  // face); a clamp would give them fresnel = 1 everywhere and a flat white rim panel
+  float hNdV = min(abs(dot(hN, hV)), 1.0);
   // RIM: fresnel × how much the normal leans toward the sun. Hue-preserving (tinted by albedo /
   // F0, so crimson cloth gets a red-gold edge, not a grey/salmon wash) plus a neutral sheen on metal.
+  // With the sun behind him (uHeroBack) every silhouette edge catches the corona, not only the
+  // edges leaning toward the sun; a thin neutral EDGE term traces the outline on dark materials.
   float hFres = pow(1.0 - hNdV, uHeroRimPower);
+  float hEdge = pow(1.0 - hNdV, 3.0);
   float hSide = clamp(dot(hN, uHeroRimDir) * 0.7 + 0.3, 0.0, 1.0);
+  float hSideE = clamp(hSide + uHeroBack * 0.6, 0.0, 1.0);
   vec3 hRimAlb = material.diffuseColor * 1.5 + material.specularColor + vec3(${F(amt.sheen)} * metalnessFactor);
-  vec3 hRim = uHeroRimColor * (hFres * hSide * ${F(amt.rim)}) * hRimAlb;
+  vec3 hRim = uHeroRimColor * (hFres * hSide * ${F(amt.rim)} * hRimAlb + vec3(hEdge * hSideE * ${F(amt.edge)}));
+  // soft ceiling on the rim's brightest channel (a luminance cap would let a red cloth rim reach
+  // R >> 1 and clip to white): linear for a thin rim, asymptotic to rimMax on broad grazing panels
+  float hRL = max(hRim.r, max(hRim.g, hRim.b)) / ${F(amt.rimMax)};
+  hRim *= inversesqrt(1.0 + hRL * hRL);
   // FILL: soft camera-side key, mostly Lambert so cloth folds and plate facets shade
   float hNL = clamp(dot(hN, uHeroFillDir) * (1.0 - ${F(amt.wrap)}) + ${F(amt.wrap)}, 0.0, 1.0);
   vec3 hFill = uHeroFillColor * hNL * material.diffuseColor * ${F(amt.fill)};
@@ -143,6 +159,7 @@ void main() {`)
     const rimI = settings.rimIntensity * (0.25 + 0.75 * back);
     U.uHeroRimColor.value.setRGB(settings.rimColor[0], settings.rimColor[1], settings.rimColor[2]).multiplyScalar(rimI);
     U.uHeroRimPower.value = settings.rimPower;
+    U.uHeroBack.value = back;
     U.uHeroFillDir.value.set(settings.fillDir[0], settings.fillDir[1], settings.fillDir[2]).normalize();
     U.uHeroFillColor.value.setRGB(settings.fillColor[0], settings.fillColor[1], settings.fillColor[2]).multiplyScalar(settings.fillIntensity);
   }
