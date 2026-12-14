@@ -31,9 +31,9 @@
     {
       "id": "BOSS",
       "goal": "일식의 수호자 model/anims/attacks",
-      "best": "BOSS r2 (86874c2)",
-      "rounds": 2,
-      "status": "r3 building (wing scale + ring hubs)"
+      "best": "BOSS r3 (9f81705)",
+      "rounds": 3,
+      "status": "r4 building (black eclipse halo)"
     }
   ],
   "rounds": [
@@ -76,6 +76,16 @@
       "smoke": "build OK",
       "accepted": true,
       "gap": "Wing span only ~2x shoulders and drooping; target 5–6x, raised up/out; needs large gold ring hubs at shoulders. Halo still glowing orange instead of black void."
+    },
+    {
+      "id": "R5",
+      "track": "BOSS",
+      "candidate": "BOSS r3 (9f81705)",
+      "against": "BOSS r2",
+      "verdict": "blind pairs: candidate 5, best 0 (high)",
+      "smoke": "build OK",
+      "accepted": true,
+      "gap": "Head halo renders as a glowing amber sun with a filled interior; must be a matte black void with only a thin hot corona rim + gold spikes, and must not vanish edge-on (paper-thin card)."
     }
   ],
   "open": [
