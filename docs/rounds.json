@@ -34,6 +34,13 @@
       "best": "BOSS r3 (9f81705)",
       "rounds": 3,
       "status": "r4 building (black eclipse halo)"
+    },
+    {
+      "id": "GAME",
+      "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
+      "best": "GAME r2 (b087a14)",
+      "rounds": 2,
+      "status": "merged; gap review pending"
     }
   ],
   "rounds": [
@@ -106,6 +113,16 @@
       "smoke": "18/18",
       "accepted": true,
       "gap": "Knight is a near-black silhouette in every follow view (both R6 and R7 critics independently): needs character-only warm rim from the eclipse + cool camera-side fill, exposure match, visor emissive staying jade (currently clips white), plume soft strands. Secondary: reverse angles empty (barley hard edge, bald hills, lollipop pines); camera inside stone lantern at run start; cape planks out stiffly in turn."
+    },
+    {
+      "id": "R8",
+      "track": "GAME",
+      "candidate": "GAME r2 (b087a14) on main (real world/knight/boss/post)",
+      "against": "main without game layer",
+      "verdict": "non-regression: locomotion shots pixel-identical (mean abs diff 0.0); selfTest covers full loop",
+      "smoke": "47/47 (incl. 29 game selfTest checks)",
+      "accepted": true,
+      "gap": "Blind gap review of gameplay shots pending."
     }
   ],
   "open": [
