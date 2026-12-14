@@ -347,5 +347,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "Merged RENDER r6 + MOVE r3 + ENV r4 onto main (with GAME r5). Pending: combined-main smoke/collide QA, CHAR r4 judging, GAME r6, BOSS r9, RENDER r7, MOVE r4, ENV r5."
+ "next": "Combined main dd2005b (GAME r5 + RENDER r6 + MOVE r3 + ENV r4) verified: smoke 58/58, collision QA 118/118 within 2cm (100%), 0 ghosts, 0 phantoms. Pending: CHAR r4 blind judging (R30), GAME r6, BOSS r9, RENDER r7, MOVE r4, ENV r5."
 }
