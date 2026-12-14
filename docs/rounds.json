@@ -33,7 +33,7 @@
    "goal": "일식의 수호자 model/anims/attacks",
    "best": "BOSS r6 (0b03690)",
    "rounds": 7,
-   "status": "reopened r8: hi→lo bake, PBR, no faceting, glb optimize (rig preserved)"
+   "status": "r8 rejected (pose/skinning regression); r9: keep bake, restore r6 pose parity, plate shells"
   },
   {
    "id": "GAME",
@@ -298,6 +298,16 @@
    "smoke": "58/58 (incl. cape/plume-through-hitstop selfTests)",
    "accepted": true,
    "gap": "Largest gap: wraiths read as static plush hooded dolls (cat-ear heads, dot eyes) — need tattered floating wraith silhouette, 0.4–0.6 s rear-back wind-up with red emissive + ground arc decal, stagger/knockback + smoke shreds, smoke dissolve on death. Red flags: knight upright at 0 HP in defeat_moment capture; boss upright at 0 HP in victory_moment; objective subtitle unbacked (washed by VFX)."
+  },
+  {
+   "id": "R26",
+   "track": "BOSS",
+   "candidate": "BOSS r8 (731d221): high-poly bake (normal+AO) from Boss_HighPoly, webp PBR, meshopt glb 5.5 MB / 89k tris, more segments, strip UVs",
+   "against": "main cb08e44 (r6 boss), 1920x1080 preview + in-game",
+   "verdict": "blind pairs: candidate 12, best 7, tie 0 (medium)",
+   "smoke": "47/47",
+   "accepted": false,
+   "gap": "REJECTED on functional regression despite 12-7: skinning/pose parity broken — in Nova the left wing hangs to the ground and one forearm drops; death_kneel wing splits into 3 clusters on a bare glowing bone; slam_hit wing crumples with open tube end; nova_gather wing collapses to a rod (lead-verified vs main at same frames). Wins: engraved wing feathers, smooth fingers/helm (faceting fixed), riveted bands. Largest gap (for r9): body plates read as smooth rubbery muscle-suit; need thick beveled shells with raised gold edge lips, breastplate ridge, backplate, rivets at joins."
   }
  ],
  "open": [
