@@ -12,7 +12,7 @@
    "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
    "best": "ENV r1 (54d83a3)",
    "rounds": 1,
-   "status": "r2 building (reverse angles / background depth)"
+   "status": "r2 rejected (2-13); r3 building (hero readability in field, far-field depth)"
   },
   {
    "id": "MOVE",
@@ -203,6 +203,16 @@
    "smoke": "47/47 (builder); main re-run after merge",
    "accepted": true,
    "gap": "Largest gap: barley field graded too hot/flat amber under a night eclipse sky; no value variation, no contact shadow under characters, no height fog on mid-ground. Secondary: plume reads as a wig in back views; cape breaks/streams sideways in turn; camera has no occlusion (lantern fills frame in run strip)."
+  },
+  {
+   "id": "R17",
+   "track": "ENV",
+   "candidate": "ENV r2 (2d2be47): dense in every direction — silver-grass meadows, wooded hills, gates/정자/hamlet, layered haze",
+   "against": "main (RENDER r2 base)",
+   "verdict": "blind pairs: candidate 2, best 13, tie 0 (medium)",
+   "smoke": "47/47",
+   "accepted": false,
+   "gap": "Rejected: knight swallowed by barley in every follow view (smaller trample, hidden legs/emblem); far hills read as flat hazy card, jagged far-field band. Wins only wide orbit/hero_front composition. Sent back as ENV r3. Critic's overall top gap: hero back view reads as toy — blown plume mop, slab cape, matte armor (forwarded to CHAR r3)."
   }
  ],
  "open": [
