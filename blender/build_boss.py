@@ -196,13 +196,13 @@ def build_textures():
     inner_line = np.clip(1 - np.abs(a - 0.56) / 0.012, 0, 1)
     fil = motif_field(N, 110, 31, 26, 60, 1.9, p_spiral=0.75, p_sun=0.15)
     barbs = (np.sin((v * 46.0 - a * 7.0) * 2 * np.pi) * 0.5 + 0.5) ** 6
-    dark = C(0.06, 0.07, 0.11) * (0.8 + 0.4 * mid[..., None])
-    goldf = C(0.97, 0.77, 0.40) * (0.85 + 0.3 * big[..., None])
+    dark = C(0.13, 0.105, 0.085) * (0.8 + 0.4 * mid[..., None])
+    goldf = C(0.84, 0.64, 0.32) * (0.88 + 0.24 * big[..., None])
     inner = lerp(dark, goldf * 0.95, fil * (1 - edge) * 0.95)
     gmask = np.clip(edge + rib + inner_line, 0, 1)
     alb = lerp(inner, goldf * (1 - 0.35 * barbs[..., None] * edge[..., None]), gmask)
     T['feather_albedo'] = save_img('feather_albedo', alb)
-    rough = 0.38 - 0.16 * gmask - 0.06 * fil + 0.08 * barbs * edge
+    rough = 0.44 - 0.1 * gmask - 0.04 * fil + 0.06 * barbs * edge
     metal = 0.85 + 0.15 * np.clip(gmask + fil, 0, 1)
     T['feather_orm'] = save_img('feather_orm', np.stack([np.ones_like(u), rough, metal], -1), True)
     h = edge * 0.9 + rib * 0.8 - fil * 0.35 * (1 - edge) - barbs * edge * 0.15 + inner_line * 0.4
@@ -514,6 +514,34 @@ def displace(g, fn):
 # ---------------------------------------------------------------------------------------------
 RW = Vector((2.15, 0.78, 6.4))   # left wing ring centre
 WING_YAW = 14.0
+WS = 0.92                         # wing scale (span ~18 m)
+_PHI = rad(WING_YAW)
+W_OUT = Vector((math.cos(_PHI), math.sin(_PHI), 0)); W_UP = Vector((0, 0, 1)); W_FRONT = Vector((math.sin(_PHI), -math.cos(_PHI), 0))
+# leading-edge arm in the wing plane (out, up) relative to the ring: rises to the wrist, falls to the hand tip
+ARM_CP = [(0.5, 0.6), (1.3, 1.95), (2.2, 2.55), (3.05, 2.8), (3.9, 2.7), (4.55, 2.45)]
+
+
+def _interp(tab, x):
+    for (a0, v0), (a1, v1) in zip(tab, tab[1:]):
+        if x <= a1:
+            t = max(0.0, (x - a0) / (a1 - a0)); return v0 + (v1 - v0) * t
+    return tab[-1][1]
+
+
+def arm2d(s):
+    P = ARM_CP; n = len(P) - 1
+    u = min(max(s, 0.0), 1.0) * n; i = min(int(u), n - 1); t = u - i
+    p0, p1, p2, p3 = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, n)]
+    f = lambda a, b, c, d: 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t ** 3)
+    return (f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1]))
+
+
+def arm3d(s, front_off=0.0):
+    x, y = arm2d(s)
+    return RW + (W_OUT * x + W_UP * y) * WS + W_FRONT * front_off
+
+
+FAN_S = [0.88, 0.65, 0.4, 0.12]   # fan0..fan3 pivots along the arm
 BONES = [  # name, head, parent
     ('root', (0, 0, 0), None),
     ('hips', (0, 0, 3.45), 'root'),
@@ -534,7 +562,8 @@ SIDE = [
     ('shin', (1.2, 0.0, 1.85), 'thigh'),
     ('foot', (1.35, 0.05, 0.6), 'shin'),
     ('wing', tuple(RW), 'chest'),
-    ('fan0', tuple(RW), 'wing'), ('fan1', tuple(RW), 'wing'), ('fan2', tuple(RW), 'wing'), ('fan3', tuple(RW), 'wing'),
+    ('fan0', tuple(arm3d(FAN_S[0])), 'wing'), ('fan1', tuple(arm3d(FAN_S[1])), 'wing'),
+    ('fan2', tuple(arm3d(FAN_S[2])), 'wing'), ('fan3', tuple(arm3d(FAN_S[3])), 'wing'),
     ('scarf', (1.55, 0.35, 6.2), 'chest'), ('scarf2', (1.95, 0.95, 4.6), 'scarf'),
 ]
 for s in ('L', 'R'):
@@ -805,26 +834,17 @@ def build_parts():
     out = Vector((math.cos(phi), math.sin(phi), 0)); up = Vector((0, 0, 1))
     front = Vector((math.sin(phi), -math.cos(phi), 0))
     RM = T(*RW) @ zframe(front, out)
-    mech = torus(0.82, 0.1, 40, 8)
-    mech.add(torus(0.55, 0.07, 32, 6, z=0.04))
+    mech = torus(0.92, 0.12, 40, 8)
+    mech.add(torus(0.6, 0.08, 32, 6, z=0.04))
     for k in range(18):
         a = rad(20 * k); d = Vector((math.cos(a), math.sin(a), 0))
-        mech.add(spike(0.16, 0.1, 0.05, 2).xf(T(*(d * 0.9)) @ frame(d, (0, 0, 1))))
+        mech.add(spike(0.18, 0.11, 0.05, 2).xf(T(*(d * 1.02)) @ frame(d, (0, 0, 1))))
     for k in range(6):
         a = rad(30 + 60 * k); d = Vector((math.cos(a), math.sin(a), 0))
-        mech.add(blade(0.42, 0.08, 0.04, 2, wfn=lambda t: 1.0 - 0.4 * t, uv=False).xf(T(*(d * 0.16)) @ frame(d, (0, 0, 1))))
+        mech.add(blade(0.5, 0.08, 0.04, 2, wfn=lambda t: 1.0 - 0.4 * t, uv=False).xf(T(*(d * 0.16)) @ frame(d, (0, 0, 1))))
     mech.add(lathe([(0.0, 0.0), (0.2, 0.0), (0.17, 0.1), (0.0, 0.16)], 14).xf(T(0, 0, 0.08)))
-    # scroll horn on top of ring
-    sp = []
-    for k in range(16):
-        t = k / 15
-        ang = rad(200 - 470 * t)
-        rr = 0.55 * (1 - 0.78 * t)
-        sp.append((0.25 + rr * math.cos(ang) + 0.3, 1.25 + rr * math.sin(ang) + 0.15, 0.05 * t))
-    sp = [(0.0, 0.85, 0.0), (0.05, 1.0, 0.0)] + sp
-    mech.add(tube(sp, [0.1, 0.11] + [0.11 * (1 - k / 16) + 0.015 for k in range(16)], 8, up=(0, 0, 1)))
     part('WingMech_L', mech.xf(RM), 'gold', 'wing_L', mirror=True)
-    part('WingHub_L', cyl(0.46, -0.12, 0.06, 24).xf(RM), 'armor', 'wing_L', mirror=True)
+    part('WingHub_L', cyl(0.52, -0.12, 0.06, 24).xf(RM), 'armor', 'wing_L', mirror=True)
     # inner ring near the neck
     RM2 = T(1.45, 0.62, 6.3) @ zframe(front, out)
     m2 = torus(0.42, 0.06, 28, 6).add(torus(0.28, 0.04, 24, 6))
@@ -833,80 +853,85 @@ def build_parts():
         m2.add(spike(0.12, 0.08, 0.04, 2).xf(T(*(d * 0.47)) @ frame(d, (0, 0, 1))))
     part('WingMech2_L', m2.xf(RM2), 'gold', 'chest', mirror=True)
 
-    def Lp(th):
-        pts = [(-54, 3.4), (-43, 4.6), (-23, 6.4), (-4, 7.6), (9, 8.1), (27, 7.9), (41, 6.6), (52, 5.4), (66, 3.6)]
-        for (a0, l0), (a1, l1) in zip(pts, pts[1:]):
-            if th <= a1:
-                t = max(0.0, (th - a0) / (a1 - a0)); return l0 + (l1 - l0) * t
-        return pts[-1][1]
-    def fan_of(th):
-        return 'fan0_L' if th >= 24 else ('fan1_L' if th >= 0 else ('fan2_L' if th >= -26 else 'fan3_L'))
-    def fwfn(t, base=0.3):
-        return (base + (1 - base) * min(1.0, t / 0.2) ** 0.5) * max(0.0, 1 - t ** 2.0) ** 0.75
+    # ---- structured wing: gold arm from the shoulder ring, tiered leaf-blade feathers along it ----
+    PHI_T = [(0.0, -90), (0.25, -84), (0.5, -70), (0.65, -55), (0.8, -34), (0.92, -16), (1.0, -4)]
+    LEN_T = [(0.0, 3.9), (0.25, 4.9), (0.5, 5.9), (0.65, 6.0), (0.8, 5.1), (0.92, 3.7), (1.0, 3.0)]
+    def wdir(deg):
+        a = rad(deg); return (out * math.cos(a) + up * math.sin(a)).normalized(), (-out * math.sin(a) + up * math.cos(a)).normalized()
+    def fan_of_s(sv):
+        return 'fan%d_L' % min(range(4), key=lambda i: abs(FAN_S[i] - sv))
+    def fan_blend(sv):
+        c = [(FAN_S[3], 'fan3_L'), (FAN_S[2], 'fan2_L'), (FAN_S[1], 'fan1_L'), (FAN_S[0], 'fan0_L')]
+        if sv <= c[0][0]: return [(c[0][1], 1.0)]
+        if sv >= c[-1][0]: return [(c[-1][1], 1.0)]
+        for (s0, b0), (s1, b1) in zip(c, c[1:]):
+            if sv <= s1:
+                t = (sv - s0) / (s1 - s0); return [(b0, 1 - t), (b1, t)]
+    def leaf(t, base=0.28):
+        rise = base + (1 - base) * min(1.0, t / 0.25) ** 0.5
+        return rise * max(0.0, 1 - t ** 2.6) ** 0.62
     rngw = random.Random(77)
-    ARM_LEN = 2.3
-    armdir = (out * math.cos(rad(40)) + up * math.sin(rad(40))).normalized()
-    # gold wing arm (leading edge) with a curled tip
-    ap = [RW + out * 0.3 + up * 0.55, RW + armdir * 0.9 + up * 0.35, RW + armdir * 1.7 + up * 0.22, RW + armdir * 2.45 + up * 0.05, RW + armdir * 2.9 - out * 0.05 + up * 0.25,
-          RW + armdir * 2.95 - out * 0.3 + up * 0.45]
-    arm = tube(ap, [0.2, 0.18, 0.15, 0.12, 0.08, 0.0], 8, p=1.3, sx=1.0, sy=0.7, up=tuple(front))
-    part('WingArm_L', arm, 'gold', 'fan0_L', mirror=True)
+    ARM_SAMPLES = [arm3d(i / 80.0, -0.2) for i in range(81)]
+    def s_of(p):
+        return min(range(81), key=lambda i: (ARM_SAMPLES[i] - p).length_squared) / 80.0
+    # arm tube (in front of the feather roots), joint rings, wrist curl, hand finial
+    apath = [arm3d(i / 24.0, -0.2) for i in range(25)]
+    apath.insert(0, RW + (W_OUT * 0.25 + W_UP * 0.3) * WS + W_FRONT * -0.2)
+    arad = [0.24] + [0.23 - 0.13 * (i / 24.0) for i in range(25)] + [0.0]
+    apath.append(arm3d(1.0, -0.2) + (W_OUT * 0.45 - W_UP * 0.08) * WS)
+    armg = tube(apath, arad, 10, p=1.25, sx=1.0, sy=0.75, up=tuple(front))
+    for sj in (0.3, 0.62, 0.86):
+        pj = arm3d(sj, -0.2); tj = (arm3d(sj + 0.01, -0.2) - arm3d(sj - 0.01, -0.2)).normalized()
+        rj = 0.23 - 0.13 * sj + 0.06
+        armg.add(torus(rj, 0.045, 16, 6).xf(T(*pj) @ zframe(tj, front)))
+    wc = arm3d(0.64, -0.24); curl = []
+    for k in range(14):
+        t = k / 13.0; ang = rad(-90 + 400 * t); rr = 0.42 * (1 - 0.8 * t)
+        curl.append(wc + (W_UP * (0.42 + rr * math.sin(ang)) + W_OUT * (rr * math.cos(ang) - 0.05)) * WS)
+    armg.add(tube(curl, [0.09 * (1 - 0.8 * k / 13) + 0.015 for k in range(14)], 7, up=tuple(front)))
+    part('WingArm_L', armg, 'gold', lambda co: fan_blend(s_of(co)), mirror=True)
     feathers = {}
-    layers = [  # n, th0, th1, length scale, half-width, front offset, base radius
-        (17, -54, 66, 1.0, 0.40, 0.14, 0.7),
-        (15, -47, 58, 0.73, 0.42, 0.0, 0.62),
-        (13, -41, 52, 0.5, 0.42, -0.14, 0.56),
-        (10, -34, 45, 0.3, 0.38, -0.27, 0.5),
+    def add_feather(sv, deg, L, hw, back, k, nseg=10, tw=0.0, bend=0.05):
+        d, perp = wdir(deg)
+        g = blade(L, hw, 0.035 + 0.004 * L, nseg=nseg, wfn=leaf, bend=bend, cup=-0.03, asym=0.08, twist=tw)
+        M = Matrix((perp, d, perp.cross(d))).transposed().to_4x4()
+        base = arm3d(sv) + d * 0.12 + front * (-back) + front * (0.01 * k)
+        g.xf(T(*base) @ M)
+        feathers.setdefault(fan_of_s(sv), Geo()).add(g)
+    tiers = [  # n, s0, s1, length scale, angle offset, back offset, hw ratio (half-width / length)
+        (16, 0.02, 1.0, 1.0, 0.0, 0.2, 1 / 8.6),
+        (13, 0.04, 0.96, 0.56, 6.0, 0.04, 1 / 8.0),
+        (11, 0.03, 0.9, 0.31, 11.0, -0.1, 1 / 7.5),
     ]
-    for li, (n, t0, t1, ls, W, off, r0) in enumerate(layers):
+    for ti, (n, s0, s1, ls, da, back, ratio) in enumerate(tiers):
         for k in range(n):
-            th = t0 + (t1 - t0) * k / (n - 1) + rngw.uniform(-1.8, 1.8)
-            d = (out * math.cos(rad(th)) + up * math.sin(rad(th))).normalized()
-            sa = min(1.0, max(0.0, (th + 10.0) / 74.0)) ** 1.15
-            aoff = armdir * (ARM_LEN * sa * (1.0 if li == 0 else 0.92 - 0.12 * li))
-            L = max(1.2, Lp(th) - aoff.dot(d) * 0.85) * ls * rngw.uniform(0.94, 1.05)
-            perp = (-out * math.sin(rad(th)) + up * math.cos(rad(th))).normalized()
-            Xa = perp; Ya = d; Za = Xa.cross(Ya)
-            tw = rngw.uniform(-8, 8) + (10 if li == 0 else 0)
-            bnd = -0.06 * (th / 50.0)
-            g = blade(L, W * rngw.uniform(0.9, 1.08), 0.03 + 0.006 * L, nseg=10 if li < 2 else 7, bend=bnd,
-                      cup=-0.045, asym=0.1, twist=tw, wfn=fwfn)
-            M = Matrix((Xa, Ya, Za)).transposed().to_4x4()
-            base = RW + aoff + d * r0 + front * (-off) + front * (0.025 * (k % 2))
-            g.xf(T(*base) @ M)
-            feathers.setdefault(fan_of(th), Geo()).add(g)
+            sv = s0 + (s1 - s0) * k / (n - 1)
+            L = max(1.0 if ti == 2 else 1.6, _interp(LEN_T, sv) * ls) * WS * rngw.uniform(0.95, 1.04)
+            add_feather(sv, _interp(PHI_T, sv) + da + rngw.uniform(-1.5, 1.5), L, L * ratio, back, k,
+                        nseg=10 if ti < 2 else 7, tw=rngw.uniform(-3, 3))
+    for k, (sv, deg, L) in enumerate([(0.6, 18, 1.5), (0.7, 26, 1.8), (0.8, 30, 1.6), (0.9, 22, 1.3)]):  # upper coverts on the arm
+        add_feather(sv, deg, L * WS, L * WS / 9.0, -0.12, k, nseg=6, bend=-0.04)
     for b, g in feathers.items():
         part('Feathers_%s' % b, g, 'feather', b, mirror=True)
-    # white down tufts
+    # soft cream down clustered at the blade roots
+    sph = lathe([(0, -1), (0.62, -0.78), (0.97, -0.25), (0.97, 0.25), (0.62, 0.78), (0, 1)], 8)
     down = {}
-    for k in range(16):
-        th = -44 + 100 * k / 15 + rngw.uniform(-3, 3)
-        rr = 0.6 + Lp(th) * (0.4 if k % 2 else 0.6)
-        d0 = (out * math.cos(rad(th)) + up * math.sin(rad(th))).normalized()
-        base = RW + d0 * rr + front * (0.13 if k % 2 else 0.02)
-        tuft = Geo()
-        for m in range(7):
-            a = rad(th + rngw.uniform(-30, 30))
-            d = (out * math.cos(a) + up * math.sin(a)).normalized()
-            perp = (-out * math.sin(a) + up * math.cos(a)).normalized()
-            Lb = rngw.uniform(0.8, 1.35)
-            g = blade(Lb, 0.13, 0.025, 4, base_w=0.5, bend=rngw.uniform(-0.2, 0.2), uv=False)
-            M = Matrix((perp, d, perp.cross(d))).transposed().to_4x4()
-            g.xf(T(*(base - d * 0.25 + perp * rngw.uniform(-0.12, 0.12))) @ M)
-            tuft.add(g)
-        down.setdefault(fan_of(th), Geo()).add(tuft)
-    for k in range(3):  # fluff at the ring
-        th = 100 + 50 * k
-        d0 = (out * math.cos(rad(th)) + up * math.sin(rad(th))).normalized()
-        tuft = Geo()
-        for m in range(5):
-            a = rad(th + rngw.uniform(-30, 30))
-            d = (out * math.cos(a) + up * math.sin(a)).normalized()
-            perp = (-out * math.sin(a) + up * math.cos(a)).normalized()
-            g = blade(rngw.uniform(0.4, 0.6), 0.08, 0.02, 4, base_w=0.5, uv=False)
-            g.xf(T(*(RW + d0 * 0.8 + front * 0.05)) @ Matrix((perp, d, perp.cross(d))).transposed().to_4x4())
-            tuft.add(g)
-        down.setdefault('wing_L', Geo()).add(tuft)
+    def puff_cluster(center, dvec, n, rmin, rmax, fan):
+        cg = Geo()
+        for m in range(n):
+            r = rngw.uniform(rmin, rmax)
+            off = dvec * rngw.uniform(-0.15, 0.35) + W_OUT * rngw.uniform(-0.2, 0.2) * WS + front * rngw.uniform(-0.04, 0.06)
+            e = sph.copy().xf(T(*(center + off)) @ zframe(dvec, front) @ S(r, r * 0.8, r * 1.7))
+            cg.add(e)
+        down.setdefault(fan, Geo()).add(cg)
+    for k in range(15):
+        sv = 0.03 + 0.92 * k / 14
+        d, _ = wdir(_interp(PHI_T, sv) + 8)
+        rr = (0.45 if k % 2 else 0.85) * WS
+        puff_cluster(arm3d(sv) + d * rr + front * 0.02, d, 5, 0.12, 0.22, fan_of_s(sv))
+    for k in range(4):  # fluff gathering at the shoulder ring
+        d, _ = wdir(-60 + 40 * k)
+        puff_cluster(RW + d * 0.95 + front * 0.08, d, 4, 0.12, 0.2, 'wing_L')
     for b, g in down.items():
         part('Down_%s' % b, g, 'down', b, mirror=True)
 
@@ -952,10 +977,11 @@ def make_object(name, g, mat, weights, coll, arm, solid=0.0, uvs=0.55):
                         uvl[li].uv = (co.x * uvs, co.z * uvs)
     for p in me.polygons:
         p.use_smooth = True
-    try:
-        me.set_sharp_from_angle(angle=rad(38))
-    except Exception:
-        pass
+    if mat != 'down':
+        try:
+            me.set_sharp_from_angle(angle=rad(38))
+        except Exception:
+            pass
     me.materials.append(MATS[mat])
     ob = bpy.data.objects.new(name, me)
     coll.objects.link(ob)
@@ -1234,7 +1260,7 @@ MATS = {
     'feather': make_mat('M_Feather', TEXS['feather_albedo'], orm=TEXS['feather_orm'], nrm=TEXS['feather_normal'], nstr=1.0),
     'cloth': make_mat('M_Cloth', TEXS['cloth_albedo'], orm=TEXS['cloth_orm'], nrm=TEXS['cloth_normal'], nstr=0.9, double=True),
     'glow': make_mat('M_Glow', TEXS['glow'], rough=0.45, metal=0.0, emis=TEXS['glow'], estr=3.5),
-    'down': make_mat('M_Down', col=(0.86, 0.83, 0.76), rough=0.88, metal=0.0, double=True),
+    'down': make_mat('M_Down', col=(0.93, 0.89, 0.8), rough=0.95, metal=0.0, double=True),
 }
 
 col_rig = bpy.data.collections.new('Boss_Rig'); scene.collection.children.link(col_rig)
