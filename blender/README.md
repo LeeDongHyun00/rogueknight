@@ -95,3 +95,77 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 | Textures | 7 (largest 1024²) |
 | Actions | 12 |
 | GLB size | about 6.1 MB |
+
+# Boss source: 일식의 수호자 (Guardian of the Eclipse)
+
+| File | What it is |
+| --- | --- |
+| `build_boss.py` | Stage 1: low-poly parts, atlas UVs, high-poly source, rig, skin weights and 8 actions, saved to `boss.blend`. It is also a library imported by `bake_boss.py`. |
+| `bake_boss.py` | Stage 2: design maps, Cycles bake from high to low, PBR compose, GLB export and meshopt compression. |
+| `boss.blend` | Editable source. It contains three collections: `Boss_Parts`, `Boss_HighPoly` and `Boss_Rig`. |
+| `textures/boss_<mat>_{basecolor,orm,normal}.webp` | Baked 2048² PBR maps for `armor`, `gold`, `feather` and `cloth`. |
+| `textures/boss_<mat>_height.png` | 16-bit height map that drives the high-poly Displace modifiers. |
+| `textures/boss_glow*` | Emissive swatch strip for the halo, eyes and chest rim. |
+| `../public/assets/boss.glb` | Runtime asset loaded by `src/game/boss/index.js`, which uses the MeshoptDecoder. |
+
+## Rebuild
+
+```
+blender -b --factory-startup -P blender/build_boss.py   # ~3 min: model, UVs, high-poly, rig, actions -> boss.blend
+blender -b blender/boss.blend -P blender/bake_boss.py    # design + bake + compose + export
+```
+
+`bake_boss.py` options go after `--`:
+
+- `--only gold,armor` re-bakes only some materials.
+- `--export-only` re-exports the GLB and nothing else.
+- `--ao-samples 16`
+- `--quality 88`: WEBP quality.
+- `--no-meshopt`
+
+Cost: the bake runs on CPU with 3 threads. It peaks at about 7.7 GB RAM and takes 15 to 25 minutes for all four atlases, depending on machine load.
+
+## How the bake works
+
+- **Low-poly (`Boss_Parts`):**
+  - One object per part. L-side and centre parts are modelled, and the R twins are mirrored copies that share the L UV islands.
+  - Each material has one unique 2048² atlas:
+    - Revolved and swept surfaces (tori, bands, rings, tubes) get unrolled metric strip UVs, cut into chunks of 1.2 m or less.
+    - Everything else is smart-projected.
+    - Islands are then rescaled to uniform texel density (face attribute `fw` shrinks hidden inner shells) and packed.
+  - Feathers and down use fixed shared slots (`FEATHER_SLOTS`). One representative per slot is baked (face attribute `bk=1`).
+- **Design maps:** `compute_design` rasterises each atlas into world position, normal and design UV. From that it builds albedo, roughness, metallic and height. Engraved spirals, sun bursts, 운문 cloud motifs, ring and bead borders and plate noise are 3D surface decals, so motifs stay continuous across UV seams.
+  - The low-pass part of the height map goes to the high-poly Displace modifier.
+  - The high-pass rest is layered onto the baked normal as micro-detail.
+- **High-poly (`Boss_HighPoly`, never exported):** `HP_<part>` is a copy of the low-poly part with these live modifiers:
+  - Bevel: 8 mm, 2 segments, 40° angle limit (plate edges).
+  - Subdivision: render level chosen per part for about 2–3.5 cm edges.
+  - Displace: the height map through `UVMap`, ±2 cm (engraving, filigree, lame overlaps, feather barbs).
+  - Rivets are HP-only objects (`HP_<part>_Rivets`).
+  - The collection is viewport-disabled so the file opens fast. Enable it to inspect or edit.
+- **Bake:**
+  - Cycles CPU, selected to active, extrusion 3.5 cm, max ray 12 cm.
+  - Tangent-space normal at 2 spp. AO at 16 spp, 0.9 m distance, with every high-poly part as an occluder.
+  - The bake target is a temporary join of the material's `bk=1` faces.
+- **Compose:**
+  - `normal` = baked normal + micro-detail (UDN blend).
+  - `orm` = (AO, roughness, metallic). glTF uses it as both occlusionTexture and metallicRoughnessTexture.
+  - `basecolor` = albedo with a light AO cavity tint.
+  - The down slot of the feather atlas keeps a procedural normal and a light AO, because the puffs in a cluster interpenetrate.
+  - Cloth maps and the feather colour/ORM maps are box-downsampled to 1024² to stay inside the 6 MB budget.
+- **Export:**
+  - Copies of all parts are joined into `Guardian`, keeping `UVMap` only, with MikkTSpace tangents. Every face is a tri or quad, so the tangents match the bake.
+  - The armature and actions are added, and textures are written as WEBP.
+  - Then `npx @gltf-transform/cli meshopt` runs with `--level medium --quantize-texcoord 14`.
+
+To edit: change a low-poly part or the script, then re-run both stages. To hand-edit the high-poly, enable `Boss_HighPoly`, adjust its modifiers or add detail objects (set the custom props `mat`, `side`, `lp`, `hp_level` like the existing ones), then run `bake_boss.py`.
+
+## Boss budgets (current export)
+
+| Item | Value |
+| --- | --- |
+| Triangles | 89.1k (armor 28.8k, gold 33.5k, feather 18.5k, cloth 4.7k, glow 3.7k) |
+| Materials | 5 (armor, gold, feather, cloth, glow) |
+| Textures | 15 WEBP: 2048² for armor and gold (all maps) and the feather normal; 1024² for cloth and the feather colour/ORM |
+| Actions | 8: Idle, Descend, Slam, Sweep, WingVolley, Nova, Stagger, Death |
+| GLB size | 5.5 MB, meshopt + quantized |
