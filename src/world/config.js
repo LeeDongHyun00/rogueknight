@@ -22,8 +22,9 @@ export const SPAWN_YAW = Math.PI; // facing -Z
 
 export const PLAZA = { x: 0, z: -62, r: 18, paveR: 20.5 };
 export const TERRACE = { x0: -15, x1: 15, z0: -100, z1: -80, h: 1.6 };
-export const STEPS = { x0: -3.6, x1: 3.6, z0: -80, z1: -77.2, n: 4 };
-export const PAVILION = { cx: 0, cz: -90, floorH: 0.5, colsX: [-8, -4, 0, 4, 8], colsZ: [-4, 0, 4] };
+// 11 treads of 0.31 m, 12 risers of 0.133 m (real stair proportions; every riser < 15 cm)
+export const STEPS = { x0: -3.6, x1: 3.6, z0: -80, z1: -76.6, n: 11 };
+export const PAVILION = { cx: 0, cz: -90, floorH: 0.12, hx: 9, hz: 5, colsX: [-8, -4, 0, 4, 8], colsZ: [-4, 0, 4] };
 
 // Path centre line: gentle S-curve that straightens into the plaza.
 export const PATH_Z0 = 95; // starts behind the spawn

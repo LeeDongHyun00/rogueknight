@@ -34,9 +34,10 @@ export function createPath(ctx, { heightAt, terrainHeight, mats }) {
     const y = heightAt(s.x, s.z);
     const sx = (terrainHeight(s.x + 0.5, s.z) - terrainHeight(s.x - 0.5, s.z));
     const sz = (terrainHeight(s.x, s.z + 0.5) - terrainHeight(s.x, s.z - 0.5));
-    e.set(Math.atan(sz) * 0.9, s.r, -Math.atan(sx) * 0.9);
+    e.set(-Math.atan(sz), s.r, Math.atan(sx)); // follow the ground plane (Rx: +z up for -angle)
     q.setFromEuler(e);
-    m.compose(new THREE.Vector3(s.x, y + 0.0, s.z), q, new THREE.Vector3(s.w, 0.16, s.d));
+    // low walkable slabs: top 2.5 cm above the ground (never a step), so they need no collider
+    m.compose(new THREE.Vector3(s.x, y - 0.055, s.z), q, new THREE.Vector3(s.w, 0.16, s.d));
     mesh.setMatrixAt(i, m);
     const v = 0.75 + rand() * 0.4;
     mesh.setColorAt(i, col.setRGB(v, v * 0.98, v * 0.93));
@@ -156,8 +157,9 @@ export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
     let s = 0.35 + Math.pow(rand(), 2.5) * 1.6;
     // inside the play bounds only knee-low stones (step-over, no collider): an irregular boulder can't be
     // matched to 2 cm by a circle/box, so the big ones live outside the playable area
-    if (inBounds(x, z, 2)) s = Math.min(s, 0.42);
-    lists[i % 3].push({ x, z, s, ry: rand() * 6.28, sink: 0.25 });
+    const flat = inBounds(x, z, 3);
+    if (flat) s = Math.min(s, 0.6);
+    lists[i % 3].push({ x, z, s, ry: rand() * 6.28, sink: 0.25, flat });
   }
   // hill boulders
   for (let i = 0; i < 90; i++) {
@@ -173,10 +175,23 @@ export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
     const shadow = v < 3;
     const mesh = new THREE.InstancedMesh(variants[v % 3], mats.rock, L.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    const gb = variants[v % 3].boundingBox || (variants[v % 3].computeBoundingBox(), variants[v % 3].boundingBox);
     L.forEach((r, i) => {
+      const tx = (rand() - 0.5) * 0.3, tz = (rand() - 0.5) * 0.3, sx = 0.9 + rand() * 0.4, sy = 0.8 + rand() * 0.5;
+      if (r.flat) {
+        // inside the play area: half-buried flat stones whose top stays < 8 cm above the lowest ground they
+        // cover (walkable, no collider)
+        const ys = r.s * 0.14, R = r.s * 2.4;
+        let g = Infinity;
+        for (let k = 0; k < 9; k++) { const a = (k / 8) * Math.PI * 2; const rr = k === 8 ? 0 : R; g = Math.min(g, heightAt(r.x + Math.cos(a) * rr, r.z + Math.sin(a) * rr)); }
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r.ry);
+        m.compose(new THREE.Vector3(r.x, g + 0.07 - gb.max.y * ys, r.z), q, new THREE.Vector3(r.s * sx, ys, r.s));
+        mesh.setMatrixAt(i, m);
+        return;
+      }
       const y = heightAt(r.x, r.z) - r.s * r.sink;
-      q.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.3, r.ry, (rand() - 0.5) * 0.3));
-      m.compose(new THREE.Vector3(r.x, y, r.z), q, new THREE.Vector3(r.s * (0.9 + rand() * 0.4), r.s * (0.8 + rand() * 0.5), r.s));
+      q.setFromEuler(new THREE.Euler(tx, r.ry, tz));
+      m.compose(new THREE.Vector3(r.x, y, r.z), q, new THREE.Vector3(r.s * sx, r.s * sy, r.s));
       mesh.setMatrixAt(i, m);
     });
     mesh.castShadow = shadow; mesh.receiveShadow = true;

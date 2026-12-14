@@ -2,7 +2,7 @@
 // interpolation, so it matches the rendered surface exactly. Also builds the GPU height texture
 // (exact same interpolation in the barley vertex shader) and the field mask (barley / path / plaza).
 import * as THREE from 'three';
-import { TERRAIN_SIZE, SPAWN, SITES, PLAZA, TERRACE, STEPS, PATH_Z0, PATH_Z1, PATH_HALF, pathX, PAL, lin, glslVec3 } from './config.js';
+import { TERRAIN_SIZE, SPAWN, SITES, PLAZA, TERRACE, STEPS, PAVILION, PATH_Z0, PATH_Z1, PATH_HALF, pathX, PAL, lin, glslVec3 } from './config.js';
 import { fbm, ridged, smoothstep, lerp } from './noise.js';
 import { GLSL_ATMOS } from './atmosphere.js';
 
@@ -72,7 +72,11 @@ export function createTerrain(ctx) {
   const terraceTop = PLAZA_H + TERRACE.h;
   function heightAt(x, z) {
     let h = terrainHeight(x, z);
-    if (x >= TERRACE.x0 && x <= TERRACE.x1 && z >= TERRACE.z0 && z <= TERRACE.z1) h = Math.max(h, terraceTop);
+    if (x >= TERRACE.x0 && x <= TERRACE.x1 && z >= TERRACE.z0 && z <= TERRACE.z1) {
+      h = Math.max(h, terraceTop);
+      // the pavilion's stone floor slab (전돌 바닥) on the terrace is walkable
+      if (Math.abs(x - PAVILION.cx) <= PAVILION.hx && Math.abs(z - PAVILION.cz) <= PAVILION.hz) h = Math.max(h, terraceTop + PAVILION.floorH);
+    }
     else if (x >= STEPS.x0 && x <= STEPS.x1 && z > STEPS.z0 && z <= STEPS.z1) {
       const k = Math.floor((STEPS.z1 - z) / ((STEPS.z1 - STEPS.z0) / STEPS.n));
       h = Math.max(h, PLAZA_H + (TERRACE.h * (k + 1)) / (STEPS.n + 1));
