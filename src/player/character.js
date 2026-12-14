@@ -27,7 +27,9 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Spring chain definitions: bone names from the head (anchored) to an end marker.
 const seq = (pre, n, end) => [...Array.from({ length: n }, (_, i) => `${pre}${String(i + 1).padStart(2, '0')}`), end];
 const CHAIN_DEFS = [
-  ...['L', 'M', 'R'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 16, drag: 2.0, grav: 1.0, wind: 0.6, maxAngle: 1.35, damping: 0.985 })),
+  // heavy wool cape: first link pinned to the shoulders (kinematic), low drag per mass, strong damping,
+  // lift limited against world-down (no flags/balloon), bend limit between links (no kinks)
+  ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.35, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
   { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 38, drag: 1.6, grav: 0.7, wind: 0.8, maxAngle: 0.85, damping: 0.965 },
   ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 70, drag: 0.8, grav: 0.4, wind: 0.25, maxAngle: 0.5, damping: 0.95 })),
   { id: 'tassel', group: 'tassel', names: seq('tassel_', 2, 'tassel_end'), stiff: 30, drag: 1.0, grav: 1.0, wind: 0.4, maxAngle: 1.3, damping: 0.97 },
@@ -161,7 +163,7 @@ export async function createCharacter(ctx) {
     const n = bs.length;
     return { ...d, bones: bs, n, pos: Array.from({ length: n }, () => new THREE.Vector3()), prev: Array.from({ length: n }, () => new THREE.Vector3()), anim: Array.from({ length: n }, () => new THREE.Vector3()), len: bs.map((b, i) => (i === 0 ? 0 : b.position.length())) };
   }).filter(Boolean);
-  const capeChains = ['capeL', 'capeM', 'capeR'].map((id) => chains.find((c) => c.id === id)).filter(Boolean);
+  const capeChains = ['capeLL', 'capeL', 'capeR', 'capeRR'].map((id) => chains.find((c) => c.id === id)).filter(Boolean);
   const colliders = COLLIDERS.map(([ba, oa, bb, ob, r0, r1, groups]) => ({ a: bone(ba), oa: new THREE.Vector3(...oa), b: bone(bb), ob: new THREE.Vector3(...ob), r0, r1, groups: new Set(groups), A: new THREE.Vector3(), B: new THREE.Vector3() })).filter((c) => c.a && c.b);
   let springInit = false;
   const lastRootPos = new THREE.Vector3();
@@ -199,8 +201,11 @@ export async function createCharacter(ctx) {
     }
   }
 
+  const _down = new THREE.Vector3(), _side = new THREE.Vector3(), _prevDir = new THREE.Vector3();
   function constrainChain(c) {
-    for (let i = 1; i < c.n; i++) {
+    const p0 = c.pinned || 1;
+    for (let i = 1; i < p0; i++) { c.pos[i].copy(c.anim[i]); c.prev[i].copy(c.anim[i]); }
+    for (let i = p0; i < c.n; i++) {
       const head = c.pos[i - 1];
       _d.subVectors(c.pos[i], head);
       let len = _d.length();
@@ -214,6 +219,31 @@ export async function createCharacter(ctx) {
         _w.copy(_d).addScaledVector(_t, -cos).normalize();
         _d.copy(_t).multiplyScalar(Math.cos(c.maxAngle)).addScaledVector(_w, Math.sin(c.maxAngle));
       }
+      if (c.maxBend && i >= 2) {
+        // limit the kink against the previous link
+        _prevDir.subVectors(c.pos[i - 1], c.pos[i - 2]).normalize();
+        const cb = clamp(_d.dot(_prevDir), -1, 1);
+        if (Math.acos(cb) > c.maxBend) {
+          _w.copy(_d).addScaledVector(_prevDir, -cb).normalize();
+          _d.copy(_prevDir).multiplyScalar(Math.cos(c.maxBend)).addScaledVector(_w, Math.sin(c.maxBend));
+        }
+      }
+      if (c.maxLift) {
+        // heavy cloth: never lifts beyond maxLift from hanging straight down (world), and swings
+        // sideways (in the knight's lateral axis) at most maxSide from the animated plane
+        _down.set(0, -1, 0);
+        const cd = clamp(_d.dot(_down), -1, 1);
+        if (Math.acos(cd) > c.maxLift) {
+          _w.copy(_d).addScaledVector(_down, -cd).normalize();
+          _d.copy(_down).multiplyScalar(Math.cos(c.maxLift)).addScaledVector(_w, Math.sin(c.maxLift));
+        }
+        if (c.maxSide) {
+          _side.set(1, 0, 0).applyQuaternion(pivotQ);
+          const sd = _d.dot(_side) - _t.dot(_side);
+          const lim = Math.sin(c.maxSide);
+          if (Math.abs(sd) > lim) { _d.addScaledVector(_side, (Math.sign(sd) * lim) - sd).normalize(); }
+        }
+      }
       c.pos[i].copy(head).addScaledVector(_d, c.len[i]);
     }
   }
@@ -224,7 +254,7 @@ export async function createCharacter(ctx) {
     wind.set(0.85, 0, 0.45).normalize().multiplyScalar(g * 0.75);
     for (const c of chains) {
       c.pos[0].copy(c.anim[0]); c.prev[0].copy(c.anim[0]);
-      for (let i = 1; i < c.n; i++) {
+      for (let i = c.pinned || 1; i < c.n; i++) {
         const p = c.pos[i], q = c.prev[i];
         _v.subVectors(p, q).multiplyScalar(c.damping); // displacement this step (velocity * h)
         const flutter = 1 + 0.35 * Math.sin(time * 6.1 + i * 1.7 + c.n);
@@ -248,7 +278,7 @@ export async function createCharacter(ctx) {
           const rest = _t.subVectors(a.anim[i], b.anim[i]).length();
           _d.subVectors(a.pos[i], b.pos[i]);
           const cur = _d.length() || 1e-6;
-          const corr = (cur - rest) / cur * 0.35;
+          const corr = (cur - rest) / cur * 0.45;
           a.pos[i].addScaledVector(_d, -corr);
           b.pos[i].addScaledVector(_d, corr);
         }
