@@ -10,9 +10,9 @@
     {
       "id": "ENV",
       "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
-      "best": "stub plane",
-      "rounds": 0,
-      "status": "building"
+      "best": "ENV r1 (54d83a3)",
+      "rounds": 1,
+      "status": "accepted r1"
     },
     {
       "id": "MOVE",
@@ -86,6 +86,16 @@
       "smoke": "build OK",
       "accepted": true,
       "gap": "Head halo renders as a glowing amber sun with a filled interior; must be a matte black void with only a thin hot corona rim + gold spikes, and must not vanish edge-on (paper-thin card)."
+    },
+    {
+      "id": "R6",
+      "track": "ENV",
+      "candidate": "ENV r1 (54d83a3)",
+      "against": "best (MOVE+CHAR, stub world)",
+      "verdict": "blind pairs: candidate 12, best 0 (high)",
+      "smoke": "18/18",
+      "accepted": true,
+      "gap": "Knight reads as a near-black cut-out against bright barley (cape maroon-brown, plume grey-blue, no armor specular) — needs warm rim/key from the eclipse direction + camera-side fill + exposure match. Secondary: paper-cut-out background (lollipop pine cards, uniform lavender haze); barley uniform saturated yellow, no root darkening/gust value patterns, flattened 'crop circle' at feet; lanterns low-poly with flat white windows; visor white not jade. Red flag: camera ends up behind/inside a stone lantern at run start."
     }
   ],
   "open": [
