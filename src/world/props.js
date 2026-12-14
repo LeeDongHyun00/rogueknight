@@ -1,0 +1,306 @@
+// Stone path, 돌담 walls with tile caps, Korean red pines (소나무) and scattered granite rocks. All instanced.
+import * as THREE from 'three';
+import { prep, merge } from './geom.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { fbm, vnoise } from './noise.js';
+import { PATH_Z0, PATH_Z1, PATH_HALF, pathX, PLAZA, TERRACE, BOUNDS, SPAWN } from './config.js';
+
+// ------------------------------------------------------------------ path flagstones
+export function createPath(ctx, { heightAt, terrainHeight, mats }) {
+  const { scene, rand } = ctx;
+  const stones = [];
+  let z = PATH_Z0;
+  while (z > PATH_Z1 + 0.5) {
+    const len = 0.7 + rand() * 0.55;
+    const cx = pathX(z - len / 2);
+    // 1-2 stones across the path width
+    const split = rand() < 0.55;
+    const parts = split ? [[-PATH_HALF * 0.5, PATH_HALF * 0.95], [PATH_HALF * 0.5, PATH_HALF * 0.95]] : [[0, PATH_HALF * 1.9]];
+    for (const [ox, w] of parts) {
+      stones.push({ x: cx + ox + (rand() - 0.5) * 0.12, z: z - len / 2, w: w - 0.08 - rand() * 0.1, d: len - 0.08, r: (rand() - 0.5) * 0.12 });
+    }
+    z -= len + 0.04;
+  }
+  const geo = new THREE.BoxGeometry(1, 1, 1, 2, 1, 2);
+  // bevel-ish: shrink the top face a little
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * 0.94); p.setZ(i, p.getZ(i) * 0.94); }
+  geo.computeVertexNormals();
+  const mesh = new THREE.InstancedMesh(geo, mats.path, stones.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const col = new THREE.Color();
+  stones.forEach((s, i) => {
+    const y = heightAt(s.x, s.z);
+    const sx = (terrainHeight(s.x + 0.5, s.z) - terrainHeight(s.x - 0.5, s.z));
+    const sz = (terrainHeight(s.x, s.z + 0.5) - terrainHeight(s.x, s.z - 0.5));
+    e.set(Math.atan(sz) * 0.9, s.r, -Math.atan(sx) * 0.9);
+    q.setFromEuler(e);
+    m.compose(new THREE.Vector3(s.x, y + 0.0, s.z), q, new THREE.Vector3(s.w, 0.16, s.d));
+    mesh.setMatrixAt(i, m);
+    const v = 0.75 + rand() * 0.4;
+    mesh.setColorAt(i, col.setRGB(v, v * 0.98, v * 0.93));
+  });
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.computeBoundingSphere();
+  mesh.name = 'path';
+  scene.add(mesh);
+  return mesh;
+}
+
+// ------------------------------------------------------------------ 돌담 stone walls with giwa caps
+export function createWalls(ctx, { heightAt, mats, colliders }) {
+  const { scene, rand } = ctx;
+  const lines = [
+    [[-27, -42.5], [-6.5, -42.5]], [[6.5, -42.5], [27, -42.5]],
+    [[-27, -42.5], [-27, -107]], [[27, -42.5], [27, -107]],
+    [[-27, -107], [27, -107]],
+  ];
+  const SEG = 2.6;
+  const segs = [];
+  for (const [[x0, z0], [x1, z1]] of lines) {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const n = Math.max(1, Math.round(len / SEG));
+    const ang = Math.atan2(x1 - x0, z1 - z0);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+      segs.push({ x, z, ang, len: len / n + 0.02 });
+    }
+    const nc = Math.ceil(len / 0.9);
+    for (let i = 0; i <= nc; i++) colliders.push({ x: x0 + ((x1 - x0) * i) / nc, z: z0 + ((z1 - z0) * i) / nc, r: 0.5 });
+  }
+  const bodyGeo = new THREE.BoxGeometry(1, 1.45, 0.62, 3, 2, 1);
+  bodyGeo.translate(0, 0.72 - 0.25, 0);
+  // slight batter: narrower at the top
+  const bp = bodyGeo.attributes.position;
+  for (let i = 0; i < bp.count; i++) if (bp.getY(i) > 1) bp.setZ(i, bp.getZ(i) * 0.86);
+  bodyGeo.computeVertexNormals();
+  // UV in metres (rubble texture ~1.6 m per repeat)
+  const uv = bodyGeo.attributes.uv, nrm = bodyGeo.attributes.normal;
+  for (let i = 0; i < uv.count; i++) {
+    const x = bp.getX(i), y = bp.getY(i), zz = bp.getZ(i);
+    uv.setXY(i, (Math.abs(nrm.getX(i)) > 0.5 ? zz : x) / 1.6, y / 1.6);
+  }
+  // tile cap: a small gabled giwa roof with a ridge
+  const cap = new THREE.BufferGeometry();
+  const w = 0.62, ov = 0.18, hgt = 0.34;
+  const P = [
+    [-0.5, 0, -w / 2 - ov], [0.5, 0, -w / 2 - ov], [0.5, hgt, 0], [-0.5, hgt, 0],
+    [-0.5, hgt, 0], [0.5, hgt, 0], [0.5, 0, w / 2 + ov], [-0.5, 0, w / 2 + ov],
+  ];
+  const pos = [];
+  const quad = (a, b, c, d) => pos.push(...P[a], ...P[b], ...P[c], ...P[a], ...P[c], ...P[d]);
+  quad(0, 3, 2, 1); quad(4, 7, 6, 5);
+  // underside
+  pos.push(-0.5, 0, -w / 2 - ov, 0.5, 0, -w / 2 - ov, 0.5, 0, w / 2 + ov, -0.5, 0, -w / 2 - ov, 0.5, 0, w / 2 + ov, -0.5, 0, w / 2 + ov);
+  cap.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  cap.computeVertexNormals();
+  const cuv = [];
+  for (let i = 0; i < pos.length / 3; i++) cuv.push(pos[i * 3] * 2.2, pos[i * 3 + 2] * 2.0);
+  cap.setAttribute('uv', new THREE.Float32BufferAttribute(cuv, 2));
+  const ridge = new THREE.BoxGeometry(1.0, 0.12, 0.2);
+  ridge.translate(0, hgt + 0.03, 0);
+  const capGeo = merge([prep(cap), prep(ridge)]);
+  capGeo.translate(0, 1.2, 0);
+
+  const body = new THREE.InstancedMesh(bodyGeo, mats.rubble, segs.length);
+  const capM = new THREE.InstancedMesh(capGeo, mats.wallTile, segs.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+  segs.forEach((s, i) => {
+    const y = Math.min(heightAt(s.x - Math.sin(s.ang) * s.len / 2, s.z - Math.cos(s.ang) * s.len / 2), heightAt(s.x + Math.sin(s.ang) * s.len / 2, s.z + Math.cos(s.ang) * s.len / 2), heightAt(s.x, s.z));
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.ang + Math.PI / 2);
+    m.compose(new THREE.Vector3(s.x, y, s.z), q, new THREE.Vector3(s.len, 0.95 + rand() * 0.1, 1));
+    body.setMatrixAt(i, m);
+    capM.setMatrixAt(i, m);
+  });
+  body.castShadow = capM.castShadow = true;
+  body.receiveShadow = capM.receiveShadow = true;
+  body.computeBoundingSphere(); capM.computeBoundingSphere();
+  body.name = 'walls'; capM.name = 'wall_caps';
+  scene.add(body, capM);
+}
+
+// ------------------------------------------------------------------ granite rocks
+function rockGeometry(seed, detail) {
+  const g = new THREE.IcosahedronGeometry(1, detail);
+  const p = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = fbm(v.x * 1.3 + seed, v.y * 1.3 + v.z * 0.7 - seed, 4);
+    const k = 0.75 + n * 0.55;
+    v.multiplyScalar(k);
+    v.y *= 0.62;
+    if (v.y < -0.15) v.y = -0.15 + (v.y + 0.15) * 0.3;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  const ng = g.index ? g.toNonIndexed() : g;
+  ng.computeVertexNormals();
+  return ng;
+}
+
+export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
+  const { scene, rand } = ctx;
+  const variants = [rockGeometry(1.3, 1), rockGeometry(7.7, 1), rockGeometry(4.1, 2)];
+  const lists = [[], [], []];
+  const hills = [[], [], []];
+  const pathClear = (x, z) => Math.abs(x - pathX(Math.max(Math.min(z, PATH_Z0), PATH_Z1))) > 3.5 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.paveR + 2 && !(x > TERRACE.x0 - 3 && x < TERRACE.x1 + 3 && z > TERRACE.z0 - 3 && z < TERRACE.z1 + 5);
+  // field / path-side rocks
+  for (let i = 0; i < 70; i++) {
+    const x = (rand() - 0.5) * 220, z = -100 + rand() * 210;
+    if (!pathClear(x, z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6) continue;
+    const s = 0.35 + Math.pow(rand(), 2.5) * 1.6;
+    lists[i % 3].push({ x, z, s, ry: rand() * 6.28, sink: 0.25 });
+  }
+  // hill boulders
+  for (let i = 0; i < 90; i++) {
+    const side = rand() < 0.5 ? -1 : 1;
+    const x = side * (75 + rand() * 170), z = -230 + rand() * 430;
+    hills[i % 3].push({ x, z, s: 1.5 + rand() * 4.5, ry: rand() * 6.28, sink: 0.35 });
+  }
+  for (let v = 0; v < 6; v++) {
+    const L = v < 3 ? lists[v] : hills[v - 3];
+    const shadow = v < 3;
+    const mesh = new THREE.InstancedMesh(variants[v % 3], mats.rock, L.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    L.forEach((r, i) => {
+      const y = heightAt(r.x, r.z) - r.s * r.sink;
+      q.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.3, r.ry, (rand() - 0.5) * 0.3));
+      m.compose(new THREE.Vector3(r.x, y, r.z), q, new THREE.Vector3(r.s * (0.9 + rand() * 0.4), r.s * (0.8 + rand() * 0.5), r.s));
+      mesh.setMatrixAt(i, m);
+      if (r.x > BOUNDS.minX && r.x < BOUNDS.maxX && r.z > BOUNDS.minZ && r.z < BOUNDS.maxZ && r.s > 0.5) colliders.push({ x: r.x, z: r.z, r: r.s * 0.85 });
+    });
+    mesh.castShadow = shadow; mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    mesh.name = 'rocks' + v;
+    scene.add(mesh);
+  }
+}
+
+// ------------------------------------------------------------------ Korean red pines (소나무)
+function pineVariant(rand, seed, detail = 1) {
+  const trunk = [], foliage = [];
+  const height = 9 + rand() * 5;
+  // twisted, leaning trunk
+  const pts = [];
+  let x = 0, z = 0;
+  const lean = rand() * Math.PI * 2, leanAmt = 0.25 + rand() * 0.35;
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    x += Math.cos(lean) * leanAmt * (1.2 - t) + (vnoise(seed + i * 0.9, 1) - 0.5) * 0.9;
+    z += Math.sin(lean) * leanAmt * (1.2 - t) + (vnoise(seed - i * 0.9, 4) - 0.5) * 0.9;
+    pts.push(new THREE.Vector3(i === 0 ? 0 : x, t * height, i === 0 ? 0 : z));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const TS = detail ? 14 : 6, RS = detail ? 7 : 5;
+  const tube = new THREE.TubeGeometry(curve, TS, 0.34, RS, false);
+  // taper + bark UVs (v = height)
+  const tp = tube.attributes.position, tuv = tube.attributes.uv;
+  for (let i = 0; i < tp.count; i++) {
+    const ring = Math.floor(i / (RS + 1));
+    const t = ring / TS;
+    const c = curve.getPointAt(Math.min(1, t));
+    const k = 1.15 - 0.85 * t;
+    tp.setXYZ(i, c.x + (tp.getX(i) - c.x) * k, c.y + (tp.getY(i) - c.y) * k, c.z + (tp.getZ(i) - c.z) * k);
+    tuv.setXY(i, tuv.getX(i) * 2, t * 4);
+  }
+  tube.computeVertexNormals();
+  trunk.push(tube);
+  // branches with flat "cloud" foliage pads
+  const nB = 4 + Math.floor(rand() * 3);
+  for (let b = 0; b < nB; b++) {
+    const t = 0.5 + (b / nB) * 0.5;
+    const start = curve.getPointAt(Math.min(0.98, t));
+    const ang = rand() * Math.PI * 2;
+    const len = (2.2 + rand() * 2.2) * (1.15 - t * 0.6);
+    const end = start.clone().add(new THREE.Vector3(Math.cos(ang) * len, 0.4 + rand() * 0.9, Math.sin(ang) * len));
+    const mid = start.clone().lerp(end, 0.5).add(new THREE.Vector3(0, -0.3, 0));
+    const bc = new THREE.QuadraticBezierCurve3(start, mid, end);
+    const bt = new THREE.TubeGeometry(bc, detail ? 4 : 2, 0.1 * (1.2 - t * 0.5), detail ? 5 : 3, false);
+    const buv = bt.attributes.uv; for (let i = 0; i < buv.count; i++) buv.setXY(i, buv.getX(i), 3.2 + buv.getY(i) * 0.5);
+    trunk.push(bt);
+    foliage.push({ c: end.clone().add(new THREE.Vector3(0, 0.25, 0)), r: 1.4 + len * 0.35 });
+  }
+  const top = curve.getPointAt(1);
+  foliage.push({ c: top.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 2.3 + rand() * 0.8 });
+  const fg = [];
+  for (const f of foliage) {
+    const n = detail ? 3 + Math.floor(rand() * 2) : 1 + Math.floor(rand() * 2);
+    for (let k = 0; k < n; k++) {
+      let g = new THREE.IcosahedronGeometry(1, detail ? 1 : 0);
+      const p = g.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        const d = 0.8 + 0.35 * vnoise(v.x * 2.1 + seed + k, v.z * 2.1 + v.y);
+        v.multiplyScalar(d);
+        if (v.y < 0) v.y *= 0.5; // flattish underside
+        p.setXYZ(i, v.x, v.y, v.z);
+      }
+      const sx = f.r * (0.8 + rand() * 0.4);
+      g.scale(sx, f.r * 0.62, sx * (0.8 + rand() * 0.3));
+      g.translate(f.c.x + (rand() - 0.5) * f.r * 0.8, f.c.y + (rand() - 0.3) * 0.5, f.c.z + (rand() - 0.5) * f.r * 0.8);
+      if (detail) { g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); g.computeVertexNormals(); }
+      fg.push(g);
+    }
+  }
+  const tg = merge(trunk.map((g) => prep(g)));
+  const fgeo = merge(fg.map((g) => (detail ? prep(g) : prep(g, null, true))));
+  // vertex colour on foliage: darker underneath, warmer on top
+  const fp = fgeo.attributes.position, fn = fgeo.attributes.normal;
+  const fc = new Float32Array(fp.count * 3);
+  for (let i = 0; i < fp.count; i++) {
+    const up = fn.getY(i) * 0.5 + 0.5;
+    const n = vnoise(fp.getX(i) * 1.7, fp.getZ(i) * 1.7 + fp.getY(i));
+    const k = 0.45 + 0.55 * up;
+    const n2 = vnoise(fp.getX(i) * 6.1, fp.getZ(i) * 6.1 - fp.getY(i) * 3.0);
+    const kk = k * (0.7 + 0.6 * n2);
+    fc[i * 3] = (0.045 + 0.03 * n) * kk; fc[i * 3 + 1] = (0.07 + 0.03 * n) * kk; fc[i * 3 + 2] = (0.035 + 0.012 * n) * kk;
+  }
+  fgeo.setAttribute('color', new THREE.BufferAttribute(fc, 3));
+  return { trunk: tg, foliage: fgeo };
+}
+
+export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
+  const { scene, rand } = ctx;
+  // framing pines near the precinct and along the field edges (detailed, cast shadows)
+  const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-20, -28, 0.9]].map(([x, z, s]) => ({ x, z, s }));
+  // hills: groves receding into fog (low detail, no shadow casting)
+  const far = [];
+  const nHill = ctx.quality.tier === 'high' ? 420 : ctx.quality.tier === 'med' ? 110 : 70;
+  for (let i = 0; i < nHill; i++) {
+    const side = rand() < 0.5 ? -1 : 1;
+    const x = side * (68 + Math.pow(rand(), 0.8) * 200);
+    const z = -270 + rand() * 500;
+    if (maskAt(x, z) > 0.3) continue;
+    far.push({ x, z, s: 0.8 + rand() * 0.7 });
+  }
+  for (let i = 0; i < 50; i++) far.push({ x: (rand() - 0.5) * 140, z: -128 - rand() * 130, s: 0.9 + rand() * 0.6 });
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+  const place = (spots, detail, nVar, shadow) => {
+    const variants = Array.from({ length: nVar }, (_, i) => pineVariant(rand, i * 11.3 + 2 + detail * 50, detail));
+    const groups = variants.map(() => []);
+    spots.forEach((s, i) => groups[i % nVar].push(s));
+    variants.forEach((v, k) => {
+      const L = groups[k];
+      if (!L.length) return;
+      const trunk = new THREE.InstancedMesh(v.trunk, mats.bark, L.length);
+      const fol = new THREE.InstancedMesh(v.foliage, mats.pine, L.length);
+      L.forEach((s, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28);
+        m.compose(new THREE.Vector3(s.x, heightAt(s.x, s.z) - 0.2, s.z), q, new THREE.Vector3(s.s, s.s * (0.9 + rand() * 0.25), s.s));
+        trunk.setMatrixAt(i, m); fol.setMatrixAt(i, m);
+        if (s.x > BOUNDS.minX - 5 && s.x < BOUNDS.maxX + 5 && s.z > BOUNDS.minZ - 5 && s.z < BOUNDS.maxZ + 5) colliders.push({ x: s.x, z: s.z, r: 0.45 * s.s });
+      });
+      trunk.castShadow = shadow;
+      fol.castShadow = shadow && ctx.quality.tier === 'high';
+      trunk.receiveShadow = fol.receiveShadow = true;
+      trunk.computeBoundingSphere(); fol.computeBoundingSphere();
+      trunk.name = 'pine_trunk' + detail + k; fol.name = 'pine_foliage' + detail + k;
+      scene.add(trunk, fol);
+    });
+  };
+  place(near, 1, 3, true);
+  place(far, 0, 3, false);
+}

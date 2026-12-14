@@ -1,0 +1,68 @@
+// World layout + look constants shared by every world sub-module.
+// Coordinates: the player spawns in the barley at +Z and looks toward -Z, where the stone path,
+// the lanterns, the plaza (boss arena), the pavilion terrace, the far ridges and the black sun line up.
+import * as THREE from 'three';
+
+const deg = Math.PI / 180;
+
+// Black sun: in front of the spawn view (-Z), slightly right of centre, low in the sky.
+export const SUN_ELEV = 14.5 * deg;
+export const SUN_AZ = 7 * deg; // + = to the right of the spawn view (toward +X)
+export const SUN_DIR = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_ELEV), Math.sin(SUN_ELEV), -Math.cos(SUN_AZ) * Math.cos(SUN_ELEV)).normalize();
+export const SUN_ANG_RADIUS = 0.04; // radians (stylised, ~2.3 deg)
+
+// Wind blows away from the spawn camera and slightly right, so gust bands roll "into" the view.
+export const WIND_DIR = new THREE.Vector2(0.42, -0.9).normalize();
+export const GUST_SPEED = 5.0; // m/s the gust pattern travels
+
+export const TERRAIN_SIZE = 640; // metres across (square, centred on origin)
+
+export const SPAWN = { x: -4.3, z: 34 };
+export const SPAWN_YAW = Math.PI; // facing -Z
+
+export const PLAZA = { x: 0, z: -62, r: 18, paveR: 20.5 };
+export const TERRACE = { x0: -15, x1: 15, z0: -100, z1: -80, h: 1.6 };
+export const STEPS = { x0: -3.6, x1: 3.6, z0: -80, z1: -77.2, n: 4 };
+export const PAVILION = { cx: 0, cz: -90, floorH: 0.5, colsX: [-8, -4, 0, 4, 8], colsZ: [-4, 0, 4] };
+
+// Path centre line: gentle S-curve that straightens into the plaza.
+export const PATH_Z0 = 95; // starts behind the spawn
+export const PATH_Z1 = PLAZA.z + PLAZA.r - 1; // ends on the plaza edge
+export const PATH_HALF = 1.55;
+export function pathX(z) {
+  const k = THREE.MathUtils.clamp((z - PATH_Z1) / 22, 0, 1);
+  return (1.7 * Math.sin(z * 0.043 + 0.5) + 0.6 * Math.sin(z * 0.11)) * k;
+}
+
+export const BOUNDS = { minX: -120, maxX: 120, minZ: -140, maxZ: 120 };
+
+// Lantern rows along the path (pairs), plus 4 around the plaza.
+export const LANTERN_ZS = [23, 11, -1, -13, -25, -36];
+export const LANTERN_OFFSET = 2.75;
+
+// Palette (sRGB hex from docs/ART_DIRECTION.md); converted to linear where used.
+export const PAL = {
+  skyTop: 0x1b2133,
+  storm: 0x3a3f55,
+  horizon: 0xf2a65a,
+  horizonHot: 0xffd59a,
+  corona: 0xffcf6b,
+  barleyRipe: 0xc9a24a,
+  barleyTip: 0xf0d68a,
+  barleyShadow: 0x6b5a2a,
+  barleyBase: 0x58603a,
+  granite: 0x8d8a83,
+  graniteDark: 0x4a4a4c,
+  tile: 0x3b4048,
+  red: 0x8e2b22,
+  green: 0x2f6b55,
+  blue: 0x2b4f7a,
+};
+
+export function lin(hex, mul = 1) {
+  const c = new THREE.Color(hex);
+  return [c.r * mul, c.g * mul, c.b * mul];
+}
+export function glslVec3(a) {
+  return `vec3(${a.map((v) => v.toFixed(5)).join(', ')})`;
+}
