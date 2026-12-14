@@ -9,6 +9,7 @@
 // Contract: docs/CONTRACTS.md. yaw = boom azimuth: cam = pivot + (sin yaw, ., cos yaw) * dist.
 import * as THREE from 'three';
 import { createOcclusion } from './occlusion.js';
+import { sweepSegment, clearance } from '../core/collide.js';
 
 const TAU = Math.PI * 2;
 const FRUSTUM_RAYS = [[0.9, 0], [0.9, 0.7], [0.9, -0.6], [0.55, 0.85], [-0.9, 0], [-0.9, 0.7], [-0.9, -0.6], [-0.55, 0.85]];
@@ -51,7 +52,8 @@ export const CAM_TUNING = {
   recenterDelay: 1.5,
   recenterRate: 1.1,
   groundClear: 0.3,
-  lensFloor: 1.35,      // min lens height above the terrain (barley is ~1.1 m tall)
+  lensFloor: 1.68,      // min lens height above the terrain: barley tops reach ~1.32 m (+ wind), so the
+                        // near zone stays above the stalks (ENV also culls blades within ~0.6 m of the lens)
   floorLookUp: 0.32,    // NDC per metre of floor lift: pitching below the floor tilts the view up
   hardRadius: 0.28,     // lens sphere that must never touch geometry
   softRadius: 1.5,      // early-warning probe: start easing in before contact
@@ -64,7 +66,9 @@ export const CAM_TUNING = {
   tWhisker: 0.16,
   tPullIn: 0.07, tEaseOut: 0.5,
   pullFov: 3.2, pullFovMax: 9,   // deg of extra FOV per metre of occlusion pull-in (capped)
-  colliderPad: 0.3,     // fallback (2D colliders) when the scene has no occluder meshes
+  colliderPad: 0.3,     // lens radius vs world.colliders when the scene has no occluder meshes
+  colliderSoft: 0.4,    // with meshes: colliders still ease the boom in (safety net for box walls/plinths)
+  colliderTop: 2.0,     // assumed height of a collider without y1 (metres above the ground at its centre)
   minAspect: 1.33, maxPortraitFov: 74,
   bobAmp: 0.016, rollAmp: 0.004,
 };
@@ -145,23 +149,30 @@ export function createFollowCam(ctx, { input, target, world }) {
     return clamp(((target.speed || 0) - w) / (run - w), 0, 1);
   }
 
-  // Fallback for worlds without occluder meshes: 2D ray vs collider circles.
-  function colliderFraction(ax, az, bx, bz) {
+  // world.colliders (circles and oriented boxes, optional y0/y1) through the shared resolver in
+  // src/core/collide.js. Returns the fraction [0..1] of the XZ segment a->b that a circle of `radius`
+  // can travel before touching a collider whose vertical extent overlaps [yLo, yHi].
+  const nearCols = [];
+  function colliderFraction(ax, az, bx, bz, yLo, yHi, radius) {
     const cols = world && world.colliders;
     if (!cols || !cols.length) return 1;
-    const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
-    if (L2 < 1e-6) return 1;
-    let best = 1;
-    for (const o of cols) {
-      const rr = o.r + C.colliderPad, fx = ax - o.x, fz = az - o.z;
-      const bq = fx * dx + fz * dz, cq = fx * fx + fz * fz - rr * rr;
-      if (cq < 0) continue;
-      const disc = bq * bq - L2 * cq;
-      if (disc < 0) continue;
-      const t = (-bq - Math.sqrt(disc)) / L2;
-      if (t >= 0 && t < best) best = t;
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1e-4) return 1;
+    const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5, reach = len * 0.5 + radius;
+    nearCols.length = 0;
+    for (let i = 0; i < cols.length; i++) {
+      const o = cols[i];
+      const br = o.type === 'box' ? Math.hypot(o.hx, o.hz) : o.r;
+      if (Math.abs(o.x - mx) > reach + br || Math.abs(o.z - mz) > reach + br) continue;
+      const lo = o.y0 !== undefined ? o.y0 : -Infinity;
+      const hi = o.y1 !== undefined ? o.y1 : heightAt(o.x, o.z) + C.colliderTop;
+      if (yHi <= lo || yLo >= hi) continue;
+      nearCols.push(o);
     }
-    return best;
+    if (!nearCols.length) return 1;
+    // the knight may stand flush against a wall: never let the probe start out already touching it
+    radius = Math.max(0.08, Math.min(radius, clearance(ax, az, 0, nearCols) - 0.05));
+    return sweepSegment(ax, az, bx, bz, radius, nearCols, Math.max(8, Math.ceil(len / 0.1)));
   }
 
   // Narrow (portrait) screens: keep at least a 4:3 horizontal view (capped) and centre the shoulder.
@@ -364,9 +375,18 @@ export function createFollowCam(ctx, { input, target, world }) {
       E.copy(S).addScaledVector(bdir, D);
       const los = occ.cast(head, E);
       if (los < Infinity) { const f = los / head.distanceTo(E); hard = Math.min(hard, f * D - C.hardRadius); soft = Math.min(soft, f * D - 0.1); }
-    } else {
-      const f = colliderFraction(p.x, p.z, S.x + bdir.x * D, S.z + bdir.z * D);
-      hard = soft = f * D - 0.15;
+    }
+    {
+      // world.colliders: the only obstacles in a mesh-less world, and a smoothed safety net otherwise
+      const ex = S.x + bdir.x * D, ey = S.y + bdir.y * D, ez = S.z + bdir.z * D;
+      const yLo = Math.min(S.y, ey) - 0.3, yHi = Math.max(S.y, ey) + 0.3;
+      if (useMeshes) {
+        const f = colliderFraction(p.x, p.z, ex, ez, yLo, yHi, C.colliderSoft);
+        if (f < 1) soft = Math.min(soft, f * D - 0.1);
+      } else {
+        const f = colliderFraction(p.x, p.z, ex, ez, yLo, yHi, C.colliderPad);
+        hard = soft = f * D - 0.15;
+      }
     }
     hard = Math.max(C.minDist, hard); soft = Math.max(C.minDist, Math.min(soft, D));
     if (!(collDist <= D + 0.01)) { collDist = soft; collSt.v = 0; }
