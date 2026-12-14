@@ -155,7 +155,7 @@ async function boot() {
     // bloom=strong approximates a heavier game bloom (threshold 0.8, wide radius)
     const strong = params.get('bloom') === 'strong';
     composer.addPass(strong ? new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 0.8)
-      : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.12, 1.0));
+      : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.26, 0.3, 1.6));   // matches the game post (threshold 1.6)
   }
   composer.addPass(new OutputPass());
 

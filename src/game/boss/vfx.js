@@ -127,9 +127,9 @@ const CORONA_FS = /* glsl */`
     if (r < uRc * 0.985) discard;
     float ang = atan(p.y, p.x);
     float d = max(r - uRc, 0.0);
-    float rim = exp(-d * 38.0);
-    float halo = exp(-d * 7.0) * 0.35;
-    float rays = pow(0.5 + 0.5 * cos(ang * uRays + sin(uTime * 0.7) * 0.6), 14.0) * exp(-d * 5.0) * 0.55;
+    float rim = exp(-d * 70.0);
+    float halo = exp(-d * 9.0) * 0.07;   // keep the soft fill tiny so bloom can't flood the black void
+    float rays = pow(0.5 + 0.5 * cos(ang * uRays + sin(uTime * 0.7) * 0.6), 14.0) * exp(-d * 5.0) * 0.42 * smoothstep(0.0, 0.08, d);
     rays += pow(0.5 + 0.5 * cos(ang * uRays * 0.5 + 1.3 - uTime * 0.3), 30.0) * exp(-d * 3.0) * 0.35;
     float a = (rim * 0.9 + halo + rays) * (1.0 - smoothstep(0.8, 1.0, r)) * uInt;
     gl_FragColor = vec4(mix(uColor, vec3(1.0, 0.92, 0.75), rim * 0.6) * a, 1.0);
@@ -310,8 +310,8 @@ export function createBossVfx(ctx, { heightAt }) {
     m.frustumCulled = false; m.renderOrder = 1; m.userData.u = u;
     return m;
   }
-  const haloGlow = corona(7.5, 1.03, 16, new THREE.Color(1.0, 0.62, 0.2));
-  const chestGlow = corona(3.2, 0.5, 8, new THREE.Color(1.0, 0.2, 0.06));
+  const haloGlow = corona(7.5, 1.13, 16, new THREE.Color(1.0, 0.62, 0.2));
+  const chestGlow = corona(3.2, 0.53, 8, new THREE.Color(1.0, 0.2, 0.06));
 
   // ---------------- beam ----------------
   const beamU = { uColor: { value: new THREE.Color(1.0, 0.55, 0.2) }, uAlpha: { value: 0 }, uTime: time };

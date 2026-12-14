@@ -20,6 +20,7 @@ import * as S from './shaders.js';
 const DEFAULT_SETTINGS = {
   exposure: 1.0,
   tonemap: 'aces',                      // 'aces' | 'agx'
+  hueProtect: 0.85,                     // keep hue of bright cool emissives (jade)
   whiteBalance: [1.06, 1.0, 0.9],       // linear multipliers (warm)
   lift: [-0.012, 0.004, 0.032],         // display-space: teal-indigo shadows
   gamma: [1.0, 1.0, 0.98],
@@ -139,7 +140,7 @@ export function createPost(ctx, world) {
   const cu = {
     tScene: { value: sceneRT.texture }, tDepth: { value: depthTex }, tAO: { value: aoA.texture }, tBloom: { value: null }, tRays: { value: raysA.texture },
     aoStrength: { value: 1 }, bloomStrength: { value: 1 }, raysStrength: { value: 0 }, raysTint: { value: new THREE.Vector3() }, raysAirDist: { value: 40 }, cameraNear: { value: 0.1 }, cameraFar: { value: 1000 },
-    exposure: { value: 1 }, whiteBalance: { value: new THREE.Vector3() }, lift: { value: new THREE.Vector3() }, gammaAdj: { value: new THREE.Vector3() },
+    exposure: { value: 1 }, hueProtect: { value: 0.8 }, whiteBalance: { value: new THREE.Vector3() }, lift: { value: new THREE.Vector3() }, gammaAdj: { value: new THREE.Vector3() },
     gain: { value: new THREE.Vector3() }, shadowTint: { value: new THREE.Vector3() }, highlightTint: { value: new THREE.Vector3() },
     splitStrength: { value: 1 }, saturation: { value: 1 }, contrast: { value: 0 }, highlightSat: { value: 1 },
     reproj: { value: new THREE.Matrix4() }, mbAmount: { value: 0 }, mbMax: { value: 0.03 },
@@ -376,6 +377,7 @@ export function createPost(ctx, world) {
     setV3(cu.raysTint, s.raysTint);
     cu.raysAirDist.value = s.raysAirDist;
     cu.cameraNear.value = near; cu.cameraFar.value = far;
+    cu.hueProtect.value = s.hueProtect;
     cu.exposure.value = s.exposure * (renderer.toneMappingExposure || 1);
     setV3(cu.whiteBalance, s.whiteBalance);
     setV3(cu.lift, s.lift); setV3(cu.gammaAdj, s.gamma); setV3(cu.gain, s.gain);
