@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d14" />
+  <title>흑일의 기사 — Knight of the Black Sun</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #07080c; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+    #app { position: fixed; inset: 0; }
+    #app canvas { display: block; width: 100%; height: 100%; }
+    #ui { position: fixed; inset: 0; pointer-events: none; font-family: "Noto Serif KR", "Nanum Myeongjo", "Batang", serif; color: #f3e6c4; }
+    #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #c9a75a; font: 16px serif; letter-spacing: .3em; background: #07080c; z-index: 50; transition: opacity .6s; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="ui"></div>
+  <div id="boot">黑 日</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
