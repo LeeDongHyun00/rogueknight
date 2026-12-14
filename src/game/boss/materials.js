@@ -34,7 +34,7 @@ export function patchBossMaterials(model, U, envMap) {
     const kind = /Gold|Feather/.test(m.name) ? 'gold' : /Glow/.test(m.name) ? 'glow' : 'base';
     if (envMap) {
       m.envMap = envMap;
-      m.envMapIntensity = feather ? 1.0 : kind === 'gold' ? 1.0 : kind === 'glow' ? 0.3 : /Armor/.test(m.name) ? 0.75 : 0.9;
+      m.envMapIntensity = feather ? 1.0 : kind === 'gold' ? 1.0 : kind === 'glow' ? 0.3 : /Armor/.test(m.name) ? 0.9 : 0.9;
     }
     if (kind === 'glow') {
       m.userData.baseEmissive = m.emissiveIntensity;
@@ -64,7 +64,9 @@ export function patchBossMaterials(model, U, envMap) {
             bossSw += pow(max(0.0, sin(dot(vBossP, vec3(-0.27, 0.3, 0.0)) * 1.7 - uBossTime * 1.1 + 1.7)), 22.0) * 0.6;
             totalEmissiveRadiance += diffuseColor.rgb * bossSw * uShimmer * ${feather ? '0.12' : '0.42'};` : ''}
           ${kind === 'glow' ? `float bossVoid = 1.0 - step(0.004, dot(totalEmissiveRadiance, vec3(1.0)));
-          totalEmissiveRadiance *= 1.0 + uGlow * 2.2;` : ''}
+          // attack tells only pump the red chest rim; the halo corona line stays thin so bloom never floods the void
+          float bossRed = step(totalEmissiveRadiance.g * 3.0, totalEmissiveRadiance.r);
+          totalEmissiveRadiance *= 1.0 + uGlow * 2.2 * bossRed;` : ''}
           totalEmissiveRadiance += vec3(1.0, 0.5, 0.2) * uHit * 0.35;
           if (uDissolve > 0.0) totalEmissiveRadiance += vec3(1.0, 0.62, 0.22) * 9.0 * (1.0 - smoothstep(0.0, 0.07, bossD));`);
       // eclipse voids (black swatch): absorb all light (no diffuse/specular/env) so they stay pure black
