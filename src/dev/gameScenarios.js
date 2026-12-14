@@ -26,6 +26,17 @@ function grant(G, ids) {
 }
 const once = () => { const done = new Set(); return (k) => (done.has(k) ? false : (done.add(k), true)); };
 
+function lanternSetup(g, shards) {
+  const G = prep(g, 41);
+  G.run.shardsTotal = shards; G.run.level = 2;
+  const l = G.lanterns.list[0];
+  const sp = g.world.spawn || new THREE.Vector3();
+  const dx = sp.x - l.pos.x, dz = sp.z - l.pos.z, d = Math.hypot(dx, dz) || 1;
+  // stand beside the lantern on the spawn side, framed three-quarter so the lantern stays clear
+  g.player.teleport(new THREE.Vector3(l.pos.x + (dx / d) * 2.1 + (dz / d) * 0.9, 0, l.pos.z + (dz / d) * 2.1 - (dx / d) * 0.9), Math.atan2(-dx, -dz));
+  g.cam.setOrbit(g.player.yaw + Math.PI + 0.42, 0.1, true);
+  return G;
+}
 function bossSetup(g) {
   const G = prep(g, 11);
   G.run.level = 7; G.run.shardsTotal = 112; G.run.kills = 46; G.run.time = 503;
@@ -97,18 +108,15 @@ export const gameScenarios = {
     captures: [{ at: 1.6, name: 'hud' }],
   },
   lantern: {
-    desc: 'Lighting a stone lantern: progress ring, rising light.',
-    setup: (g) => {
-      const G = prep(g, 41);
-      G.run.shardsTotal = 20; G.run.level = 2;
-      const l = G.lanterns.list[0];
-      const sp = g.world.spawn || new THREE.Vector3();
-      const dx = sp.x - l.pos.x, dz = sp.z - l.pos.z, d = Math.hypot(dx, dz) || 1;
-      g.player.teleport(new THREE.Vector3(l.pos.x + (dx / d) * 1.6, 0, l.pos.z + (dz / d) * 1.6), Math.atan2(-dx, -dz));
-      g.cam.setOrbit(g.player.yaw + Math.PI + 0.6, 0.3, true);
-    },
-    script: () => ({ interact: true }),
-    captures: [{ at: 0.9, name: 'lantern' }, { at: 2.4, name: 'lantern_lit' }],
+    desc: 'Lighting a stone lantern: channel ring, then the lit payoff (flame, beam, shockwave, toast).',
+    setup: (g) => lanternSetup(g, 60),
+    script: (t) => ({ interact: t < 1.6 }),
+    captures: [{ at: 0.45, name: 'lantern' }, { at: 2.1, name: 'lantern_lit' }],
+  },
+  lantern_locked: {
+    desc: 'At a lantern without enough light shards: the locked prompt badge above the lantern.',
+    setup: (g) => lanternSetup(g, 20),
+    captures: [{ at: 0.9, name: 'lantern_locked' }],
   },
   boss_fight: {
     desc: 'Guardian of the Eclipse descends into the arena; boss bar; attack telegraph.',

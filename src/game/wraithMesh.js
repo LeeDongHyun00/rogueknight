@@ -38,7 +38,7 @@ export function buildWraithGeometry(THREE) {
     parts.push(tag(hand, part));
   }
   // single ember eye
-  const eye = new THREE.SphereGeometry(0.034, 7, 5); eye.scale(1.5, 0.75, 0.6); eye.translate(-0.05, 1.615, 0.155);
+  const eye = new THREE.SphereGeometry(0.046, 8, 6); eye.scale(1.55, 0.8, 0.6); eye.translate(-0.05, 1.615, 0.16);
   parts.push(tag(eye, 3));
   // blade: extension of the right arm, from the hand downward (wrist pose rotates it)
   const blade = new THREE.BoxGeometry(0.022, 1.0, 0.075, 1, 6, 1);
@@ -141,8 +141,10 @@ export function createWraithMaterial(THREE, uniforms) {
           float hem = smoothstep(0.0, isCloth ? 0.9 : 0.6, vRest.y - (isCloth ? 0.25 : 0.0));
           if (n > hem + 0.32) discard;
         }
+        float rip0 = 0.0;
         if (isCloth) {
           float rip = vnoise(vRest * vec3(22.0, 3.0, 22.0) + seed * 5.0);
+          rip0 = rip;
           if (rip > 0.78 + smoothstep(0.3, 1.2, vRest.y) * 0.3) discard;
         }
         // dissolve into ash (burning edge)
@@ -158,27 +160,32 @@ export function createWraithMaterial(THREE, uniforms) {
         float lowShade = mix(0.35, 1.0, smoothstep(0.0, 0.7, vRest.y));
         vec3 col;
         if (isEye) {
-          col = vec3(3.2, 0.32, 0.07) * (1.0 + vSt.z * 1.6);
+          col = vec3(4.2, 0.5, 0.1) * (1.0 + vSt.z * 2.2);
         } else if (isBlade) {
           col = vec3(0.035, 0.034, 0.04) + vec3(0.35, 0.3, 0.28) * pow(ndl, 6.0) + vec3(0.12, 0.05, 0.04) * fres;
           float stripe = exp(-pow((vRest.y - mix(0.65, -0.35, vSt.z)) * 7.0, 2.0));
           col += vec3(4.5, 0.45, 0.14) * vSt.z * (0.35 + 0.65 * stripe + fres * 0.5);
         } else if (isCloth) {
-          vec3 base = vec3(0.085, 0.009, 0.013) * (0.5 + 0.9 * n);
-          col = base * (0.4 + ndl * 1.3) + vec3(0.3, 0.035, 0.02) * pow(fres, 1.5) * 0.45;
+          vec3 base = vec3(0.15, 0.012, 0.018) * (0.5 + 0.9 * n);
+          col = base * (0.45 + ndl * 1.3) + vec3(0.9, 0.09, 0.04) * pow(fres, 1.5) * 0.4;
           col *= lowShade;
+          // smouldering frayed edges
+          col += vec3(1.4, 0.22, 0.04) * smoothstep(0.62, 0.78, rip0) * (1.0 - smoothstep(0.2, 1.1, vRest.y)) * 0.5;
         } else {
           vec3 base = vec3(0.0085, 0.0072, 0.011) * (0.55 + 0.9 * n);
           col = base * (0.5 + ndl * 1.4);
           float flick = 0.65 + 0.35 * sin(uTime * 2.2 + seed * 10.0 + vRest.y * 3.0);
-          col += vec3(0.5, 0.075, 0.03) * pow(fres, 1.6) * flick * 0.55;
           col *= lowShade;
+          // ember ink-edge: a hot rim that separates the silhouette from the knight and the barley
+          col += vec3(1.7, 0.3, 0.06) * pow(fres, 2.2) * flick * (0.55 + 0.45 * lowShade);
           // ember veins in the smoke
-          float vein = smoothstep(0.7, 0.76, vnoise(vRest * 9.0 + vec3(0.0, uTime * 0.4, seed)));
-          col += vec3(0.5, 0.07, 0.015) * vein * (1.0 - smoothstep(0.15, 0.8, vRest.y)) * 0.35;
+          float vein = smoothstep(0.68, 0.75, vnoise(vRest * 9.0 + vec3(0.0, uTime * 0.4, seed)));
+          col += vec3(1.3, 0.2, 0.035) * vein * (1.0 - smoothstep(0.1, 1.2, vRest.y)) * 0.55;
         }
-        // hit flash: a short crimson body tint plus a hot ember rim (no flat salmon wash)
-        col = mix(col, vec3(0.05, 0.008, 0.004), vSt.y * 0.45) + vec3(0.9, 0.2, 0.05) * vSt.y * pow(fres, 4.0) * 0.22;
+        // wind-up: the whole wraith stokes up red (body glow build + brighter rim)
+        if (!isEye && !isBlade) col += vec3(0.9, 0.07, 0.02) * vSt.z * vSt.z * (0.022 + pow(fres, 1.6) * 1.3);
+        // hit flash: white-gold rim and a warm body lift, ~0.12 s
+        if (!isEye) col += vec3(1.6, 0.85, 0.4) * vSt.y * (0.018 + pow(fres, 2.0) * 0.75);
         col += vec3(3.2, 0.75, 0.14) * burn;
         ${FOG_FACTOR}
         #ifdef USE_FOG
