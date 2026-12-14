@@ -339,6 +339,17 @@
    "collision": "118/118 colliders within 2cm (100%), 0 ghosts, 0 phantoms (lead re-measured)",
    "accepted": true,
    "gap": "World still one flat barley plane + one hall at frame edge; no built midground. Build Korean compound along path (tile-capped walls, gate, 2-3 halls on platforms with upswept eaves + dancheong, lit lattice), foreground framing, fog-separated far rooflines. Secondary: hall reads Japanese; eclipse distorts to oval off-centre; lantern hard light quad; combat trample reads as black pit (lead-verified: dark patch, not a functional regression); mid barley flat band; lollipop trees."
+  },
+  {
+   "id": "R30",
+   "track": "CHAR",
+   "candidate": "CHAR r4 (7b2fbb4): foot IK/planting, hold pose on dt=0, cloth chain reset, Finisher clip, plume strands, hood/ruff mantle, 49k tris, glb ~5.2MB",
+   "against": "main cb08e44 (CHAR r3), 1280x720 x19 + 1920x1080 hero front/back",
+   "verdict": "blind pairs: candidate 7, best 12, tie 2 (low)",
+   "smoke": "47/47",
+   "animQA": "foot sliding PASS (max 1.48cm dodge, <=0.22 elsewhere; main fails up to 104cm), ground contact PASS, secondary PASS, popping FAIL (4.2% bone-frames over, 116 events; dodge skirt/legs 18%, combo weapon_tip jitter up to 37cm, turn180 10%)",
+   "accepted": false,
+   "gap": "REJECTED: lost visual A/B. Shoulder mantle reads as a fuzzy knitted ruff (best has draped hood folds); plume sprays white alpha specks over cape and changes shape between frames. Candidate wins: no duplicate sword (lead-verified: main shows a 2nd blade in combat/combat_heavy), fuller plume in HD back, cleaner turn. Largest gap (both): cape is a flat stiff sheet with tartan/plaid albedo; needs deep crimson wool, gold embroidered hem, raised emblem, edge thickness, modelled folds. Red flags: main duplicate sword (functional, CHAR must fix); orange slab at cape hem in combat (likely GAME fire decal); candidate cape not visible in one combat_heavy frame."
   }
  ],
  "open": [
