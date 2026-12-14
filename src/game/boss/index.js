@@ -47,6 +47,7 @@ export async function createBoss(ctx, { world, player, events } = {}) {
     if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; meshes.push(o); }
   });
   const materials = patchBossMaterials(model, U, env);
+  const _envV = new THREE.Vector3();
   const glowMat = materials.find((m) => /Glow/.test(m.name));
   const bone = (n) => model.getObjectByName(n);
   model.updateMatrixWorld(true);
@@ -68,7 +69,7 @@ export async function createBoss(ctx, { world, player, events } = {}) {
   ].map(([b, x, y, z, r]) => ({ a: anchor(b, x, y, z), r, out: { center: new THREE.Vector3(), r } })).filter((h) => h.a);
   const weak = { a: anchor('chest', 0, 5.25, 1.5), out: { center: new THREE.Vector3(), r: 0.65, weak: true, mult: 1.5 } };
   const A = {
-    wingL: anchor('wing_L', 5.0, 7.6, -1.1), wingR: anchor('wing_R', -5.0, 7.6, -1.1),
+    wingL: anchor('wing_L', 8.2, 8.0, -2.2), wingR: anchor('wing_R', -8.2, 8.0, -2.2),
     handL: anchor('hand_L', 2.62, 2.95, 0.35), handR: anchor('hand_R', -2.62, 2.95, 0.35),
     halo: anchor('halo', 0, 9.2, -0.55), chest: anchor('chest', 0, 5.25, 1.5),
   };
@@ -425,11 +426,17 @@ export async function createBoss(ctx, { world, player, events } = {}) {
 
     // keep inside arena
     _v.set(root.position.x - arena.center.x, 0, root.position.z - arena.center.z);
-    const lim = Math.max(2, arena.radius - 3.5);
+    const lim = Math.max(2, arena.radius - 4.5);
     if (_v.length() > lim) { _v.setLength(lim); root.position.x = arena.center.x + _v.x; root.position.z = arena.center.z + _v.z; }
     placeRoot();
     model.rotation.x = speed * 0.025;
 
+    // studio-style reflections: keep the env key/rim lights on the camera's side so gold reads as gold from any view
+    if (env && ctx.camera) {
+      ctx.camera.getWorldPosition(_envV); _envV.sub(root.position);
+      const ey = Math.atan2(_envV.x, _envV.z);
+      for (const m of materials) if (m.envMapRotation) m.envMapRotation.y = -ey;
+    }
     // glow / halo / shimmer
     glowT += (glowTarget - glowT) * Math.min(1, dt * 6);
     U.uGlow.value = glowT;

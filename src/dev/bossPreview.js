@@ -162,8 +162,8 @@ async function boot() {
   const look = new THREE.Vector3();
   function placeCamera() {
     const presets = {
-      hero: [[12, 3.0, 20.5], [0, 5.6, 0], 42],
-      front: [[0, 4.8, 25], [0, 5.4, 0], 42],
+      hero: [[14.5, 3.4, 25], [0, 6.2, 0], 42],
+      front: [[0, 4.8, 27], [0, 6.0, 0], 42],
       side: [[26, 5.5, 0.5], [0, 5.2, 0], 42],
       back: [[-9, 6.5, -21], [0, 5.5, 0], 42],
       top: [[0, 36, 15], [0, 0, 3], 45],
