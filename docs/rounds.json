@@ -31,9 +31,9 @@
     {
       "id": "BOSS",
       "goal": "일식의 수호자 model/anims/attacks",
-      "best": "BOSS r5 (7e3f0e2)",
-      "rounds": 5,
-      "status": "r6 building (plate armor)"
+      "best": "BOSS r6 (0b03690)",
+      "rounds": 6,
+      "status": "r7 (final) building — angular plate geometry"
     },
     {
       "id": "GAME",
@@ -163,6 +163,16 @@
       "smoke": "pending on main",
       "accepted": true,
       "gap": "Armor doesn't read as plate: blobby mass with tiled sun-pattern texture and thin hoop bands; needs layered blue-black steel plates with sculpted gold edge trim, stacked pauldrons, metallic specular. Red flags: tabard rigid/detached in slam; halo interior bronze in slam view."
+    },
+    {
+      "id": "R13",
+      "track": "BOSS",
+      "candidate": "BOSS r6 (0b03690)",
+      "against": "BOSS r5",
+      "verdict": "blind pairs: candidate 7, best 0 (high) incl. 2 in-game pairs",
+      "smoke": "pending on main",
+      "accepted": true,
+      "gap": "Body geometry is rounded capsules with gold hoops; needs angular layered plate (bevels, overlapping lames, sculpted breastplate around the chest disc). Secondary: crimson cloth too small (no scarf, narrow tabard); helm small; feather blotches/cotton-like down."
     }
   ],
   "open": [
