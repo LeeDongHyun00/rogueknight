@@ -375,7 +375,7 @@ export function createUI(game) {
       // stack numbers on the same enemy instead of piling them on one spot
       let k = 0; if (target) for (const o of nums) if (o !== n && o.t < 1 && o.tg === target) k++;
       n.stack = Math.min(k, 3);
-      n.dx = (n.stack & 1 ? 0.7 : -0.25) + n.dx * 0.4; // alternate sides so stacked numbers don't overprint
+      n.dx = (n.stack & 1 ? 1.15 : -0.3) + n.dx * 0.4; // alternate sides so stacked numbers don't overprint
       n.e.className = `rk-dmg${crit ? ' crit' : heavy ? ' heavy' : ''}${dot ? ' dot' : ''}`;
       n.e.textContent = String(Math.round(amount));
     },
