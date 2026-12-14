@@ -2,6 +2,7 @@
 // Each: setup(g) runs once after load, script(t) drives input, captures lists what tools/capture.mjs grabs.
 // capture item: { at: seconds, name }  or  { strip: [startSec, endSec, count], name } (tiled motion strip)
 import * as THREE from 'three';
+import { gameScenarios } from './gameScenarios.js';
 
 const fwd = (run = false, x = 0) => () => ({ move: { x, y: 1 }, run });
 
@@ -58,4 +59,5 @@ export const scenarios = {
     script: () => ({ move: { x: 0, y: 0 } }),
     captures: [{ at: 1.0, name: 'establish' }],
   },
+  ...gameScenarios,
 };
