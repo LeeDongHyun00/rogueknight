@@ -61,9 +61,6 @@ const DEFAULT_SETTINGS = {
   hazeStart: 14,
   hazeEnd: 140,
   heroLift: 0.12,
-  heroRimStrength: 1.6,                 // screen-space silhouette rim on the knight (HDR, pre-tonemap)
-  heroRimColor: [1.0, 0.8, 0.55],
-  heroRimPx: 2.2,                       // edge width in pixels at 720p (scales with resolution)
   nightDarken: 0.62,                    // 'light and darkness of the eclipse': dim, unlit areas sink further
   nightKnee: 0.4,
   mbShutter: 0.5,                       // fraction of a 60 Hz frame
@@ -78,7 +75,7 @@ export function createPost(ctx, world) {
   const P = quality.post || {};
   const fx = {
     ao: !!P.ao, bloom: !!P.bloom, godRays: P.godRays !== false, motionBlur: !!P.motionBlur,
-    smaa: P.aa === 'smaa', fxaa: P.aa === 'fxaa', integrate: P.integrate !== false, heroRim: P.heroRim !== false, grain: P.grain !== false, chromatic: !!P.chromatic, vignette: P.vignette !== false,
+    smaa: P.aa === 'smaa', fxaa: P.aa === 'fxaa', integrate: P.integrate !== false, grain: P.grain !== false, chromatic: !!P.chromatic, vignette: P.vignette !== false,
   };
   const settings = { ...DEFAULT_SETTINGS };
 
@@ -164,7 +161,6 @@ export function createPost(ctx, world) {
     casterOffset: { value: new THREE.Vector2() }, contactStrength: { value: 0.6 },
     fieldDesat: { value: 0 }, fieldDarken: { value: 1 }, fieldHi: { value: 1 },
     hazeColor: { value: new THREE.Vector3() }, hazeAmount: { value: 0 }, hazeRange: { value: new THREE.Vector2(15, 150) }, heroLift: { value: 0 }, nightDarken: { value: 1 }, nightKnee: { value: 0.4 },
-    heroRim: { value: new THREE.Vector3() }, heroRimSun: { value: new THREE.Vector3() }, heroRimTexel: { value: v2() },
   };
   const compositeMat = mat(S.compositeFrag, cu);
 
@@ -187,7 +183,7 @@ export function createPost(ctx, world) {
     setD(compositeMat, {
       USE_AO: fx.ao ? 1 : 0, USE_BLOOM: fx.bloom ? 1 : 0, USE_RAYS: fx.godRays ? 1 : 0,
       MOTION_BLUR: fx.motionBlur ? 1 : 0, MB_SAMPLES: P.mbSamples || 8, TONEMAP: settings.tonemap === 'agx' ? 1 : 0,
-      DEBUG_VIEW: debugView, SCENE_INTEGRATION: fx.integrate ? 1 : 0, HERO_RIM: fx.integrate && fx.heroRim ? 1 : 0, MAX_CASTERS,
+      DEBUG_VIEW: debugView, SCENE_INTEGRATION: fx.integrate ? 1 : 0, MAX_CASTERS,
     });
     setD(finalMat, { USE_FXAA: fx.fxaa ? 1 : 0, USE_CA: fx.chromatic ? 1 : 0, USE_GRAIN: fx.grain ? 1 : 0 });
   }
@@ -451,15 +447,6 @@ export function createPost(ctx, world) {
       cu.fieldDesat.value = s.fieldDesat; cu.fieldDarken.value = s.fieldDarken; cu.fieldHi.value = s.fieldHi;
       setV3(cu.hazeColor, s.hazeColor); cu.hazeAmount.value = s.hazeAmount; cu.hazeRange.value.set(s.hazeStart, s.hazeEnd);
       cu.heroLift.value = s.heroLift; cu.nightDarken.value = s.nightDarken; cu.nightKnee.value = s.nightKnee;
-      if (fx.heroRim) {
-        // backlit factor: full when looking toward the sun, a faint outline otherwise
-        const sun = sunState();
-        const k = s.heroRimStrength * (0.3 + 0.7 * (sun.visible || 0));
-        cu.heroRim.value.set(s.heroRimColor[0] * k, s.heroRimColor[1] * k, s.heroRimColor[2] * k);
-        cu.heroRimSun.value.set(sun.visible ? sun.u : 0.5, sun.visible ? sun.v : 1.5, 0.8 * (sun.visible || 0));
-        const px = Math.min(4, Math.max(1.25, s.heroRimPx * Math.min(iw, ih) / 720));
-        cu.heroRimTexel.value.set(px / iw, px / ih);
-      }
     }
     pass(compositeMat, ldrA);
 

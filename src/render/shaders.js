@@ -213,9 +213,6 @@ uniform vec2 hazeRange;
 uniform float heroLift;
 uniform float nightDarken;
 uniform float nightKnee;
-uniform vec3 heroRim;                // silhouette rim colour × strength × backlit factor (0 = off)
-uniform vec3 heroRimSun;             // xy: sun position (uv), z: how directional the rim is (0..1)
-uniform vec2 heroRimTexel;           // tap radius in uv (x, y)
 varying vec2 vUv;
 ${common}
 
@@ -333,28 +330,6 @@ void main() {
     // night: whatever the corona / lanterns do not light sinks toward deep shadow
     col *= mix(1.0, mix(nightDarken, 1.0, smoothstep(0.0, nightKnee, luma(col))), (1.0 - exempt) * (1.0 - sky));
     col *= 1.0 + heroLift * hero;
-#if HERO_RIM
-    // screen-space corona rim: knight pixels whose neighbours are background *behind* him (not a
-    // blade in front) get a thin gold-white edge, strongest on the side facing the black sun. Traces
-    // helmet, plume, pauldrons and cape outline whatever their normals; only runs on hero pixels.
-    if (hero > 0.02 && heroRim.r > 0.0) {
-      vec2 toSun = (heroRimSun.xy - vUv) * vec2(heroRimTexel.y / heroRimTexel.x, 1.0);
-      toSun /= max(length(toSun), 1e-4);
-      float acc = 0.0, wsum = 0.0;
-      for (int i = 0; i < 8; i++) {
-        float an = float(i) * 0.7853982 + 0.3926991;
-        vec2 o = vec2(cos(an), sin(an));
-        vec2 uv2 = vUv + o * heroRimTexel;
-        float bgA = smoothstep(0.3, 0.8, texture2D(tScene, uv2).a);
-        float behind = step(dist + 0.35, viewDist(texture2D(tDepth, uv2).r, cameraNear, cameraFar));
-        float wgt = mix(1.0, 0.15 + 1.7 * max(dot(o, toSun), 0.0), heroRimSun.z);
-        acc += bgA * behind * wgt;
-        wsum += wgt;
-      }
-      float rimE = smoothstep(0.05, 0.55, acc / wsum) * hero;
-      col += heroRim * rimE * (0.6 + 0.4 * min(luma(col) * 4.0, 1.0));
-    }
-#endif
   }
 #endif
 #if DEBUG_VIEW == 4
