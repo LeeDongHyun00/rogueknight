@@ -241,8 +241,8 @@ def build_textures():
 
     # GLOW palette: 8 swatches (black void, eye, corona, red rim, ember gold, ...)
     pal = np.zeros((64, 64, 3), np.float32)
-    sw = [C(0, 0, 0), C(1.0, 0.95, 0.80), C(1.0, 0.62, 0.16), C(1.0, 0.10, 0.04), C(1.0, 0.78, 0.32),
-          C(0, 0, 0), C(0, 0, 0), C(0, 0, 0)]
+    sw = [C(0, 0, 0), C(1.0, 0.95, 0.80), C(1.0, 0.8, 0.45), C(1.0, 0.10, 0.04), C(1.0, 0.78, 0.32),
+          C(0.54, 0.45, 0.29), C(0.55, 0.06, 0.025), C(0, 0, 0)]   # 5: thin corona line, 6: chest red rim (kept low so bloom can't flood the voids)
     for i, c in enumerate(sw):
         pal[:, i * 8:(i + 1) * 8] = c
     img = bpy.data.images.new('boss_glow', 64, 64, alpha=False)
@@ -253,7 +253,7 @@ def build_textures():
     return T
 
 
-SW_BLACK, SW_EYE, SW_CORONA, SW_RED, SW_EMBER = 0, 1, 2, 3, 4
+SW_BLACK, SW_EYE, SW_CORONA, SW_RED, SW_EMBER, SW_RIM, SW_RIMRED = 0, 1, 2, 3, 4, 5, 6
 
 # ---------------------------------------------------------------------------------------------
 # Materials (6): armor, gold, feather, cloth, glow, down
@@ -641,7 +641,7 @@ def build_parts():
     # eclipse ensemble on chest
     E = T(0, -1.43, 5.25) @ R(90)
     part('ChestDisc', glow(cyl(0.5, -0.05, 0.05, 32).xf(E), SW_BLACK), 'glow', 'chest')
-    part('ChestRim', glow(torus(0.52, 0.045, 32, 6, z=0.045).xf(E), SW_RED), 'glow', 'chest')
+    part('ChestRim', glow(torus(0.52, 0.03, 32, 6, z=0.05).xf(E), SW_RIMRED), 'glow', 'chest')
     cg = torus(0.63, 0.075, 36, 8, z=0.0)
     cg.add(lathe([(0.66, -0.06), (0.86, -0.06), (0.86, 0.0), (0.66, 0.05)], 36, closed=True))
     cg.add(star(Matrix(), 8, 0.74, 0.46, 0.26, 0.3, 0.22, 0.1))
@@ -684,16 +684,19 @@ def build_parts():
 
     # ---------------- halo ----------------
     H = T(0, 0.55, 9.2) @ R(90)
-    part('HaloDisc', glow(cyl(1.0, -0.05, 0.05, 40).xf(H), SW_BLACK), 'glow', 'halo')
-    part('HaloRim', glow(torus(1.0, 0.075, 48, 6, z=0.03).xf(H), SW_CORONA), 'glow', 'halo')
-    hs = torus(1.15, 0.04, 48, 6)
+    # black-sun void: a shallow drum (dished black faces) inside a deep gold rim band, thin corona lines on both faces
+    void = lathe([(0.0, -0.1), (0.6, -0.12), (1.0, -0.17), (1.0, 0.17), (0.6, 0.12), (0.0, 0.1)], 40)
+    part('HaloDisc', glow(void.xf(H), SW_BLACK), 'glow', 'halo')
+    part('HaloRim', glow(torus(0.985, 0.026, 56, 6, z=0.19).add(torus(0.985, 0.026, 56, 6, z=-0.19)).xf(H), SW_RIM), 'glow', 'halo')
+    hs = torus(1.15, 0.045, 48, 6)
+    hs.add(lathe([(1.03, -0.22), (1.1, -0.24), (1.14, -0.12), (1.15, 0.0), (1.14, 0.12), (1.1, 0.24), (1.03, 0.22)], 48, closed=True))
     for k in range(16):
         a = rad(90 + 22.5 * k)
         d = Vector((math.cos(a), math.sin(a), 0))
         if k % 4 == 0: L, W = 1.25, 0.2
         elif k % 2 == 0: L, W = 0.85, 0.16
         else: L, W = 0.42, 0.11
-        hs.add(spike(L, W, 0.05).xf(T(*(d * 1.12)) @ frame(d, (0, 0, 1))))
+        hs.add(spike(L, W, 0.13).xf(T(*(d * 1.12)) @ frame(d, (0, 0, 1))))
     part('HaloSpikes', hs.xf(H), 'gold', 'halo')
 
     # ---------------- arms (left; mirrored) ----------------

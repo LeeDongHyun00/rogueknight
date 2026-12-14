@@ -50,6 +50,7 @@ export async function createBoss(ctx, { world, player, events } = {}) {
   const _envV = new THREE.Vector3();
   const glowMat = materials.find((m) => /Glow/.test(m.name));
   const bone = (n) => model.getObjectByName(n);
+  const haloBone = bone('halo'), _hc = new THREE.Vector3(), _hAx = new THREE.Vector3(), _pq = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _tq = new THREE.Quaternion();
   model.updateMatrixWorld(true);
 
   // Bone-anchored points defined in rest model space (glTF: +Y up, +Z front, +X = boss's left).
@@ -458,6 +459,15 @@ export async function createBoss(ctx, { world, player, events } = {}) {
 
     mixer.update(dt);
     root.updateMatrixWorld(true);
+    // the black-sun halo partly turns toward the camera so its disc never collapses to an edge-on sliver
+    if (haloBone && ctx.camera) {
+      ctx.camera.getWorldPosition(_hc); root.worldToLocal(_hc);
+      const turn = THREE.MathUtils.clamp(Math.atan2(_hc.x, _hc.z) * 0.6, -0.8, 0.8);
+      haloBone.parent.getWorldQuaternion(_pq).invert(); root.getWorldQuaternion(_rq);
+      _hAx.set(0, 1, 0).applyQuaternion(_rq).applyQuaternion(_pq);
+      haloBone.quaternion.premultiply(_tq.setFromAxisAngle(_hAx, turn));
+      haloBone.updateMatrixWorld(true);
+    }
     vfx.update(dt, clock);
     for (let i = hazards.length - 1; i >= 0; i--) if (clock > hazards[i].t1) hazards.splice(i, 1);
   }
