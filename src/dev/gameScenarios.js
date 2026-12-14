@@ -155,7 +155,7 @@ export const gameScenarios = {
       if (G && t > 4.2 && G.state === 'boss' && G.boss.alive !== false) { try { G.boss.takeDamage(G.boss.maxHp, g0(G)); } catch {} }
       return {};
     },
-    captures: [{ at: 5.0, name: 'victory_moment' }, { at: 11.0, name: 'victory' }],
+    captures: [{ at: 5.0, name: 'victory_moment' }, { at: 8.5, name: 'victory_break' }, { at: 11.0, name: 'victory' }],
   },
   defeat: {
     desc: 'Knight falls: collapse, desaturation, 쓰러졌다 panel.',
@@ -166,7 +166,7 @@ export const gameScenarios = {
       place(g, 0, 0.3, 2.2); place(g, 0, -1.2, 2.8); place(g, 1, 2.2, 3.6);
     },
     script: (() => { const o = once(); return (t) => { const G = window.__game && window.__game.game; if (G && t > 0.8 && o('die')) { G.combat.st.iframes = 0; G.hurtPlayer(9999, G.player.position.x + 1, G.player.position.z + 1); } return {}; }; })(),
-    captures: [{ at: 1.3, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
+    captures: [{ at: 1.5, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
   },
 };
 const g0 = (G) => G.player.position;

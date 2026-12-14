@@ -157,10 +157,16 @@ export function createCombat(game) {
     finFxT: -1, finX: 0, finY: 0, finZ: 0, finYaw: 0, finLanded: false, punchT: 0, dodgeYaw: 0, fins: 0, perfects: 0,
   };
   // hit-stop / slow-mo freeze the knight's animation too (main.js calls character.update(dt) before
-  // the game update; player.timeScale is the game's last word on the knight's clock)
+  // the game update; player.timeScale is the game's last word on the knight's clock).
+  // A frozen frame SKIPS the update instead of passing dt = 0: the cape/plume verlet step divides by
+  // its sub-step, and h = 0 turned every spring bone into NaN (cape and plume vanished for good).
   if (typeof character.update === 'function' && !character._rkScaled) {
     const orig = character.update;
-    character.update = (dt) => orig.call(character, dt * (player.timeScale ?? 1));
+    character.update = (dt) => {
+      const sdt = dt * (player.timeScale ?? 1);
+      if (!(sdt > 1e-4)) return; // hold the last pose (bones keep their transforms)
+      orig.call(character, sdt);
+    };
     character._rkScaled = true;
   }
   const waves = [];
@@ -246,7 +252,7 @@ export function createCombat(game) {
       st.finPower = !!st.finKind;
       st.usedFin = st.finKind || 'heavy'; st.perfectT = 0; st.comboFinT = 0; st.finLanded = false; st.holdUsed = true;
       game.events.emit('player:finisher', { kind: st.usedFin, power: st.finPower });
-      flash(0xffd890, st.finPower ? 0.3 : 0.15);
+
     }
     const ts = game.stats.atkSpeed * A.rate;
     play(A.clip, { fade: A.fin ? 0.12 : 0.1, speed: ts, timeScale: ts });
@@ -266,8 +272,7 @@ export function createCombat(game) {
     player.locked = true; player.moveScale = 1;
     st.dirX = Math.sin(y); st.dirZ = Math.cos(y);
     play('Dodge', { fade: 0.08 });
-    // i-frames read as a jade shimmer on the knight (plus the afterimage wisps in update)
-    flash(0x46ffc8, 0.42);
+    // i-frames read through the jade afterimage wisps and the jade ground ring (update); no body tint
     game.trail.break();
     game.audio?.play('dodge');
   }
@@ -276,6 +281,8 @@ export function createCombat(game) {
     st.perfectUsed = true; st.perfectT = COUNTER_WIN; st.perfects++;
     const p = player.position;
     game.fx.flare(p.x, p.y + 1.1, p.z, 0.9, 0.5, 2.4, 1.7);
+    // jade afterimage left where the blow fell: a ghost column of soft wisps
+    for (let k = 0; k < 9; k++) game.fx.particles.spawn(p.x + (game.rng() - 0.5) * 0.25, p.y + 0.15 + k * 0.19, p.z + (game.rng() - 0.5) * 0.25, 0, 0.1, 0, 0.55, 0.42 - Math.abs(k - 4) * 0.03, 0.12, 0.7, 0.48, 0.7, 0, 0, 1.5, -0.4);
     game.fx.burst(p.x, p.y + 1.0, p.z, 26, 0.5, 2.6, 1.8, 5.5, 1.6);
     game.slow?.(0.3, 0.5);
     game.ui?.flash(0.18, 5, '#bfffe6');
@@ -286,7 +293,22 @@ export function createCombat(game) {
 
   function crit() { return game.rng() < game.stats.crit; }
 
+  // slash-shaped spark: a short streak of hot sparks along the blade's sweep at the contact point
+  function slashSpark(x, y, z, heavy) {
+    const p = player.position, a = Math.atan2(x - p.x, z - p.z);
+    const arc = st.atk >= 0 ? ARC[st.atk] : ARC[0];
+    const sg = arc.p1 >= arc.p0 ? 1 : -1;
+    let tx = sg * Math.cos(a), tz = -sg * Math.sin(a), ty = -sg * arc.tilt * 0.8;
+    const tl = Math.hypot(tx, ty, tz); tx /= tl; ty /= tl; tz /= tl;
+    const n = heavy ? 14 : 10, L = heavy ? 1.2 : 0.9;
+    for (let k = 0; k < n; k++) {
+      const u = k / (n - 1) - 0.5, w = 1 - Math.abs(u) * 1.6;
+      const sp = 4 + 4 * w;
+      game.fx.particles.spawn(x + tx * u * L, y + ty * u * L, z + tz * u * L, tx * sp, ty * sp + 0.4, tz * sp, 0.1 + 0.06 * w, 0.07 + 0.07 * w, 3.0, 2.6, 1.9, 1, 0, 0, 6, -0.5);
+    }
+  }
   function hitFx(x, y, z, heavy, critHit) {
+    slashSpark(x, y, z, heavy);
     // impact flare + saturated gold/ember sparks (sized to read against the bright barley)
     game.fx.flare(x, y, z, heavy ? 0.6 : 0.4, 2.4, 1.3, 0.35);
     game.fx.burst(x, y, z, heavy ? 20 : 13, 3.4, 1.7, 0.35, heavy ? 7 : 5.5, 2.0);
@@ -317,7 +339,7 @@ export function createCombat(game) {
     if (A.fin) { st.finLanded = true; if (e.hp <= 0) game.events.emit('player:execute', { enemy: e }); }
     const hx = lerp(player.position.x, e.x, 0.75), hz = lerp(player.position.z, e.z, 0.75), hy = e.y + 1.1;
     hitFx(hx, hy, hz, stage >= 2, c);
-    game.ui?.damageNumber(e.x, e.y + 1.8, e.z, dmg, c || !!A.fin, false, e);
+    game.ui?.damageNumber(e.x, e.y + 1.3 * (e.scale || 1), e.z, dmg, c || !!A.fin, false, e, stage >= 2);
     landHit(A, stage, hx, hy, hz);
     return true;
   }
@@ -334,7 +356,7 @@ export function createCombat(game) {
     if (!landed) return false;
     if (A.fin) st.finLanded = true;
     hitFx(cx, cy, cz, true, c);
-    game.ui?.damageNumber(cx, cy + 0.5, cz, dmg, c || !!A.fin);
+    game.ui?.damageNumber(cx, cy + 0.3, cz, dmg, c || !!A.fin, false, null, stage >= 2);
     landHit(A, stage, cx, cy, cz);
     game.audio?.play('hitBoss');
     return true;
@@ -464,7 +486,7 @@ export function createCombat(game) {
     game.events.emit('player:damaged', { amount, hp: Math.max(0, st.hp) });
     game.events.emit('cam:shake', { amount: 0.38 });
     game.audio?.play('hurt');
-    flash(0xff2a1a, 0.18);
+    flash(0xff2a1a, 0.12);
     game.fx.burst(p.x, p.y + 1.1, p.z, 10, 2.4, 0.25, 0.12, 3.5);
     if (st.hp <= 0) { st.hp = 0; die(); return true; }
     st.iframes = 0.75;
@@ -722,6 +744,7 @@ export function createCombat(game) {
           const h = 0.35 + k * 0.42 + game.rng() * 0.15;
           game.fx.particles.spawn(p.x + (game.rng() - 0.5) * 0.3, p.y + h, p.z + (game.rng() - 0.5) * 0.3, -st.dirX * 0.6, 0.15, -st.dirZ * 0.6, 0.26, 0.34 + 0.1 * k, 0.2 * fade, 0.95 * fade, 0.62 * fade, 0.8, 0, 0, 2.5, -0.6);
         }
+        game.fx.decals.add(p.x, game.heightAt(p.x, p.z) + 0.06, p.z, 0.75 + 0.3 * (1 - fade), 1, 0.3, 1.7, 1.15, fade * 0.9, 0, 0.09);
       }
       if (stats.shadowCut > 0 && st.dodgeT > 0.05 && st.dodgeT < 0.4) {
         for (const e of game.enemies.list) {
@@ -786,7 +809,7 @@ export function createCombat(game) {
         for (const e of game.enemies.list) {
           if (!e.alive || e.state === 'dying') continue;
           const dx = e.x - p.x, dz = e.z - p.z;
-          if (dx * dx + dz * dz < R * R && game.enemies.damage(e, dmg, p.x, p.z, 0, false, true)) { game.fx.burst(e.x, e.y + 0.9, e.z, 4, 2.6, 0.7, 0.15, 2); game.ui?.damageNumber(e.x, e.y + 1.9, e.z, dmg, false, true, e); }
+          if (dx * dx + dz * dz < R * R && game.enemies.damage(e, dmg, p.x, p.z, 0, false, true)) { game.fx.burst(e.x, e.y + 0.9, e.z, 4, 2.6, 0.7, 0.15, 2); game.ui?.damageNumber(e.x, e.y + 1.2, e.z, dmg, false, true, e); }
         }
         const boss = game.bossActive();
         st.auraBoss = (st.auraBoss || 0) + 1;

@@ -129,12 +129,13 @@ export const CSS = `
   text-shadow:0 2px 3px #000,0 0 14px rgba(255,150,40,.85),0 0 30px rgba(255,90,20,.45)}
 .rk-dmg.crit::before{content:"";position:absolute;left:50%;top:50%;width:150%;height:2px;transform:translate(-50%,-50%) rotate(-12deg);
   background:linear-gradient(90deg,transparent,rgba(255,220,140,.95),transparent);z-index:-1}
+.rk-dmg.heavy{font-size:calc(29px * var(--hz));color:#ffc27a;-webkit-text-stroke:1.3px rgba(40,10,2,.95);text-shadow:0 2px 3px #000,0 0 12px rgba(255,120,40,.6)}
 .rk-dmg.dot{font-size:calc(14px * var(--hz));color:#ffad7a;-webkit-text-stroke:0}
 
 .rk-vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(120,8,8,.65) 100%);opacity:0;will-change:opacity}
 .rk-flash{position:absolute;inset:0;background:#fff4dc;opacity:0;will-change:opacity;mix-blend-mode:screen}
-.rk-desat{position:absolute;inset:0;opacity:0;transition:opacity 1.6s ease;-webkit-backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);background:radial-gradient(ellipse at center,rgba(20,0,0,.05),rgba(10,0,0,.55))}
-.rk-desat.on{opacity:1}
+.rk-desat{position:absolute;inset:0;opacity:0;-webkit-backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);background:radial-gradient(ellipse at center,rgba(20,0,0,.05),rgba(10,0,0,.55))}
+.rk-dvig{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at 50% 55%,transparent 28%,rgba(8,2,4,.55) 70%,rgba(4,0,2,.92) 100%)}
 
 /* ---------- screens (title / cards / results) ---------- */
 .rk-screen{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;transition:opacity .7s ease}
@@ -203,22 +204,22 @@ export const CSS = `
 .rk-results{background:radial-gradient(ellipse at center,rgba(6,7,12,.35),rgba(6,7,12,.8))}
 /* victory: the eclipse breaks and light returns behind a near-opaque panel */
 .rk-results.win{background:radial-gradient(ellipse at 50% 30%,rgba(255,214,140,.28),rgba(120,80,30,.18) 35%,rgba(6,7,12,.82) 75%)}
-.rk-dawn{position:absolute;left:50%;top:clamp(40px,14vh,140px);width:0;height:0;pointer-events:none}
+.rk-dawn{position:absolute;left:50%;top:16%;width:0;height:0;pointer-events:none}
 .rk-dawn i{position:absolute;left:0;top:0;border-radius:50%;transform:translate(-50%,-50%)}
 .rk-dawn .rays{width:min(150vw,1500px);height:min(150vw,1500px);border-radius:0;
   background:repeating-conic-gradient(from 0deg,rgba(255,226,160,.22) 0deg 3deg,rgba(255,226,160,0) 3deg 11deg);
   -webkit-mask:radial-gradient(circle,#000 0,rgba(0,0,0,.55) 18%,transparent 52%);mask:radial-gradient(circle,#000 0,rgba(0,0,0,.55) 18%,transparent 52%);
   animation:rkRays 40s linear infinite,rkDawnIn 2.4s ease forwards;opacity:0}
-.rk-dawn .disc{width:clamp(70px,12vmin,120px);height:clamp(70px,12vmin,120px);background:radial-gradient(circle,#fffaf0 0,#ffe7a8 45%,rgba(255,200,110,.0) 72%);
-  box-shadow:0 0 60px 30px rgba(255,214,140,.45),0 0 160px 80px rgba(255,180,90,.22);animation:rkDawnIn 1.6s ease forwards;opacity:0}
-.rk-dawn .crack{width:clamp(70px,12vmin,120px);height:clamp(70px,12vmin,120px);background:#07070b;
-  -webkit-mask:radial-gradient(circle at 70% 35%,transparent 38%,#000 40%);mask:radial-gradient(circle at 70% 35%,transparent 38%,#000 40%);
-  animation:rkEclipseOff 3s ease forwards}
+.rk-dawn .corona{width:clamp(80px,13vmin,130px);height:clamp(80px,13vmin,130px);
+  background:radial-gradient(circle,transparent 0 40%,rgba(255,246,220,.95) 44%,rgba(255,214,140,.55) 52%,rgba(255,180,90,.12) 66%,transparent 72%);
+  box-shadow:0 0 50px 18px rgba(255,214,140,.3);animation:rkDawnIn 1.8s ease forwards;opacity:0}
+/* the diamond-ring glint where the light breaks through the rim */
+.rk-dawn .glint{width:clamp(26px,4vmin,40px);height:clamp(26px,4vmin,40px);margin:-2.2vmin 0 0 2.6vmin;
+  background:radial-gradient(circle,#fffdf6 0,rgba(255,240,200,.85) 25%,transparent 70%);animation:rkDawnIn 2.6s ease forwards;opacity:0}
+.rk-dawn.off .corona,.rk-dawn.off .glint{display:none}
 @keyframes rkRays{to{transform:translate(-50%,-50%) rotate(360deg)}}
 @keyframes rkDawnIn{to{opacity:1}}
-@keyframes rkEclipseOff{0%{transform:translate(-50%,-50%) scale(1);opacity:1}60%{opacity:.85}100%{transform:translate(-50%,-50%) translateX(40%) scale(1.04);opacity:0}}
-.rk.cap .rk-dawn .rays,.rk.cap .rk-dawn .disc{opacity:1}
-.rk.cap .rk-dawn .crack{opacity:0}
+.rk.cap .rk-dawn .rays,.rk.cap .rk-dawn .corona,.rk.cap .rk-dawn .glint{opacity:1}
 .rk-res{position:relative;width:min(92vw,520px);max-height:calc(100% - 20px);overflow:auto;padding:clamp(20px,4vmin,38px) clamp(18px,4vmin,40px) clamp(18px,3.4vmin,32px);text-align:center;
   background:linear-gradient(180deg,rgba(24,21,20,.96),rgba(9,9,14,.98));box-shadow:inset 0 0 0 1px rgba(var(--goldL),.7),inset 0 0 0 6px rgba(var(--ink),.8),inset 0 0 0 7px rgba(var(--gold),.3),0 16px 50px rgba(0,0,0,.7);
   opacity:0;transform:translateY(14px);animation:rkIn .7s ease .1s forwards}

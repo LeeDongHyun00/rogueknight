@@ -10,6 +10,25 @@ export async function runSelfTest(game) {
   const { player, input, ctx } = game;
   const step = (n) => G.step(n);
   const stepUntil = async (fn, maxFrames, chunk = 10) => { for (let i = 0; i < maxFrames; i += chunk) { if (fn()) return true; step(chunk); await null; } return !!fn(); };
+  // world-space extent of the skinned cape (M_Cloth) and plume (M_Plume) meshes, from sampled vertices
+  const THREE = ctx.THREE, cv = new THREE.Vector3(), cbox = new THREE.Box3(), csz = new THREE.Vector3();
+  const clothMeshes = [];
+  G.character.root.traverse((o) => { if (o.isSkinnedMesh && o.material && /Cloth|Plume/.test(o.material.name)) clothMeshes.push(o); });
+  const clothCheck = () => {
+    const bad = [];
+    if (clothMeshes.length < 2) bad.push(`cape/plume meshes found: ${clothMeshes.length}`);
+    G.character.root.updateMatrixWorld(true);
+    for (const m of clothMeshes) {
+      let vis = true; for (let o = m; o; o = o.parent) if (!o.visible) vis = false;
+      const pos = m.geometry.attributes.position, stepN = Math.max(1, Math.floor(pos.count / 160));
+      cbox.makeEmpty();
+      for (let i = 0; i < pos.count; i += stepN) { m.getVertexPosition(i, cv); cv.applyMatrix4(m.matrixWorld); cbox.expandByPoint(cv); }
+      cbox.getSize(csz);
+      const ext = Math.max(csz.x, csz.y, csz.z);
+      if (!vis || !Number.isFinite(csz.x + csz.y + csz.z) || ext < 0.15 || ext > 4) bad.push(`${m.material.name} vis=${vis} size=${csz.x.toFixed(2)},${csz.y.toFixed(2)},${csz.z.toFixed(2)}`);
+    }
+    return bad;
+  };
   const evs = {};
   const names = ['enemy:killed', 'shard:collected', 'level:up', 'upgrade:chosen', 'lantern:lit', 'boss:spawned', 'boss:died', 'player:damaged', 'player:died', 'game:state', 'hitstop', 'player:finisher', 'player:execute', 'player:perfectDodge'];
   const offs = names.map((n) => game.events.on(n, (d) => { (evs[n] = evs[n] || []).push(d); }));
@@ -87,12 +106,18 @@ export async function runSelfTest(game) {
     const tank = placeFoe(1.9, 40);
     const finN0 = (evs['player:finisher'] || []).length;
     input.setScript((t) => ({ attack: Math.floor(t * 8) % 2 === 0 }));
-    await stepUntil(() => (evs['player:finisher'] || []).length > finN0 && cst.atk < 0, 420, 4);
+    // cape + plume must stay visible and simulated through every swing, hit-stop and slow-mo
+    const clothBad = new Set(), clothSeen = new Set();
+    const sampleCloth = () => { const b = clothCheck(); if (cst.atk >= 0) clothSeen.add(cst.atk + (cst.hitstop > 0 ? 'h' : '')); for (const x of b) clothBad.add(`atk${cst.atk}${cst.hitstop > 0 ? '(hitstop)' : ''}: ${x}`); };
+    await stepUntil(() => { sampleCloth(); return (evs['player:finisher'] || []).length > finN0 && cst.atk < 0; }, 420, 2);
     input.setScript(() => ({}));
     const finEv = (evs['player:finisher'] || [])[finN0];
     ok('full combo -> 4th input finisher lands', finEv && finEv.kind === 'combo' && cst.finLanded, `kind=${finEv && finEv.kind} landed=${cst.finLanded} clip=${C.finisherClip} hp=${tank.hp.toFixed(0)}/${tank.maxHp}`);
     const bigStop = (evs.hitstop || []).some((h) => h.seconds >= 0.1);
     ok('finisher hit-stop + slow-mo', bigStop, `hitstops=${(evs.hitstop || []).map((h) => h.seconds).join(',')}`);
+    const stagesSeen = [0, 1, 2, 3].every((k) => clothSeen.has(k) || clothSeen.has(k + 'h'));
+    ok('cape + plume visible and non-degenerate through Attack1-3, finisher and hit-stop', stagesSeen && clothBad.size === 0 && [...clothSeen].some((k) => String(k).endsWith('h')),
+      `seen=${[...clothSeen].join(',')} ${[...clothBad].slice(0, 3).join(' | ')}`);
     tank.hp = 1; game.enemies.damage(tank, 5, player.position.x, player.position.z, 0);
     step(90);
 
@@ -129,6 +154,8 @@ export async function runSelfTest(game) {
     const hpPd = cst.hp;
     const absorbed = !game.hurtPlayer(10, player.position.x + 1, player.position.z);
     step(1);
+    { const b = []; for (let i = 0; i < 12; i++) { step(2); b.push(...clothCheck()); }
+      ok('cape + plume intact through dodge + perfect-dodge slow-mo', b.length === 0, b.slice(0, 2).join(' | ')); }
     ok('perfect dodge: slow-mo + counter finisher window', absorbed && cst.hp === hpPd && (evs['player:perfectDodge'] || []).length > pd0 && game.timeScale < 0.9 && C.finisherKind === 'counter',
       `absorbed=${absorbed} ts=${game.timeScale.toFixed(2)} kind=${C.finisherKind} perfectT=${cst.perfectT.toFixed(2)}`);
     input.setScript(() => ({}));

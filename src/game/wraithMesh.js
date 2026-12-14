@@ -190,8 +190,13 @@ export function createWraithMaterial(THREE, uniforms) {
           float hand = 1.0 - smoothstep(0.7, 1.55, vRest.y);
           col += vec3(2.8, 0.2, 0.04) * vSt.z * (0.12 + 0.88 * hand) * (0.25 + pow(fres, 1.3) * 1.4);
         }
-        // hit flash: a white body flash with a bright rim, ~0.12 s
-        if (!isEye) col += vec3(1.5, 1.42, 1.3) * vSt.y * (0.07 + pow(fres, 1.6) * 1.15);
+        // hit flash: a white-hot outer rim over an ember-red inner rim (<= 0.08 s); the body keeps
+        // its smoke texture (no flat fill)
+        if (!isEye) {
+          float f = vSt.y;
+          col += vec3(1.7, 1.6, 1.45) * f * pow(fres, 2.6) * 1.5;
+          col += vec3(1.6, 0.16, 0.04) * f * (pow(fres, 1.1) - pow(fres, 2.6)) * 1.1;
+        }
         col += vec3(3.2, 0.75, 0.14) * burn;
         ${FOG_FACTOR}
         #ifdef USE_FOG

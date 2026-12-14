@@ -146,7 +146,7 @@ export async function createGame(ctx, deps) {
     game.seed = seed != null ? seed : (Math.imul(game.seed ^ 0x9e3779b9, 2654435761) >>> 0) || 1;
     game.rng = makeRng(game.seed);
     game.stats = baseStats(); game.stacks = {}; game.run = freshRun();
-    game.pendingLevels = 0; game.timeScale = 1; game.slowT = 0;
+    game.pendingLevels = 0; game.timeScale = 1; game.slowT = 0; game.breakT = -1;
     game.bossStarted = false; game.bossFightOn = false; game.bossLanded = false; game._afters.length = 0;
     game.bossDissolved = false; game.resultsShown = false; game.victoryT = 0; bossCam.w = 0;
     game.enemies.clear(); game.shards.clear(); particles.clear(); trail.clear();
@@ -379,7 +379,7 @@ export async function createGame(ctx, deps) {
   function onBossDied() {
     if (game.state !== 'boss' && !(game.state === 'upgrade' && game.resumeState === 'boss')) return;
     if (game.state === 'upgrade') { game.ui.clearScreen(); }
-    game.victoryT = 0; game.bossDissolved = false; game.resultsShown = false;
+    game.victoryT = 0; game.bossDissolved = false; game.resultsShown = false; game.breakT = 0;
     game.timeScale = 0.28; game.slowT = 1.8;
     game.ui.flash(0.9, 0.9, '#fff2d6');
     events.emit('cam:shake', { amount: 0.7 });
@@ -392,6 +392,28 @@ export async function createGame(ctx, deps) {
     if (game.state === 'boss' || (game.state === 'upgrade' && game.resumeState === 'boss')) onBossDied();
     game.bossDissolved = true;
   }
+  // the guardian BREAKS before the panel: light bursts out of its chest and limbs in streams, a gold
+  // shock ring runs across the arena (sim time, so it plays in the slow-mo)
+  const brk = new THREE.Vector3();
+  function updateBossBreak(gdt) {
+    if (game.state !== 'victory' || !(game.breakT >= 0) || game.breakT > 3.2) return;
+    const t0 = game.breakT; game.breakT += gdt;
+    const B = game.boss; let hs = [];
+    try { hs = (B && B.hurtSpheres && B.hurtSpheres()) || []; } catch {}
+    if (!hs.length && B && B.root) hs = [{ center: brk.copy(B.root.position).setY(B.root.position.y + 4), r: 1.5 }];
+    const n = Math.min(14, Math.ceil(gdt * 220 * (1 - game.breakT / 3.4)));
+    for (let i = 0; i < n && hs.length; i++) {
+      const h = hs[Math.floor(game.rng() * hs.length)], a = game.rng() * 6.283, e = (game.rng() - 0.25) * 1.4, sp = 3 + game.rng() * 7;
+      particles.spawn(h.center.x + Math.cos(a) * h.r * 0.6, h.center.y + (game.rng() - 0.5) * h.r, h.center.z + Math.sin(a) * h.r * 0.6,
+        Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 1.5, Math.sin(a) * Math.cos(e) * sp, 0.7 + game.rng() * 0.6, 0.12 + game.rng() * 0.16, 3.0, 2.3, 1.2, 1, 0, -0.6, 1.2, -0.3);
+    }
+    if (t0 === 0 && hs.length) { const c = hs[0].center; game.fx.flare(c.x, c.y, c.z, 5, 3, 2.4, 1.4); }
+    const A = world.arena;
+    if (A && game.breakT < 1.6) {
+      const k = game.breakT / 1.6;
+      decals.add(A.center.x, heightAt(A.center.x, A.center.z) + 0.09, A.center.z, 2 + k * (A.radius + 4), 1, 2.8, 2.0, 0.9, (1 - k) * 1.6, 0, 0.03);
+    }
+  }
   function updateVictory(dt) {
     if (game.state !== 'victory' || game.resultsShown) return;
     game.victoryT += dt;
@@ -402,7 +424,9 @@ export async function createGame(ctx, deps) {
   }
   game.onPlayerDeath = () => {
     if (game.state === 'defeat' || game.state === 'victory') return;
-    game.timeScale = 0.45; game.slowT = 1.2;
+    game.timeScale = 0.25; game.slowT = 1.6;   // the fall plays out in slow motion
+    game.ui.flash(0.45, 1.4, '#3a0806');
+    events.emit('cam:shake', { amount: 0.45 });
     game.audio.play('defeat');
     setState('defeat');
     after(2.2, () => { if (game.state === 'defeat') game.ui.showResults('defeat', summary(), () => game.retry()); });
@@ -498,6 +522,7 @@ export async function createGame(ctx, deps) {
       }
     }
     if (!game.bossStarted) game._bossDeadSeen = false;
+    updateBossBreak(gdt);
     updateVictory(dt);
     unapplyPunch();
     updateBossCam(dt);

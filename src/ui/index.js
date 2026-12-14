@@ -17,8 +17,8 @@ export function createUI(game) {
 
   // ---------------- HUD
   const hud = h('div', 'rk-hud rk-hide');
-  const vig = h('div', 'rk-vig'), flashEl = h('div', 'rk-flash'), desat = h('div', 'rk-desat');
-  root.append(desat, vig, hud, flashEl);
+  const vig = h('div', 'rk-vig'), flashEl = h('div', 'rk-flash'), desat = h('div', 'rk-desat'), dvig = h('div', 'rk-dvig');
+  root.append(desat, dvig, vig, hud, flashEl);
   const isTouchDev = (navigator.maxTouchPoints || 0) > 0 || matchMedia('(pointer: coarse)').matches;
   const tl = h('div', 'rk-tl');
   const lv = h('div', 'rk-lv', '<b>1</b><i>LV</i>');
@@ -116,6 +116,20 @@ export function createUI(game) {
   });
   let titleCb = null, retryCb = null;
 
+  // victory light returns FROM the eclipse: the rays and the corona sit on the sky's black sun
+  let dawnEl = null;
+  const sunV = new ctx.THREE.Vector3();
+  function placeDawn() {
+    if (!dawnEl || !dawnEl.isConnected) { dawnEl = null; return; }
+    const W = game.world, cam = ctx.camera;
+    let x = 50, y = 16, onSky = false;
+    if (W && W.sunDirection) {
+      sunV.copy(W.sunDirection).normalize().multiplyScalar(1000).add(cam.position).project(cam);
+      if (sunV.z < 1 && Math.abs(sunV.x) < 1.1 && Math.abs(sunV.y) < 1.1) { x = (sunV.x * 0.5 + 0.5) * 100; y = (-sunV.y * 0.5 + 0.5) * 100; onSky = true; }
+    }
+    dawnEl.style.left = x.toFixed(2) + '%'; dawnEl.style.top = y.toFixed(2) + '%';
+    dawnEl.classList.toggle('off', !onSky);
+  }
   function showResults(kind, data, onRetry) {
     clearScreen();
     const s = h('div', 'rk-screen rk-results');
@@ -124,19 +138,22 @@ export function createUI(game) {
       ? data.blessings.map((b) => `<span class="s"><b>${b.glyph}</b><span class="ko">${b.ko}${b.n > 1 ? ` ${'Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ'.split(' ')[b.n - 1]}` : ''}</span></span>`).join('')
       : '<span class="none ko">받은 축복 없음</span>';
     s.classList.toggle('win', win);
-    s.innerHTML = `${win ? '<div class="rk-dawn"><i class="rays"></i><i class="disc"></i><i class="crack"></i></div>' : ''}<div class="rk-res ${win ? 'win' : 'def'}">
+    s.innerHTML = `${win ? '<div class="rk-dawn"><i class="rays"></i><i class="corona"></i><i class="glint"></i></div>' : ''}<div class="rk-res ${win ? 'win' : 'def'}">
       <h2 class="ko">${win ? '일식이 걷혔다' : '쓰러졌다'}</h2><span class="en">${win ? 'The eclipse is broken · light returns' : 'You have fallen'}</span>
       <div class="rk-grid"><div><b>${fmtTime(data.time)}</b><span class="ko">시간</span></div><div><b>${data.kills}</b><span class="ko">처치</span></div><div><b>${data.shards}</b><span class="ko">빛 조각</span></div><div><b>${data.level}</b><span class="ko">레벨</span></div></div>
       <div class="bl">${bl}</div>
       <button class="rk-btn focus"><span class="ko">${win ? '새 여정' : '다시 도전'}</span><span class="en">${win ? 'New run' : 'Retry'}</span></button></div>`;
     q(s, '.rk-btn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const cb = retryCb; retryCb = null; cb?.(); });
     root.appendChild(s); screen = s;
+    dawnEl = win ? q(s, '.rk-dawn') : null;
+    placeDawn();
     hud.style.opacity = '0.3';
     retryCb = onRetry;
   }
 
+  const easeOutQ = (t) => 1 - (1 - Math.min(1, t)) * (1 - Math.min(1, t));
   // ---------------- toast / flash / vignette
-  let toastT = 0, flashA = 0, flashDecay = 3, vigA = 0, callT = -1;
+  let toastT = 0, flashA = 0, flashDecay = 3, vigA = 0, callT = -1, deathT = 0;
   function toast(ko, en, dur = 2.6, low = false) {
     toastEl.innerHTML = `<span class="ko">${ko}</span>${en ? `<span class="en">${en}</span>` : ''}<div class="rule"></div>`;
     toastEl.classList.toggle('low', !!low);
@@ -160,7 +177,6 @@ export function createUI(game) {
     const showHud = game.visible && (s === 'playing' || s === 'boss' || s === 'upgrade' || s === 'victory' || s === 'defeat');
     hud.classList.toggle('rk-hide', !showHud);
     hud.style.opacity = s === 'upgrade' ? '0.35' : '';
-    desat.classList.toggle('on', s === 'defeat');
     if (s !== 'upgrade') cardState = null;
     if (s === 'playing' || s === 'boss') clearScreen();
     if (s !== 'title') titleCb = null;
@@ -309,17 +325,18 @@ export function createUI(game) {
     // damage numbers
     for (const n of nums) {
       if (n.t > 1) continue;
-      n.t += dt * 1.25;
-      // follow the struck enemy (it is being knocked back) while the number rises
+      n.t += dt * 1.55; // ~0.65 s
+      // pinned to the struck enemy (follows its knockback); a short rise, then fade
       if (n.tg && n.tg.alive !== false) { n.x = n.tg.x + n.ox; n.y = n.tg.y + n.oy; n.z = n.tg.z + n.oz; }
-      v3.set(n.x, n.y + n.t * 0.7, n.z).project(ctx.camera);
+      v3.set(n.x, n.y + easeOutQ(n.t) * 0.32, n.z).project(ctx.camera);
       if (v3.z > 1 || n.t > 1) { n.e.style.opacity = '0'; continue; }
-      const sx = (v3.x * 0.5 + 0.5) * innerWidth + n.dx * n.t * 30, sy = (-v3.y * 0.5 + 0.5) * innerHeight;
-      const sc = n.t < 0.1 ? 1.6 - n.t * 6 : 1;
+      const sx = (v3.x * 0.5 + 0.5) * innerWidth + n.dx * 26, sy = (-v3.y * 0.5 + 0.5) * innerHeight - (n.stack || 0) * 25;
+      const sc = n.t < 0.12 ? 1.5 - n.t * 4.2 : 1;
       n.e.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%) scale(${sc.toFixed(2)})`;
-      n.e.style.opacity = String(Math.min(1, (1 - n.t) * 2.2).toFixed(2));
+      n.e.style.opacity = String(Math.min(1, (1 - n.t) * 3).toFixed(2));
     }
 
+    if (dawnEl) placeDawn();
     // toast, flash, damage vignette
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.classList.add('rk-hide'); }
     // callout animation on sim time (deterministic in captures): pop in, hold, drift up, fade
@@ -339,6 +356,10 @@ export function createUI(game) {
     const lowHp = hpK < 0.3 && st !== 'defeat' && (st === 'playing' || st === 'boss') ? 0.25 + 0.12 * Math.sin(ctx.time * 5) : 0;
     vigA = Math.max(lowHp, vigA - dt * 1.6);
     set('vig', Math.round(vigA * 100), () => { vig.style.opacity = vigA.toFixed(2); });
+    // death beat (sim time): the world drains of colour and the edges close in over ~1.5 s
+    deathT = st === 'defeat' ? deathT + dt : 0;
+    const dkk = deathT > 0 ? Math.min(1, deathT / 1.4) : 0, dke = 1 - (1 - dkk) * (1 - dkk) * (1 - dkk); // fast drain, slow settle
+    set('death', Math.round(dke * 100), () => { desat.style.opacity = dke.toFixed(2); dvig.style.opacity = dke.toFixed(2); });
   }
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -347,11 +368,15 @@ export function createUI(game) {
     setState, update, toast, flash, callout,
     clearToast() { toastT = 0; toastEl.classList.add('rk-hide'); },
     hurtPulse(k = 0.7) { vigA = Math.max(vigA, k); },
-    damageNumber(x, y, z, amount, crit, dot, target = null) {
+    damageNumber(x, y, z, amount, crit, dot, target = null, heavy = false) {
       const n = nums[numI]; numI = (numI + 1) % nums.length;
       n.x = x; n.y = y; n.z = z; n.t = 0; n.dx = ((numI * 7919) % 13) / 13 - 0.5;
       n.tg = target; if (target) { n.ox = x - target.x; n.oy = y - target.y; n.oz = z - target.z; }
-      n.e.className = `rk-dmg${crit ? ' crit' : ''}${dot ? ' dot' : ''}`;
+      // stack numbers on the same enemy instead of piling them on one spot
+      let k = 0; if (target) for (const o of nums) if (o !== n && o.t < 1 && o.tg === target) k++;
+      n.stack = Math.min(k, 3);
+      n.dx = (n.stack & 1 ? 0.7 : -0.25) + n.dx * 0.4; // alternate sides so stacked numbers don't overprint
+      n.e.className = `rk-dmg${crit ? ' crit' : heavy ? ' heavy' : ''}${dot ? ' dot' : ''}`;
       n.e.textContent = String(Math.round(amount));
     },
     showTitle(onStart) { titleCb = onStart; showTitle(() => { if (titleCb) { const f = titleCb; titleCb = null; f(); } }); },

@@ -288,7 +288,7 @@ export function createEnemies(game, maxAlive) {
       }
       e.pos.set(e.x, e.y, e.z);
       grass.push(e.pos);
-      e.flash = Math.max(0, e.flash - dt * 7.5);
+      e.flash = Math.max(0, e.flash - dt * 13);  // ~0.08 s rim flash
       e.glint = damp(e.glint, 0, 10, dt);
       const tgt = e.state === 'windup' ? clamp(e.t / e.def.windup, 0, 1) : e.state === 'strike' && e.variant !== V_ARCHER ? 1 - clamp(e.t / 0.2, 0, 1) : 0;
       e.glint = Math.max(e.glint, tgt);
