@@ -48,13 +48,14 @@ async function main() {
     await listPage.close();
     const shots = args.shots ? String(args.shots).split(',') : all;
     for (const shot of shots) {
+     try {
       const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
       const errors = [];
       page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
       page.on('console', (m) => { if (m.type() === 'error' || m.text().includes('[fallback]')) errors.push(m.type() + ': ' + m.text().slice(0, 400)); });
       const t0 = Date.now();
       await page.goto(`${server.url}?capture=1&shot=${shot}&q=${args.q || 'high'}`);
-      await page.waitForFunction(() => window.__game && window.__game.ready, null, { timeout: 180000 });
+      await page.waitForFunction(() => window.__game && window.__game.ready, null, { timeout: Number(args.timeout || 600000) });
       const loadMs = Date.now() - t0;
       const caps = await page.evaluate(async (s) => (await import('/src/dev/scenarios.js')).scenarios[s].captures, shot);
       let simT = 0;
@@ -88,6 +89,10 @@ async function main() {
       report.shots[shot] = shotInfo;
       console.log(`[capture] ${shot}: ${shotInfo.files.join(', ')} ${errors.length ? `(${errors.length} errors)` : ''} ${shotInfo.totalMs}ms`);
       await page.close();
+     } catch (e) {
+      report.shots[shot] = { failed: String(e).slice(0, 300) };
+      console.log(`[capture] ${shot}: FAILED ${String(e).slice(0, 120)}`);
+     }
     }
   } finally {
     await browser.close();

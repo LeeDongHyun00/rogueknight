@@ -25,7 +25,7 @@ try {
     const context = await browser.newContext(prof.ctx);
     const page = await context.newPage();
     await page.goto(`${server.url}?shot=run&q=${prof.q}`);
-    await page.waitForFunction(() => window.__game?.ready, null, { timeout: 180000 });
+    await page.waitForFunction(() => window.__game?.ready, null, { timeout: 600000 });
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => new Promise((res) => {
       const g = window.__game; const gl = g.ctx.renderer.getContext();

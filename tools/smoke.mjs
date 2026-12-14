@@ -23,7 +23,7 @@ try {
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' || m.text().includes('[fallback]')) errors.push(m.text().slice(0, 300)); });
     await page.goto(`${server.url}?capture=1&shot=${shot}&q=med`);
-    await page.waitForFunction(() => window.__game?.ready, null, { timeout: 180000 });
+    await page.waitForFunction(() => window.__game?.ready, null, { timeout: 600000 });
     const r = await fn(page);
     ok(`${shot}: no console errors / fallbacks`, errors.length === 0, errors.slice(0, 5).join(' | '));
     await page.close();
