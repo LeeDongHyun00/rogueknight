@@ -55,11 +55,12 @@ export const CSS = `
 .rk-dodge .pip{width:9px;height:9px;transform:rotate(45deg);box-shadow:inset 0 0 0 1px rgba(var(--jade),.8);background:linear-gradient(0deg,rgba(var(--jade),.85) var(--k,100%),rgba(var(--ink),.5) var(--k,100%))}
 .rk-dodge.ready .pip{box-shadow:inset 0 0 0 1px rgba(var(--jade),.95),0 0 8px rgba(var(--jade),.7)}
 .rk-dodge span{font-size:10px;letter-spacing:.22em;opacity:.8}
-.rk-blessrow{display:flex;gap:4px;flex-wrap:wrap;max-width:clamp(150px,24vw,250px)}
+.rk-blessrow{display:flex;gap:8px;row-gap:6px;flex-wrap:wrap;max-width:clamp(150px,24vw,250px);padding-top:2px}
 .rk-blessrow .s{width:19px;height:19px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 11px/1 "RK Myeongjo",serif;color:rgb(var(--goldL));
   background:rgba(var(--ink),.6);box-shadow:inset 0 0 0 1px rgba(var(--gold),.5);position:relative}
 .rk-blessrow .s.r1{box-shadow:inset 0 0 0 1px rgba(214,90,80,.8)} .rk-blessrow .s.r2{box-shadow:inset 0 0 0 1px rgba(var(--jade),.85)}
-.rk-blessrow .s sup{position:absolute;right:-3px;top:-4px;font:700 8px/1 "RK Garamond";color:#fff3d2}
+.rk-blessrow .s sup{position:absolute;right:-5px;bottom:-4px;top:auto;min-width:11px;height:11px;padding:0 2px;border-radius:6px;display:flex;align-items:center;justify-content:center;
+  font:700 8px/1 "RK Garamond",serif;color:#1a130a;background:rgb(var(--goldL));box-shadow:0 0 0 1px rgba(var(--ink),.9)}
 
 .rk-tr{position:absolute;right:calc(var(--sr) + var(--pad));top:calc(var(--st) + var(--pad));display:flex;flex-direction:column;align-items:flex-end;gap:7px;text-align:right}
 /* during the boss fight the objective is the boss bar itself: the right column steps aside */
@@ -116,18 +117,25 @@ export const CSS = `
 .rk-toast.low{top:auto;bottom:calc(var(--sb) + 33%);padding:14px 48px;background:radial-gradient(ellipse at 50% 50%,rgba(7,5,9,.6),rgba(7,5,9,.25) 60%,rgba(7,5,9,0) 74%)}
 .rk-toast .rule{width:min(40vw,320px);height:1px;margin:10px auto 0;background:linear-gradient(90deg,transparent,rgba(var(--goldL),.8),transparent)}
 
-.rk-dmg{position:absolute;left:0;top:0;font:700 calc(22px * var(--hz))/1 "RK Garamond",serif;color:#fff4e0;letter-spacing:.02em;
-  -webkit-text-stroke:.6px rgba(20,8,4,.9);text-shadow:0 2px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.55);will-change:transform,opacity;white-space:nowrap}
-.rk-dmg.crit{font-size:calc(32px * var(--hz));color:#ffd36a;-webkit-text-stroke:.8px rgba(60,18,4,.95);
+.rk-call{position:absolute;left:50%;top:27%;transform:translate(-50%,-50%);text-align:center;opacity:0;pointer-events:none;white-space:nowrap}
+.rk-call .ko{display:block;font-size:calc(30px * var(--hz));font-weight:700;letter-spacing:.42em;padding-left:.42em;color:#f6edd2;
+  text-shadow:0 2px 4px #000,0 0 18px rgba(var(--gold),.7)}
+.rk-call .en{display:block;margin-top:4px;font-size:calc(12px * var(--hz));letter-spacing:.3em;text-transform:uppercase;color:rgba(var(--goldL),.9);text-shadow:0 1px 3px #000}
+.rk-call.jade .ko{color:#dffff2;text-shadow:0 2px 4px #000,0 0 18px rgba(70,255,190,.75),0 0 40px rgba(40,200,150,.4)}
+.rk-call.jade .en{color:rgba(170,255,220,.9)}
+.rk-dmg{position:absolute;left:0;top:0;font:700 calc(24px * var(--hz))/1 "RK Garamond",serif;color:#fff6e6;letter-spacing:.02em;
+  -webkit-text-stroke:1.1px rgba(16,6,3,.95);paint-order:stroke fill;text-shadow:0 2px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.55);will-change:transform,opacity;white-space:nowrap}
+.rk-dmg.crit{font-size:calc(34px * var(--hz));color:#ffd36a;-webkit-text-stroke:1.4px rgba(50,14,3,.95);
   text-shadow:0 2px 3px #000,0 0 14px rgba(255,150,40,.85),0 0 30px rgba(255,90,20,.45)}
 .rk-dmg.crit::before{content:"";position:absolute;left:50%;top:50%;width:150%;height:2px;transform:translate(-50%,-50%) rotate(-12deg);
   background:linear-gradient(90deg,transparent,rgba(255,220,140,.95),transparent);z-index:-1}
+.rk-dmg.heavy{font-size:calc(29px * var(--hz));color:#ffc27a;-webkit-text-stroke:1.3px rgba(40,10,2,.95);text-shadow:0 2px 3px #000,0 0 12px rgba(255,120,40,.6)}
 .rk-dmg.dot{font-size:calc(14px * var(--hz));color:#ffad7a;-webkit-text-stroke:0}
 
 .rk-vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(120,8,8,.65) 100%);opacity:0;will-change:opacity}
 .rk-flash{position:absolute;inset:0;background:#fff4dc;opacity:0;will-change:opacity;mix-blend-mode:screen}
-.rk-desat{position:absolute;inset:0;opacity:0;transition:opacity 1.6s ease;-webkit-backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);background:radial-gradient(ellipse at center,rgba(20,0,0,.05),rgba(10,0,0,.55))}
-.rk-desat.on{opacity:1}
+.rk-desat{position:absolute;inset:0;opacity:0;-webkit-backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);backdrop-filter:grayscale(.85) brightness(.7) contrast(1.05);background:radial-gradient(ellipse at center,rgba(20,0,0,.05),rgba(10,0,0,.55))}
+.rk-dvig{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at 50% 55%,transparent 28%,rgba(8,2,4,.55) 70%,rgba(4,0,2,.92) 100%)}
 
 /* ---------- screens (title / cards / results) ---------- */
 .rk-screen{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;transition:opacity .7s ease}
@@ -194,8 +202,26 @@ export const CSS = `
 .rk-card .key{position:absolute;left:10px;top:9px;font:600 11px/1 "RK Garamond";color:rgba(var(--goldL),.45)}
 
 .rk-results{background:radial-gradient(ellipse at center,rgba(6,7,12,.35),rgba(6,7,12,.8))}
+/* victory: the eclipse breaks and light returns behind a near-opaque panel */
+.rk-results.win{background:radial-gradient(ellipse at 50% 30%,rgba(255,214,140,.28),rgba(120,80,30,.18) 35%,rgba(6,7,12,.82) 75%)}
+.rk-dawn{position:absolute;left:50%;top:16%;width:0;height:0;pointer-events:none}
+.rk-dawn i{position:absolute;left:0;top:0;border-radius:50%;transform:translate(-50%,-50%)}
+.rk-dawn .rays{width:min(150vw,1500px);height:min(150vw,1500px);border-radius:0;
+  background:repeating-conic-gradient(from 0deg,rgba(255,226,160,.22) 0deg 3deg,rgba(255,226,160,0) 3deg 11deg);
+  -webkit-mask:radial-gradient(circle,#000 0,rgba(0,0,0,.55) 18%,transparent 52%);mask:radial-gradient(circle,#000 0,rgba(0,0,0,.55) 18%,transparent 52%);
+  animation:rkRays 40s linear infinite,rkDawnIn 2.4s ease forwards;opacity:0}
+.rk-dawn .corona{width:clamp(80px,13vmin,130px);height:clamp(80px,13vmin,130px);
+  background:radial-gradient(circle,transparent 0 40%,rgba(255,246,220,.95) 44%,rgba(255,214,140,.55) 52%,rgba(255,180,90,.12) 66%,transparent 72%);
+  box-shadow:0 0 50px 18px rgba(255,214,140,.3);animation:rkDawnIn 1.8s ease forwards;opacity:0}
+/* the diamond-ring glint where the light breaks through the rim */
+.rk-dawn .glint{width:clamp(26px,4vmin,40px);height:clamp(26px,4vmin,40px);margin:-2.2vmin 0 0 2.6vmin;
+  background:radial-gradient(circle,#fffdf6 0,rgba(255,240,200,.85) 25%,transparent 70%);animation:rkDawnIn 2.6s ease forwards;opacity:0}
+.rk-dawn.off .corona,.rk-dawn.off .glint{display:none}
+@keyframes rkRays{to{transform:translate(-50%,-50%) rotate(360deg)}}
+@keyframes rkDawnIn{to{opacity:1}}
+.rk.cap .rk-dawn .rays,.rk.cap .rk-dawn .corona,.rk.cap .rk-dawn .glint{opacity:1}
 .rk-res{position:relative;width:min(92vw,520px);max-height:calc(100% - 20px);overflow:auto;padding:clamp(20px,4vmin,38px) clamp(18px,4vmin,40px) clamp(18px,3.4vmin,32px);text-align:center;
-  background:linear-gradient(180deg,rgba(24,21,20,.9),rgba(9,9,14,.94));box-shadow:inset 0 0 0 1px rgba(var(--goldL),.7),inset 0 0 0 6px rgba(var(--ink),.8),inset 0 0 0 7px rgba(var(--gold),.3),0 16px 50px rgba(0,0,0,.7);
+  background:linear-gradient(180deg,rgba(24,21,20,.96),rgba(9,9,14,.98));box-shadow:inset 0 0 0 1px rgba(var(--goldL),.7),inset 0 0 0 6px rgba(var(--ink),.8),inset 0 0 0 7px rgba(var(--gold),.3),0 16px 50px rgba(0,0,0,.7);
   opacity:0;transform:translateY(14px);animation:rkIn .7s ease .1s forwards}
 .rk-res.def{box-shadow:inset 0 0 0 1px rgba(196,70,60,.75),inset 0 0 0 6px rgba(var(--ink),.8),inset 0 0 0 7px rgba(var(--crim),.45),0 16px 50px rgba(0,0,0,.7)}
 .rk-res h2{margin:0;font-family:"RK Myeongjo",serif;font-weight:800;font-size:clamp(26px,5.4vmin,44px);letter-spacing:.3em;padding-left:.3em;color:#f7e8c0;text-shadow:0 2px 8px #000,0 0 22px rgba(var(--gold),.35)}
@@ -241,4 +267,20 @@ export const CSS = `
   .rk-obj .t{font-size:12px}
   .rk-title h1{font-size:clamp(38px,12vw,64px)}
 }
+
+.rk-res.win{background:linear-gradient(180deg,rgba(40,32,22,.97),rgba(14,12,14,.985));
+  box-shadow:inset 0 0 0 1px rgba(255,232,170,.9),inset 0 0 0 6px rgba(var(--ink),.8),inset 0 0 0 7px rgba(var(--gold),.55),0 0 60px rgba(255,200,110,.3),0 16px 50px rgba(0,0,0,.7)}
+.rk-res.win h2{color:#fff2cf;text-shadow:0 2px 8px #000,0 0 30px rgba(255,214,140,.7)}
+.rk-res.win .en{color:rgba(255,232,180,.92)}
+/* finisher available: key prompt (desktop) + glowing attack button (touch) */
+.rk-fin{position:absolute;left:50%;bottom:calc(var(--sb) + 15%);transform:translateX(-50%) scale(var(--hz));transform-origin:50% 100%;display:flex;align-items:center;gap:10px;
+  padding:6px 16px 7px 7px;white-space:nowrap;background:linear-gradient(180deg,rgba(40,30,16,.82),rgba(var(--ink),.82));
+  box-shadow:inset 0 0 0 1px rgba(255,226,150,.75),0 0 22px rgba(255,190,90,.35);border-radius:3px;transition:opacity .2s ease}
+.rk-fin .k{min-width:26px;height:26px;padding:0 6px;display:flex;align-items:center;justify-content:center;font:700 14px/1 "RK Garamond",serif;color:#1a130a;
+  background:linear-gradient(180deg,#fff0c0,#e0b65c);border-radius:3px;box-shadow:0 0 12px rgba(255,214,140,.8)}
+.rk-fin .ko{font-size:15px;font-weight:700;letter-spacing:.24em;color:#fff1cc;text-shadow:0 0 10px rgba(255,190,90,.6)}
+.rk-fin .en{font-size:12px;color:rgba(255,232,180,.9)}
+.rk-fin.touch{display:none}
+@keyframes rkFinGlow{50%{box-shadow:0 0 0 2px rgba(255,236,170,.95),0 0 26px 8px rgba(255,196,90,.75)}}
+.rk-btn[data-action="attack"].rk-finglow{animation:rkFinGlow .7s ease-in-out infinite;box-shadow:0 0 0 2px rgba(255,236,170,.8),0 0 18px 4px rgba(255,196,90,.55)}
 `;

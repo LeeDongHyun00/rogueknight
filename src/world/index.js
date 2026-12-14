@@ -63,24 +63,26 @@ export async function createWorld(ctx) {
   mats.pineCard = makePineCardMaterial(needleTexture(ctx.rand.fork ? ctx.rand.fork(11) : ctx.rand), new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.5));
   const colliders = [];
   const lattice = createLattice();
+  // every module draws from its own seeded stream, so adding or changing one never moves another's layout
+  const sub = (k) => (ctx.rand.fork ? { ...ctx, rand: ctx.rand.fork(1000 + k) } : ctx);
 
-  createPath(ctx, { heightAt, terrainHeight, mats });
-  const lanterns = createLanterns(ctx, { heightAt, stoneMat: mats.lantern, colliders });
-  createPavilion(ctx, {
+  createPath(sub(1), { heightAt, terrainHeight, mats });
+  const lanterns = createLanterns(sub(2), { heightAt, stoneMat: mats.lantern, colliders });
+  createPavilion(sub(3), {
     heightAt, terrainHeight, colliders, plazaH: terrain.plazaH, terraceTop: terrain.terraceTop, lattice,
     stoneMat: { terrace: mats.terrace, red: mats.red, dancheong: mats.dancheong, tile: mats.tile, soffit: mats.soffit, ridge: mats.roofRidge, rafter: mats.rafter },
   });
-  createWalls(ctx, { heightAt, mats, colliders });
-  createRocks(ctx, { heightAt, maskAt, mats, colliders });
-  createPines(ctx, { heightAt, maskAt, mats, colliders });
-  const structures = createStructures(ctx, { heightAt, terrainHeight, mats, colliders, lattice });
+  createWalls(sub(4), { heightAt, mats, colliders });
+  createRocks(sub(5), { heightAt, maskAt, mats, colliders });
+  createPines(sub(6), { heightAt, maskAt, mats, colliders });
+  const structures = createStructures(sub(7), { heightAt, terrainHeight, mats, colliders, lattice });
   lattice.build(scene);
-  const forest = createForest(ctx, { terrain, colliders, extra: structures.shrubs, sunColor: new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.5) });
-  const ridges = createRidges(ctx, { mats });
+  const forest = createForest(sub(8), { terrain, colliders, extra: structures.shrubs, sunColor: new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.5) });
+  const ridges = createRidges(sub(9), { mats });
   const barley = createBarley(ctx, terrain);
   barley.setSunColor(new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.45));
   terrain.setSunColor(new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity));
-  const particles = createParticles(ctx, { lanternPoints: lanterns.lit });
+  const particles = createParticles(sub(10), { lanternPoints: lanterns.lit });
 
   const spawn = new THREE.Vector3(SPAWN.x, heightAt(SPAWN.x, SPAWN.z), SPAWN.z);
   const arena = { center: new THREE.Vector3(PLAZA.x, heightAt(PLAZA.x, PLAZA.z), PLAZA.z), radius: PLAZA.r };

@@ -74,13 +74,36 @@ export const gameScenarios = {
       g.cam.setOrbit(g.player.yaw + Math.PI - 0.45, 0.26, true);
     },
     script: (t) => ({ attack: (t > 0.5 && t < 0.6) || (t > 0.85 && t < 0.95) || (t > 1.2 && t < 1.3) }),
-    captures: [{ at: 1.0, name: 'combat' }, { at: 1.48, name: 'combat_heavy' }],
+    captures: [{ at: 1.24, name: 'combat' }, { at: 1.8, name: 'combat_heavy' }],
+  },
+  finisher: {
+    desc: 'Full combo on a tough wraith, then the 4th input: the finisher (처단) with slow-mo, shock crescent and ring.',
+    setup: (g) => {
+      prep(g, 9);
+      const e = place(g, 0, 0.0, 2.0); e.maxHp = e.hp = 140;
+      place(g, 0, 1.25, 3.6, { strafe: 1 });
+      place(g, 1, -0.5, 5.5);
+      g.cam.setOrbit(g.player.yaw + Math.PI - 0.95, 0.2, true);
+    },
+    script: (t) => ({ attack: [0.3, 0.7, 1.05, 1.5].some((k) => t > k && t < k + 0.08) }),
+    captures: [{ at: 1.74, name: 'finisher_ready' }, { at: 2.33, name: 'finisher' }, { strip: [1.8, 2.75, 6], name: 'finisher_strip' }],
+  },
+  perfect_dodge: {
+    desc: 'Roll into a wraith strike at the last moment: perfect dodge (간파) slow-mo, jade afterimage, counter prompt.',
+    setup: (g) => {
+      prep(g, 13);
+      place(g, 0, 0.0, 2.2, { state: 'windup', t: -0.25, token: false });
+      place(g, 0, 1.3, 4.0);
+      g.cam.setOrbit(g.player.yaw + Math.PI + 0.7, 0.22, true);
+    },
+    script: (t) => ({ dodge: t > 0.62 && t < 0.7, attack: t > 1.4 && t < 1.46, move: { x: t > 0.55 && t < 0.75 ? -0.9 : 0, y: t > 0.55 && t < 0.75 ? 0.4 : 0 } }),
+    captures: [{ at: 0.5, name: 'windup' }, { at: 0.8, name: 'perfect_dodge' }, { at: 1.3, name: 'counter_ready' }, { at: 1.95, name: 'counter' }],
   },
   combo: {
     desc: 'Motion strip of the 3-hit combo (slash ribbon, hit-stop, knockback, dissolve).',
     setup: (g) => gameScenarios.combat.setup(g),
     script: (t) => gameScenarios.combat.script(t),
-    captures: [{ strip: [0.5, 1.7, 8], name: 'combo_strip' }],
+    captures: [{ strip: [0.7, 1.95, 8], name: 'combo_strip' }],
   },
   upgrade: {
     desc: 'Level-up blessing cards (3 random, rarity frames, stacks).',
@@ -132,7 +155,7 @@ export const gameScenarios = {
       if (G && t > 4.2 && G.state === 'boss' && G.boss.alive !== false) { try { G.boss.takeDamage(G.boss.maxHp, g0(G)); } catch {} }
       return {};
     },
-    captures: [{ at: 5.0, name: 'victory_moment' }, { at: 11.0, name: 'victory' }],
+    captures: [{ at: 5.0, name: 'victory_moment' }, { at: 8.5, name: 'victory_break' }, { at: 11.0, name: 'victory' }],
   },
   defeat: {
     desc: 'Knight falls: collapse, desaturation, 쓰러졌다 panel.',
@@ -143,7 +166,7 @@ export const gameScenarios = {
       place(g, 0, 0.3, 2.2); place(g, 0, -1.2, 2.8); place(g, 1, 2.2, 3.6);
     },
     script: (() => { const o = once(); return (t) => { const G = window.__game && window.__game.game; if (G && t > 0.8 && o('die')) { G.combat.st.iframes = 0; G.hurtPlayer(9999, G.player.position.x + 1, G.player.position.z + 1); } return {}; }; })(),
-    captures: [{ at: 1.3, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
+    captures: [{ at: 1.5, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
   },
 };
 const g0 = (G) => G.player.position;

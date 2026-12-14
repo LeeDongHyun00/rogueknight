@@ -269,7 +269,7 @@ for (int i = 0; i < 4; i++) {
   if (P.w > 0.0) {
     // trample: stalks around the body are pushed well aside (knight stays readable to the knees),
     // a little further ahead of the motion so the parting leads the walk
-    vec2 d = wxz + lp * hN - P.xz;
+    vec2 d = wxz - P.xz; // per stalk (base), so a card bends as one smooth unit, never twisted/criss-crossed
     float r = length(d);
     float k = 1.0 - smoothstep(P.w * 0.25, P.w, r);
     vec2 dir = d / max(r, 0.05);
@@ -284,7 +284,7 @@ for (int i = 0; i < 4; i++) {
 for (int i = 0; i < 8; i++) {
   vec4 T = uTrail[i];
   if (T.w > 0.0) {
-    vec2 d = wxz + lp * hN - T.xy;
+    vec2 d = wxz - T.xy;
     float r = length(d);
     float k = (1.0 - smoothstep(T.z * 0.3, T.z, r)) * T.w;
     bend += d / max(r, 0.05) * k;
@@ -293,7 +293,7 @@ for (int i = 0; i < 8; i++) {
 }
 if (uSight.w > 0.0) {
   vec2 A = uSight.xy, ax = vec2(cos(uSight.z), sin(uSight.z));
-  vec2 d = wxz + lp * hN - A;
+  vec2 d = wxz - A;
   float t = clamp(dot(d, ax), 0.0, uSight.w);
   vec2 perp = d - ax * t;
   float r = length(perp);
@@ -303,9 +303,16 @@ if (uSight.w > 0.0) {
 }
 float bl = length(bend);
 if (bl > 0.92) { bend *= 0.92 / bl; bl = 0.92; }
+// pressed stalks are also lower: a soft, low swath instead of tall splayed planes
+Ht *= 1.0 - 0.32 * vPush;
 float curve = hN * hN * (0.6 + 0.4 * hN);
 vec3 bTransformed = vec3(wxz.x + lp.x + bend.x * curve * Ht, baseY + hN * Ht * (1.0 - 0.5 * bl * bl * hN), wxz.y + lp.y + bend.y * curve * Ht);
-vec3 objectNormal = normalize(mix(cn, vec3(0.0, 1.0, 0.0), uNormUp) + vec3(bend.x, 0.0, bend.y) * 0.7 * hN * (1.0 - uNormUp));
+vec3 upN = vec3(0.0, 1.0, 0.0);
+if (uBillboard > 0.5) {
+  // far cards take the ground's slope normal so they light exactly like the carpet under them (no stipple)
+  upN = normalize(vec3(terrainH(wxz - vec2(2.0, 0.0)) - terrainH(wxz + vec2(2.0, 0.0)), 4.0, terrainH(wxz - vec2(0.0, 2.0)) - terrainH(wxz + vec2(0.0, 2.0))));
+}
+vec3 objectNormal = normalize(mix(cn, upN, uNormUp) + vec3(bend.x, 0.0, bend.y) * 0.7 * hN * (1.0 - uNormUp));
 float tv = fract(seed * 13.37);
 vTint = mix(vec3(1.0), vec3(0.78, 0.92, 0.62), smoothstep(0.75, 1.0, tv)) * (0.82 + 0.3 * fract(seed * 5.13));
 vTint *= mix(vec3(1.0), vec3(1.08, 1.0, 0.86), step(tv, 0.18)); // a few warmer, riper clumps
@@ -362,12 +369,12 @@ export function createBarley(ctx, terrain) {
   const layers = hi ? [
     { name: 'near', size: 36, perM2: 22, segs: [0, 0.3, 0.55, 0.78, 1], crossed: true, width: 0.55, fade: [-2, -1, 12, 20], ahead: 11, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
     { name: 'mid', size: 124, perM2: 3.0, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [10, 18, 52, 80], ahead: 50, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
-    { name: 'far', size: 330, perM2: 0.45, segs: [0, 1], crossed: false, width: 1.05, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.6, aoMin: 0.95, boost: 1.8 },
+    { name: 'far', size: 330, perM2: 0.9, segs: [0, 1], crossed: false, width: 0.78, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.2, aoMin: 0.95, boost: 1.8 },
   ] : [
     // mobile tiers: smaller near ring with fewer segments; mid/far thinned harder (they are cheap to lose)
     { name: 'near', size: 30, perM2: 19, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 9, 15], ahead: 9, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
     { name: 'mid', size: 120, perM2: 1.25, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
-    { name: 'far', size: 320, perM2: 0.24, segs: [0, 1], crossed: false, width: 1.45, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.6, aoMin: 0.95, boost: 1.8 },
+    { name: 'far', size: 320, perM2: 0.3, segs: [0, 1], crossed: false, width: 1.1, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.3, aoMin: 0.95, boost: 1.8 },
   ];
   const meshes = [];
   for (const L of layers) {
@@ -396,11 +403,12 @@ export function createBarley(ctx, terrain) {
       uBillboard: { value: L.billboard ? 1 : 0 },
       uFieldBoost: { value: L.boost || 1 },
       uMeadow: { value: L.name === 'far' ? 0 : 1 },
-      uConv: { value: L.name === 'far' ? 0.88 : 0.6 },
-      uNormUp: { value: L.name === 'far' ? 0.85 : 0.5 },
+      uConv: { value: L.name === 'far' ? 0.95 : 0.6 },
+      uNormUp: { value: L.name === 'far' ? 0.95 : 0.5 },
       uGlow: { value: L.name === 'far' ? 0.75 : L.name === 'mid' ? 0.45 : 0 },
       uMipBoost: { value: L.mipBoost },
       uAOMin: { value: L.aoMin },
+      uFarMatch: { value: L.name === 'near' ? 1.0 : 0.58 },
     };
     const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, alphaTest: 0.5 });
     mat.onBeforeCompile = (sh) => {
@@ -411,12 +419,16 @@ export function createBarley(ctx, terrain) {
         .replace('#include <beginnormal_vertex>', VERT_MAIN)
         .replace('#include <begin_vertex>', 'vec3 transformed = bTransformed;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec2 uTexSize;\nuniform float uMipBoost;\nuniform float uAOMin;\nuniform float uConv;\nuniform float uGlow;\n' + FRAG_PARS + GLSL_ATMOS)
+        .replace('#include <common>', '#include <common>\nuniform vec2 uTexSize;\nuniform float uMipBoost;\nuniform float uAOMin;\nuniform float uConv;\nuniform float uGlow;\nuniform float uFarMatch;\n' + FRAG_PARS + GLSL_ATMOS)
         .replace('#include <alphatest_fragment>', `
   diffuseColor.rgb *= vTint;
   float dFar = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
   // AO toward the base (lifted on trampled stalks so the parting reads as pale straw, not a dark crater)
-  diffuseColor.rgb *= mix(mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH)), 1.0, max(dFar * 0.8, vPush * 0.7));
+  // AO toward the base; trampled stalks settle to an even, shadowed mid-tone (a darker swath, no bright
+  // flat cards and no black pit)
+  float ao = mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH));
+  ao = mix(ao, 0.7, vPush * 0.85);
+  diffuseColor.rgb *= mix(ao, 1.0, dFar * 0.8);
   // bases slightly cooler/darker than the sunlit heads; a touch less saturation overall
   diffuseColor.rgb *= mix(vec3(0.88, 0.9, 0.97), vec3(1.0), smoothstep(0.0, 0.75, vH));
   {
@@ -429,6 +441,14 @@ export function createBarley(ctx, terrain) {
   }
   diffuseColor.rgb *= 0.78 + 0.75 * vGust * smoothstep(0.3, 1.0, vH);
   diffuseColor.rgb *= mix(0.6, 1.0, vCloud);
+  diffuseColor.rgb *= farFieldDim(vBWPos, cameraPosition);
+  {
+    // away from the sun the far cards settle to the carpet's value so the distant crop reads as one
+    // continuous surface under the mist (no bright stipple, no ragged top edge)
+    vec2 r = vBWPos.xz - cameraPosition.xz;
+    float ph = 0.5 + 0.5 * dot(normalize(r + 1e-4), normalize(SUN_DIR.xz));
+    diffuseColor.rgb *= mix(1.0, uFarMatch, smoothstep(55.0, 110.0, length(r)) * (1.0 - ph * ph));
+  }
   {
     vec2 tdx = dFdx(vMapUv * uTexSize), tdy = dFdy(vMapUv * uTexSize);
     float mip = 0.5 * log2(max(dot(tdx, tdx), dot(tdy, tdy)));
@@ -448,10 +468,10 @@ export function createBarley(ctx, terrain) {
     vec3 V = normalize(vBWPos - cameraPosition);
     float fs = pow(max(dot(V, SUN_DIR), 0.0), 3.0);
     float tip = smoothstep(0.35, 1.0, vH);
-    outgoingLight += uSunColor * diffuseColor.rgb * (fs * 1.1 + 0.05) * tip * (0.6 + 0.8 * vGust) * mix(0.3, 1.0, vCloud) * sMask;
+    outgoingLight += uSunColor * diffuseColor.rgb * (fs * 1.1 + 0.05) * tip * (0.6 + 0.8 * vGust) * mix(0.3, 1.0, vCloud) * sMask * (1.0 - 0.85 * vPush);
     // match the ground carpet's canopy glow so far stalks melt into it instead of reading as cards
     float dF = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
-    outgoingLight += diffuseColor.rgb * uSunColor * 2.2 * (0.3 * max(-dot(V, SUN_DIR), 0.0) + 0.06) * dF * uGlow * mix(0.35, 1.0, sMask);
+    outgoingLight += diffuseColor.rgb * uSunColor * 2.2 * (0.05 * max(-dot(V, SUN_DIR), 0.0) + 0.06) * dF * uGlow * mix(0.35, 1.0, sMask);
   }
   #include <opaque_fragment>`);
     };

@@ -44,6 +44,14 @@ float cloudShadow(vec2 p, float t){
   float n = wNoise(q) * 0.65 + wNoise(q * 2.3 + 4.0) * 0.35;
   return smoothstep(0.38, 0.62, n);
 }
+// Distant crop seen with the sun behind the viewer sits in the valley's evening shade: it steps down in value
+// so field, architecture and woods separate instead of a bright stripe (shared by stalks and ground carpet).
+float farFieldDim(vec3 wp, vec3 cam){
+  vec2 r = wp.xz - cam.xz;
+  float d = length(r);
+  float ph = 0.5 + 0.5 * dot(r / max(d, 1e-3), normalize(SUN_DIR.xz));
+  return mix(1.0, 0.62, smoothstep(45.0, 120.0, d) * (1.0 - ph * ph));
+}
 // Colour of the haze / horizon seen along direction d (linear, HDR).
 vec3 hazeColor(vec3 d){
   vec2 hz = normalize(d.xz + vec2(1e-5));
@@ -98,6 +106,15 @@ float worldFogAmount(vec3 wp){
   float dens = 1.0 / max(fogFar, 1.0);
   #endif
   float amt = min(1.0 - exp(-(dens * dist + heightTerm)), ${FOG.maxAmount.toFixed(3)});
+  // layered mist: three soft steps of low-lying haze (field -> architecture -> woods -> mountains), each
+  // hugging the valley floor so a layer's base is veiled while its top stands out against the next
+  {
+    float hA = max(wp.y - 1.0, 0.0);
+    float bands = 0.17 * smoothstep(36.0, 70.0, dist) * exp(-hA / 6.0)
+                + 0.24 * smoothstep(88.0, 135.0, dist) * exp(-hA / 15.0)
+                + 0.26 * smoothstep(185.0, 280.0, dist) * exp(-hA / 40.0);
+    amt = 1.0 - (1.0 - amt) * (1.0 - bands);
+  }
   // phase: haze reads strongest looking into the sun, thinner with the sun behind the viewer
   vec2 hz = normalize(r.xz + vec2(1e-5));
   float ph = 0.5 + 0.5 * dot(hz, normalize(SUN_DIR.xz));
