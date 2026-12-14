@@ -46,7 +46,7 @@ export function createUI(game) {
 
   // ---------------- damage numbers (pooled)
   const nums = [];
-  for (let i = 0; i < 14; i++) { const e = h('div', 'rk-dmg'); e.style.opacity = '0'; dmgLayer.appendChild(e); nums.push({ e, t: 9, x: 0, y: 0, z: 0, dx: 0 }); }
+  for (let i = 0; i < 14; i++) { const e = h('div', 'rk-dmg'); e.style.opacity = '0'; dmgLayer.appendChild(e); nums.push({ e, t: 9, x: 0, y: 0, z: 0, dx: 0, tg: null, ox: 0, oy: 0, oz: 0 }); }
   let numI = 0;
   const v3 = new THREE.Vector3();
 
@@ -206,18 +206,32 @@ export function createUI(game) {
     set('objGo', go, (v) => objSub.classList.toggle('go', v));
     set('lan', lit, (v) => lanI.forEach((e, i) => e.classList.toggle('on', i < v)));
 
-    // channel prompt
+    // lantern prompt badge, anchored above the lantern's roof (never over the knight)
     const ch = L.channeling;
-    set('prompt', ch ? 1 : L.nearLocked ? 2 : 0, (v) => {
+    const pv = ch ? 1 : L.nearLocked ? 2 : 0;
+    set('prompt', pv, (v) => {
       prompt.classList.toggle('rk-hide', v === 0);
-      if (v === 1) prompt.innerHTML = `석등에 빛을 모으는 중<small class="en">hold E to light faster</small>`;
-      if (v === 2) prompt.innerHTML = `빛 조각이 부족하다<small class="en">gather more light shards</small>`;
+      prompt.classList.toggle('locked', v === 2);
+      if (v === 1) prompt.innerHTML = `<span class="k">E</span><span class="tx">석등에 빛을 모으는 중<small class="en">hold E to light faster</small></span>`;
+      if (v === 2) prompt.innerHTML = `<span class="k lk"></span><span class="tx">빛 조각이 부족하다<small class="en">gather more light shards · ${run.shardsTotal} / ${L.required()}</small></span>`;
     });
+    if (pv === 2) set('promptN', run.shardsTotal, () => { const sm = prompt.querySelector('small'); if (sm) sm.textContent = `gather more light shards · ${run.shardsTotal} / ${L.required()}`; });
+    if (pv) {
+      let pl = null;
+      for (const l of L.list) if (!l.lit && l.near) { pl = l; break; }
+      if (pl) {
+        v3.set(pl.pos.x, pl.pos.y + 3.05, pl.pos.z).project(ctx.camera);
+        const ok = v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
+        // keep the badge clear of the corner HUD and the touch controls
+        const sx = clamp((v3.x * 0.5 + 0.5) * innerWidth, innerWidth * 0.26, innerWidth * 0.74), sy = clamp((-v3.y * 0.5 + 0.5) * innerHeight, innerHeight * 0.24, innerHeight * 0.6);
+        prompt.style.transform = ok ? `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-100%) scale(var(--hz))` : `translate3d(${(innerWidth / 2).toFixed(1)}px,${(innerHeight * 0.3).toFixed(1)}px,0) translate(-50%,-100%) scale(var(--hz))`;
+      }
+    }
 
     // boss bar
     const B = game.bossActiveOrDying();
     const showBoss = !!B && game.bossFightOn;
-    set('bossOn', showBoss, (v) => boss.classList.toggle('rk-hide', !v));
+    set('bossOn', showBoss, (v) => { boss.classList.toggle('rk-hide', !v); hud.classList.toggle('bossfight', v); });
     if (showBoss) {
       const k = Math.max(0, B.hp) / Math.max(1, B.maxHp);
       set('bossHp', Math.round(k * 1000), () => { bossF.style.transform = `scaleX(${k})`; });
@@ -258,10 +272,12 @@ export function createUI(game) {
     for (const n of nums) {
       if (n.t > 1) continue;
       n.t += dt * 1.25;
-      v3.set(n.x, n.y + n.t * 0.8, n.z).project(ctx.camera);
+      // follow the struck enemy (it is being knocked back) while the number rises
+      if (n.tg && n.tg.alive !== false) { n.x = n.tg.x + n.ox; n.y = n.tg.y + n.oy; n.z = n.tg.z + n.oz; }
+      v3.set(n.x, n.y + n.t * 0.7, n.z).project(ctx.camera);
       if (v3.z > 1 || n.t > 1) { n.e.style.opacity = '0'; continue; }
       const sx = (v3.x * 0.5 + 0.5) * innerWidth + n.dx * n.t * 30, sy = (-v3.y * 0.5 + 0.5) * innerHeight;
-      const sc = n.t < 0.12 ? 1.35 - n.t * 2.5 : 1;
+      const sc = n.t < 0.1 ? 1.6 - n.t * 6 : 1;
       n.e.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%) scale(${sc.toFixed(2)})`;
       n.e.style.opacity = String(Math.min(1, (1 - n.t) * 2.2).toFixed(2));
     }
@@ -279,9 +295,10 @@ export function createUI(game) {
     root,
     setState, update, toast, flash,
     hurtPulse(k = 0.7) { vigA = Math.max(vigA, k); },
-    damageNumber(x, y, z, amount, crit, dot) {
+    damageNumber(x, y, z, amount, crit, dot, target = null) {
       const n = nums[numI]; numI = (numI + 1) % nums.length;
       n.x = x; n.y = y; n.z = z; n.t = 0; n.dx = ((numI * 7919) % 13) / 13 - 0.5;
+      n.tg = target; if (target) { n.ox = x - target.x; n.oy = y - target.y; n.oz = z - target.z; }
       n.e.className = `rk-dmg${crit ? ' crit' : ''}${dot ? ' dot' : ''}`;
       n.e.textContent = String(Math.round(amount));
     },

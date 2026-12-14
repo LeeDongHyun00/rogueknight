@@ -122,25 +122,30 @@ export function createTrail(ctx, samples = 26, sub = 3) {
   const aPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
   const aTa = new THREE.BufferAttribute(aT, 2).setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', aPos); geo.setAttribute('aT', aTa); geo.setIndex(idx);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { uColA: { value: new THREE.Color(3.2, 2.5, 1.5) }, uColB: { value: new THREE.Color(1.1, 0.12, 0.08) }, uFade: { value: 1 } },
+  // Premultiplied blend: the ribbon both adds light and partly covers what is behind it, so a
+  // saturated gold arc still reads against bright barley (pure additive washes out there).
+  const mat = premulBlend(THREE, new THREE.ShaderMaterial({
+    uniforms: { uHot: { value: new THREE.Color(2.1, 1.5, 0.7) }, uGold: { value: new THREE.Color(1.5, 0.66, 0.1) }, uEmber: { value: new THREE.Color(0.95, 0.13, 0.025) }, uJade: { value: new THREE.Color(0.2, 1.3, 0.75) }, uHeavy: { value: 0 }, uFade: { value: 1 } },
     vertexShader: /* glsl */ `attribute vec2 aT; varying vec2 vT; void main(){ vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uColA, uColB; uniform float uFade; varying vec2 vT;
+      uniform vec3 uHot, uGold, uEmber, uJade; uniform float uHeavy, uFade; varying vec2 vT;
       void main(){
         float age = clamp(vT.x, 0.0, 1.0);
-        float side = vT.y; // 0 base .. 1 tip
-        float edge = smoothstep(0.0, 0.55, side) * (1.0 - smoothstep(0.92, 1.0, side) * 0.5);
-        float a = pow(1.0 - age, 1.7) * edge * uFade;
-        float hot = smoothstep(0.55, 1.0, side) * (1.0 - age);
-        vec3 c = mix(uColB, uColA, hot * 0.9 + (1.0 - age) * 0.25);
-        gl_FragColor = vec4(c, a);
+        float side = vT.y; // 0 inner .. 1 outer edge of the arc
+        float life = pow(1.0 - age, 1.25);
+        float body = smoothstep(0.0, 0.35, side) * (1.0 - smoothstep(0.93, 1.0, side));
+        float edge = exp(-pow((side - 0.86) / 0.07, 2.0));
+        vec3 c = mix(uEmber, uGold, smoothstep(0.05, 0.6, side) * (0.4 + 0.6 * life));
+        c = mix(c, uHot, edge * life);
+        c = mix(c, uJade, uHeavy * exp(-pow((side - 0.55) / 0.12, 2.0)) * 0.55);
+        float a = body * life * uFade;
+        gl_FragColor = vec4(c * a, a * 0.55);
       }`,
-    side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  });
+    side: THREE.DoubleSide, transparent: true, depthWrite: false,
+  }));
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false; mesh.renderOrder = 7; mesh.visible = false;
-  let maxAge = 0.16;
+  let maxAge = 0.18;
 
   function push(base, tip) {
     headI = (headI + 1) % N;
@@ -183,7 +188,7 @@ export function createTrail(ctx, samples = 26, sub = 3) {
   }
   return {
     mesh, push, update,
-    setStyle(heavy) { maxAge = heavy ? 0.22 : 0.15; },
+    setStyle(heavy) { maxAge = heavy ? 0.24 : 0.18; mat.uniforms.uHeavy.value = heavy ? 1 : 0; },
     break() { count = 0; },
     clear() { count = 0; mesh.visible = false; },
   };
@@ -203,7 +208,13 @@ export function createDecals(ctx, max = 48) {
     vertexShader: /* glsl */ `
       attribute vec4 aD; attribute vec3 aC;
       varying vec2 vUv; varying vec4 vD; varying vec3 vC;
-      void main(){ vUv = position.xz; vD = aD; vC = aC; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      void main(){
+        vUv = position.xz; vD = aD; vC = aC;
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        // telegraph discs get a depth bias toward the camera so they read through (parted) barley
+        if (aD.x > 2.5 && aD.x < 3.5) mv.xyz += normalize(-mv.xyz) * 1.15;
+        gl_Position = projectionMatrix * mv;
+      }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; varying vec2 vUv; varying vec4 vD; varying vec3 vC;
       void main(){
@@ -227,10 +238,10 @@ export function createDecals(ctx, max = 48) {
         } else if (kind < 3.5) {
           float edge = exp(-pow((d - (1.0 - th)) / th, 2.0) * 1.5);
           float front = exp(-pow((d - prog) / 0.035, 2.0)) * step(0.02, prog);
-          float fill = step(d, prog) * 0.1;
+          float fill = step(d, prog) * 0.22;
           float pulse = 0.85 + 0.15 * sin(uTime * 18.0);
           float a = (edge * 0.55 + front * 0.45 + fill + 0.035) * alpha * pulse;
-          o = vec4(vC * a * 0.6, a * 0.45);
+          o = vec4(vC * a * 0.85, a * 0.5);
         } else {
           float r = 1.0 - th;
           float a = exp(-pow((d - r) / th, 2.0) * 2.5);
