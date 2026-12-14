@@ -64,6 +64,38 @@ export async function createGame(ctx, deps) {
     },
   };
   game.trail = trail;
+  // short slow-motion (scale of sim time, real seconds); never shortens a stronger slow already running
+  game.slow = (scale, seconds) => {
+    if (game.slowT > 0 && game.timeScale <= scale && game.slowT >= seconds) return;
+    game.timeScale = Math.min(scale, game.slowT > 0 ? game.timeScale : 1); game.slowT = Math.max(game.slowT, seconds);
+  };
+  // camera punch-in for the finisher: setFraming when the camera has it (and the boss framing is
+  // not active), else a brief offset on the live tuning (applied each frame, removed the next)
+  const punch = { t: 0, dur: 0, amt: 0, applied: null, framing: false };
+  game.camPunch = (amt = 1, dur = 0.35) => {
+    punch.t = dur; punch.dur = dur; punch.amt = amt;
+    if (cam && typeof cam.setFraming === 'function') {
+      if (bossCam.on) return;
+      try { cam.setFraming({ dist: 3.0, lift: 0, fov: 45, lookHeight: 1.3 }, 0.06); punch.framing = true; } catch {}
+    }
+  };
+  function unapplyPunch() {
+    const T = cam && cam.tuning;
+    if (punch.applied && T) for (const k in punch.applied) T[k] -= punch.applied[k];
+    punch.applied = null;
+  }
+  function applyPunch(dt) {
+    if (punch.t <= 0) return;
+    punch.t -= dt;
+    if (punch.framing) {
+      if (punch.t <= 0) { punch.framing = false; try { if (!bossCam.on) cam.setFraming(null, 0.45); } catch {} }
+      return;
+    }
+    const T = cam && cam.tuning; if (!T) return;
+    const w = clamp(punch.t / punch.dur, 0, 1) * punch.amt;
+    punch.applied = { fovWalk: -10 * w, fovRun: -10 * w, distWalk: -0.9 * w, distRun: -1.1 * w };
+    for (const k in punch.applied) T[k] += punch.applied[k];
+  }
   game.enemies = createEnemies(game, cap);
   game.shards = createShards(game);
   game.lanterns = createLanterns(game);
@@ -114,7 +146,7 @@ export async function createGame(ctx, deps) {
     game.seed = seed != null ? seed : (Math.imul(game.seed ^ 0x9e3779b9, 2654435761) >>> 0) || 1;
     game.rng = makeRng(game.seed);
     game.stats = baseStats(); game.stacks = {}; game.run = freshRun();
-    game.pendingLevels = 0; game.timeScale = 1; game.slowT = 0;
+    game.pendingLevels = 0; game.timeScale = 1; game.slowT = 0; game.breakT = -1;
     game.bossStarted = false; game.bossFightOn = false; game.bossLanded = false; game._afters.length = 0;
     game.bossDissolved = false; game.resultsShown = false; game.victoryT = 0; bossCam.w = 0;
     game.enemies.clear(); game.shards.clear(); particles.clear(); trail.clear();
@@ -330,10 +362,10 @@ export async function createGame(ctx, deps) {
   function startBossFight() {
     if (game.bossStarted) return;
     game.bossStarted = true; game.bossFightOn = true;
+    game.ui.clearToast?.(); // the 'go to the pavilion' line must not sit over the descending boss
     game.audio.play('boss');
     game.ui.flash(0.5, 1.2, '#ffd9a8');
     events.emit('cam:shake', { amount: 0.5 });
-    game.ui.toast('일식의 수호자', 'Guardian of the Eclipse', 3.2, true);
     let p;
     try { p = game.boss.spawn(); } catch (e) { console.warn('[game] boss.spawn failed', e); }
     if (game.boss.isFallback) events.emit('boss:spawned', { boss: game.boss });
@@ -347,7 +379,7 @@ export async function createGame(ctx, deps) {
   function onBossDied() {
     if (game.state !== 'boss' && !(game.state === 'upgrade' && game.resumeState === 'boss')) return;
     if (game.state === 'upgrade') { game.ui.clearScreen(); }
-    game.victoryT = 0; game.bossDissolved = false; game.resultsShown = false;
+    game.victoryT = 0; game.bossDissolved = false; game.resultsShown = false; game.breakT = 0;
     game.timeScale = 0.28; game.slowT = 1.8;
     game.ui.flash(0.9, 0.9, '#fff2d6');
     events.emit('cam:shake', { amount: 0.7 });
@@ -360,6 +392,28 @@ export async function createGame(ctx, deps) {
     if (game.state === 'boss' || (game.state === 'upgrade' && game.resumeState === 'boss')) onBossDied();
     game.bossDissolved = true;
   }
+  // the guardian BREAKS before the panel: light bursts out of its chest and limbs in streams, a gold
+  // shock ring runs across the arena (sim time, so it plays in the slow-mo)
+  const brk = new THREE.Vector3();
+  function updateBossBreak(gdt) {
+    if (game.state !== 'victory' || !(game.breakT >= 0) || game.breakT > 3.2) return;
+    const t0 = game.breakT; game.breakT += gdt;
+    const B = game.boss; let hs = [];
+    try { hs = (B && B.hurtSpheres && B.hurtSpheres()) || []; } catch {}
+    if (!hs.length && B && B.root) hs = [{ center: brk.copy(B.root.position).setY(B.root.position.y + 4), r: 1.5 }];
+    const n = Math.min(14, Math.ceil(gdt * 220 * (1 - game.breakT / 3.4)));
+    for (let i = 0; i < n && hs.length; i++) {
+      const h = hs[Math.floor(game.rng() * hs.length)], a = game.rng() * 6.283, e = (game.rng() - 0.25) * 1.4, sp = 3 + game.rng() * 7;
+      particles.spawn(h.center.x + Math.cos(a) * h.r * 0.6, h.center.y + (game.rng() - 0.5) * h.r, h.center.z + Math.sin(a) * h.r * 0.6,
+        Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 1.5, Math.sin(a) * Math.cos(e) * sp, 0.7 + game.rng() * 0.6, 0.12 + game.rng() * 0.16, 3.0, 2.3, 1.2, 1, 0, -0.6, 1.2, -0.3);
+    }
+    if (t0 === 0 && hs.length) { const c = hs[0].center; game.fx.flare(c.x, c.y, c.z, 5, 3, 2.4, 1.4); }
+    const A = world.arena;
+    if (A && game.breakT < 1.6) {
+      const k = game.breakT / 1.6;
+      decals.add(A.center.x, heightAt(A.center.x, A.center.z) + 0.09, A.center.z, 2 + k * (A.radius + 4), 1, 2.8, 2.0, 0.9, (1 - k) * 1.6, 0, 0.03);
+    }
+  }
   function updateVictory(dt) {
     if (game.state !== 'victory' || game.resultsShown) return;
     game.victoryT += dt;
@@ -370,7 +424,9 @@ export async function createGame(ctx, deps) {
   }
   game.onPlayerDeath = () => {
     if (game.state === 'defeat' || game.state === 'victory') return;
-    game.timeScale = 0.45; game.slowT = 1.2;
+    game.timeScale = 0.25; game.slowT = 1.6;   // the fall plays out in slow motion
+    game.ui.flash(0.45, 1.4, '#3a0806');
+    events.emit('cam:shake', { amount: 0.45 });
     game.audio.play('defeat');
     setState('defeat');
     after(2.2, () => { if (game.state === 'defeat') game.ui.showResults('defeat', summary(), () => game.retry()); });
@@ -466,11 +522,15 @@ export async function createGame(ctx, deps) {
       }
     }
     if (!game.bossStarted) game._bossDeadSeen = false;
+    updateBossBreak(gdt);
     updateVictory(dt);
+    unapplyPunch();
     updateBossCam(dt);
+    applyPunch(dt);
 
     particles.update(sdt > 0 ? sdt : 0);
     trail.update(gdt);
+    decals.setHole(player.position.x, player.position.z, 0.95);
     decals.end(t); crescents.end();
     if (world.setGrassInteraction) { try { world.setGrassInteraction(updateGrass(dt)); } catch {} }
     game.ui.update(dt);
@@ -520,17 +580,17 @@ export async function createGame(ctx, deps) {
     }
     const fighting = (a && da < 49) || game.combat.st.atk >= 0 || (game.state === 'boss' && game.bossStarted);
     fightW = clamp(fightW + (fighting ? dt * 3 : -dt * 1.2), 0, 1);
-    if (fightW > 0.01) { const g = grassPool[0]; g.x = p.x; g.y = p.y; g.z = p.z; g.r = 1.5 + 1.3 * fightW; grassList.push(g); }
+    if (fightW > 0.01) { const g = grassPool[0]; g.x = p.x; g.y = p.y; g.z = p.z; g.r = 1.5 + 0.5 * fightW; grassList.push(g); }
     if (w) {
-      const f = w.variant === 1 ? 2.4 : 1.0, g = grassPool[grassList.length];
-      g.x = w.x + Math.sin(w.yaw) * f; g.y = w.y; g.z = w.z + Math.cos(w.yaw) * f; g.r = w.variant === 1 ? 2.8 : 2.2; grassList.push(g);
+      const f = w.variant === 1 ? 2.4 : 1.35, g = grassPool[grassList.length];
+      g.x = w.x + Math.sin(w.yaw) * f; g.y = w.y; g.z = w.z + Math.cos(w.yaw) * f; g.r = w.variant === 1 ? 2.3 : 1.75; grassList.push(g);
       pushWraith(a === w ? b : a);
     } else { pushWraith(a); pushWraith(b); }
     return grassList;
   }
   function pushWraith(e) {
     if (!e || grassList.length >= 3) return;
-    const g = grassPool[grassList.length]; g.x = e.x; g.y = e.y; g.z = e.z; g.r = 1.25 + 0.45 * e.rise; grassList.push(g);
+    const g = grassPool[grassList.length]; g.x = e.x; g.y = e.y; g.z = e.z; g.r = 0.95 + 0.3 * e.rise; grassList.push(g);
   }
 
   game.stepSim = (frames) => window.__game?.step(frames);

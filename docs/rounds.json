@@ -12,7 +12,7 @@
    "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
    "best": "ENV r1 (54d83a3)",
    "rounds": 1,
-   "status": "r3 building: hero readability, far-field depth, 창살 lattice, 2 cm colliders (box)"
+   "status": "r3 accepted (11-7-1; collision 80/90); r4 building: mid-ground architecture scale, fog bands, horizon, trample"
   },
   {
    "id": "MOVE",
@@ -33,14 +33,14 @@
    "goal": "일식의 수호자 model/anims/attacks",
    "best": "BOSS r6 (0b03690)",
    "rounds": 7,
-   "status": "reopened r8: hi→lo bake, PBR, no faceting, glb optimize (rig preserved)"
+   "status": "r8 rejected (pose/skinning regression); r9: keep bake, restore r6 pose parity, plate shells"
   },
   {
    "id": "GAME",
    "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
    "best": "GAME r2 (b087a14)",
    "rounds": 3,
-   "status": "r3 accepted (11-2-3); r4 building: finisher, combo/dodge, hit impact, HUD overlap fix, collide.js"
+   "status": "r5 accepted (11-1-2); r6 next: wraith redesign & reactions, death-pose timing"
   },
   {
    "id": "QA",
@@ -267,6 +267,47 @@
    "smoke": "47/47",
    "accepted": false,
    "gap": "Rejected: screen-space rim draws a 1–2 px cream/white outline around the whole knight (reads as a selection/mask-dilation bug, bleaches the crimson cape in side views). Won only boss_intro/boss_fight (boss grade mask works → keep it). r6: keep boss mask + cloth clamp, drop the screen-space outline; any rim must be a soft physically lit backlight. Also: specular sparkle aliasing on armor edges."
+  },
+  {
+   "id": "R23",
+   "track": "GAME",
+   "candidate": "GAME r4 (240ca66): finisher 처단, perfect dodge 간파, crescent trail, hitstop, victory panel, HUD overlap fixes, controller→collide.js",
+   "against": "main 00c8bae (game shots)",
+   "verdict": "blind pairs: candidate 6, best 4, tie 4 (medium)",
+   "smoke": "56/56",
+   "accepted": false,
+   "gap": "REJECTED on functional regression despite 6-4: knight's cape and plume vanish during attacks (combat, combat_heavy, combo_strip, boss_fight) — confirmed by lead in captures; struck wraiths flash to opaque flat grey (reads as untextured placeholder). Wins: victory panel, HUD layout, boss intro/fight framing, lantern beam. Perfect-dodge turns whole knight solid jade (lead check)."
+  },
+  {
+   "id": "R24",
+   "track": "ENV",
+   "candidate": "ENV r3 (bb8d454): hero readability restored (trample/wake/shadowed sheen), 창살 lattice (띠살/빗살/완자살, lit hanji), mesh-fitted circle+box colliders, raised floors in heightAt, cam-near blade fade",
+   "against": "main 00c8bae",
+   "verdict": "blind pairs: candidate 11, best 7, tie 1 (medium)",
+   "smoke": "47/47 (56/56 with GAME r4 controller)",
+   "qa": "collide_qa (with collide.js controller): 80/90 colliders pass, 97.9% approaches within ±2 cm, 0 ghosts, 0 phantoms (baseline 1/455)",
+   "accepted": true,
+   "gap": "Largest gap: mid-ground is a thin strip of toy-scale silhouettes; pale stippled horizon impostor band with sunk building bases; cotton-ball forest; no fog layering. Trample reads as criss-crossed bright stalk cards. Lead patched controller to use resolveCircle so boxes block on main."
+  },
+  {
+   "id": "R25",
+   "track": "GAME",
+   "candidate": "GAME r5 (918ce13): r4 (finisher 처단, perfect dodge 간파, crescent trail, hitstop, victory panel, HUD fixes) + cape/plume NaN fix (dt=0 hitstop), rim hit-flash, anchored damage numbers, death/victory beats, soft lantern beam",
+   "against": "main cb08e44 (game shots)",
+   "verdict": "blind pairs: candidate 11, best 1, tie 2 (medium)",
+   "smoke": "58/58 (incl. cape/plume-through-hitstop selfTests)",
+   "accepted": true,
+   "gap": "Largest gap: wraiths read as static plush hooded dolls (cat-ear heads, dot eyes) — need tattered floating wraith silhouette, 0.4–0.6 s rear-back wind-up with red emissive + ground arc decal, stagger/knockback + smoke shreds, smoke dissolve on death. Red flags: knight upright at 0 HP in defeat_moment capture; boss upright at 0 HP in victory_moment; objective subtitle unbacked (washed by VFX)."
+  },
+  {
+   "id": "R26",
+   "track": "BOSS",
+   "candidate": "BOSS r8 (731d221): high-poly bake (normal+AO) from Boss_HighPoly, webp PBR, meshopt glb 5.5 MB / 89k tris, more segments, strip UVs",
+   "against": "main cb08e44 (r6 boss), 1920x1080 preview + in-game",
+   "verdict": "blind pairs: candidate 12, best 7, tie 0 (medium)",
+   "smoke": "47/47",
+   "accepted": false,
+   "gap": "REJECTED on functional regression despite 12-7: skinning/pose parity broken — in Nova the left wing hangs to the ground and one forearm drops; death_kneel wing splits into 3 clusters on a bare glowing bone; slam_hit wing crumples with open tube end; nova_gather wing collapses to a rod (lead-verified vs main at same frames). Wins: engraved wing feathers, smooth fingers/helm (faceting fixed), riveted bands. Largest gap (for r9): body plates read as smooth rubbery muscle-suit; need thick beveled shells with raised gold edge lips, breastplate ridge, backplate, rivets at joins."
   }
  ],
  "open": [

@@ -57,6 +57,8 @@ export function createAudio(ctx) {
     },
     level: (t) => { [0, 4, 7, 12].forEach((n, i) => tone(t + i * 0.07, 523 * Math.pow(2, n / 12), 0.7, 0.06, 'sine')); },
     lantern: (t) => { tone(t, 98, 2.6, 0.16, 'sine', 0, 0.01); tone(t, 196.5, 2.0, 0.06, 'sine'); tone(t, 293, 1.4, 0.035, 'sine'); tone(t, 523, 1.0, 0.02, 'triangle'); },
+    finisher: (t) => { tone(t, 82, 0.5, 0.42, 'sine', 32); noise(t, 0.3, 2200, 260, 0.8, 0.26); tone(t + 0.02, 1320, 0.6, 0.035, 'sine', 990); },
+    perfect: (t) => { tone(t, 1175, 0.45, 0.045, 'sine', 1568); tone(t + 0.05, 1760, 0.5, 0.03, 'sine'); noise(t, 0.25, 4000, 1500, 2, 0.05, 'highpass'); },
     ward: (t) => { tone(t, 1760, 0.5, 0.05, 'sine'); tone(t, 2637, 0.4, 0.03, 'sine'); },
     wave: (t) => noise(t, 0.4, 1200, 4000, 2, 0.1),
     select: (t) => { tone(t, 660, 0.25, 0.05, 'sine'); tone(t + 0.06, 990, 0.3, 0.04, 'sine'); },

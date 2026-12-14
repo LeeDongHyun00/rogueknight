@@ -160,7 +160,7 @@ export function createWraithMaterial(THREE, uniforms) {
         float lowShade = mix(0.35, 1.0, smoothstep(0.0, 0.7, vRest.y));
         vec3 col;
         if (isEye) {
-          col = vec3(4.2, 0.5, 0.1) * (1.0 + vSt.z * 2.2);
+          col = vec3(4.2, 0.5, 0.1) * (1.0 + vSt.z * 3.6);
         } else if (isBlade) {
           col = vec3(0.035, 0.034, 0.04) + vec3(0.35, 0.3, 0.28) * pow(ndl, 6.0) + vec3(0.12, 0.05, 0.04) * fres;
           float stripe = exp(-pow((vRest.y - mix(0.65, -0.35, vSt.z)) * 7.0, 2.0));
@@ -184,8 +184,19 @@ export function createWraithMaterial(THREE, uniforms) {
         }
         // wind-up: the whole wraith stokes up red (body glow build + brighter rim)
         if (!isEye && !isBlade) col += vec3(0.9, 0.07, 0.02) * vSt.z * vSt.z * (0.022 + pow(fres, 1.6) * 1.3);
-        // hit flash: white-gold rim and a warm body lift, ~0.12 s
-        if (!isEye) col += vec3(1.6, 0.85, 0.4) * vSt.y * (0.018 + pow(fres, 2.0) * 0.75);
+        // wind-up: the weapon arms burn red-hot from the hand up (every attack telegraph)
+        bool isArm = vPart > 0.5 && vPart < 2.5;
+        if (isArm) {
+          float hand = 1.0 - smoothstep(0.7, 1.55, vRest.y);
+          col += vec3(2.8, 0.2, 0.04) * vSt.z * (0.12 + 0.88 * hand) * (0.25 + pow(fres, 1.3) * 1.4);
+        }
+        // hit flash: a white-hot outer rim over an ember-red inner rim (<= 0.08 s); the body keeps
+        // its smoke texture (no flat fill)
+        if (!isEye) {
+          float f = vSt.y;
+          col += vec3(1.7, 1.6, 1.45) * f * pow(fres, 2.6) * 1.5;
+          col += vec3(1.6, 0.16, 0.04) * f * (pow(fres, 1.1) - pow(fres, 2.6)) * 1.1;
+        }
         col += vec3(3.2, 0.75, 0.14) * burn;
         ${FOG_FACTOR}
         #ifdef USE_FOG
