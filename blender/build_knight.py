@@ -2497,8 +2497,10 @@ WALK = Gait(T=1.0, v=1.7, beta=0.55, x=0.095, yaw=6 * D2R, th_on=15 * D2R, th_of
                    (0.80, 1.06, lambda a0, a1: a1.z + 0.03, 20 * D2R)])
 RUN = Gait(T=41 / 60, v=5.5, beta=0.23, x=0.07, yaw=3 * D2R, th_on=7 * D2R, th_off=-48 * D2R, tau_flat=0.14,
            tau_heel=0.40, F_center=0.13,
+           # late swing: reach ahead, then retract the foot backwards (relative to the body) so it meets
+           # the ground at close to zero ground speed (no skating touchdown)
            swing=[(0.15, -0.04, lambda a0, a1: a0.z + 0.15, -45 * D2R), (0.38, 0.42, 0.44, -24 * D2R),
-                  (0.62, 1.20, 0.30, 6 * D2R), (0.84, 1.08, 0.165, 11 * D2R)])
+                  (0.60, 1.24, 0.30, 4 * D2R), (0.80, 1.27, 0.14, 10 * D2R), (0.93, 1.17, lambda a0, a1: a1.z + 0.03, 9 * D2R)])
 
 
 def walk_params(ph):
@@ -2650,8 +2652,8 @@ def runstop_params(t, plant='L'):
 IK_DEF = dict(R_g=(-0.22, -0.08, 0.93), R_b=(0.10, -0.82, -0.50), R_p=(-0.35, 0.80, -0.30), R_ikw=0.0,
               R_scab=0.0, R_draw=0.0, L_ikw=0.0, L_hdl=0.0, L_p=(0.70, 0.30, -0.50), pole_hips=0.0)
 LOW_READY = dict(R_g=(-0.215, -0.10, 0.935), R_b=(0.12, -0.80, -0.52), R_p=(-0.35, 0.80, -0.30), R_ikw=1.0)
-ATTACK_HIT = {'Attack1': 0.28, 'Attack2': 0.25, 'Attack3': 0.36}
-ATTACK_T = {'Attack1': 0.70, 'Attack2': 0.62, 'Attack3': 0.80}
+ATTACK_HIT = {'Attack1': 0.28, 'Attack2': 0.25, 'Attack3': 0.36, 'Finisher': 0.60}
+ATTACK_T = {'Attack1': 0.70, 'Attack2': 0.62, 'Attack3': 0.80, 'Finisher': 1.20}
 T_DRAW = 0.13
 SHEATHE_T, T_SHEATHED = 0.80, 0.48
 DODGE_T, HIT_T, DIE_T = 0.55, 0.35, 1.6
@@ -2734,22 +2736,22 @@ def attack1_fn():
                      R_g=(0.06, -0.40, 1.30), R_b=D(0.80, 0.20, -0.40), R_p=(-0.5, -0.1, -0.85), R_ikw=1.0, L_ikw=1.0)),
         (0.245, pose(base, feet_idle(R=Rf), sp=(7 * D2R, -1 * D2R, -4 * D2R), hz=0.873, hp=9 * D2R, hyaw=-2 * D2R,
                      head_y=4 * D2R, R_g=(-0.05, -0.52, 1.21), R_b=D(0.85, -0.50, 0.0), R_p=(-0.5, 0.2, -0.85),
-                     R_ikw=1.0, L_ikw=1.0)),
+                     R_ikw=1.0, L_ikw=0.0, L_flex=-12 * D2R, L_abd=26 * D2R, L_el=30 * D2R, L_twist=0 * D2R)),
         (0.28, pose(base, feet_idle(R=Rf), sp=(7 * D2R, -3 * D2R, -14 * D2R), hz=0.87, hp=9 * D2R, hyaw=-6 * D2R,
                     head_y=10 * D2R, R_g=(-0.24, -0.50, 1.19), R_b=D(0.70, -0.71, 0.0), R_p=(-0.5, 0.3, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-30 * D2R, L_abd=38 * D2R, L_el=34 * D2R, L_twist=0 * D2R)),
         (0.33, pose(base, feet_idle(R=Rf), sp=(6 * D2R, -4 * D2R, -24 * D2R), hz=0.87, hp=8 * D2R, hyaw=-10 * D2R,
                     head_y=17 * D2R, R_g=(-0.43, -0.33, 1.23), R_b=D(-0.15, -0.97, 0.08), R_p=(-0.4, 0.5, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-40 * D2R, L_abd=46 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.40, pose(base, feet_idle(R=Rf), sp=(5 * D2R, -4 * D2R, -30 * D2R), hz=0.872, hp=7 * D2R, hyaw=-12 * D2R,
                     head_y=20 * D2R, R_g=(-0.50, -0.07, 1.27), R_b=D(-0.72, -0.60, 0.26), R_p=(-0.2, 0.6, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-36 * D2R, L_abd=42 * D2R, L_el=44 * D2R, L_twist=0 * D2R)),
         (0.48, pose(base, feet_idle(R=Rf), sp=(5 * D2R, -3 * D2R, -27 * D2R), hz=0.875, hp=7 * D2R, hyaw=-11 * D2R,
                     head_y=18 * D2R, R_g=(-0.48, -0.04, 1.27), R_b=D(-0.70, -0.62, 0.20), R_p=(-0.2, 0.6, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-26 * D2R, L_abd=34 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.58, pose(base, feet_idle(R=Rmid), sp=(3 * D2R, -1 * D2R, -10 * D2R), hz=0.905, hp=4 * D2R, hyaw=-4 * D2R,
                     head_y=8 * D2R, R_g=(-0.33, -0.10, 1.06), R_b=D(0.0, -0.85, -0.40), R_p=(-0.3, 0.7, -0.5),
-                    R_ikw=1.0, L_ikw=0.4)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-8 * D2R, L_abd=20 * D2R, L_el=30 * D2R, L_twist=0 * D2R)),
         (0.70, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
     ]
     return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0 if t >= T_DRAW else 0.0))
@@ -2762,25 +2764,25 @@ def attack2_fn():
         (0.00, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
         (0.06, pose(base, feet_idle(R=(-0.13, -0.02, -5 * D2R, -6 * D2R, 0.035)), sp=(0, 2 * D2R, -10 * D2R), hz=0.93,
                     hyaw=-4 * D2R, head_y=8 * D2R, R_g=(-0.30, -0.12, 1.24), R_b=D(-0.2, -0.25, 0.95),
-                    R_p=(-0.9, 0.1, -0.4), R_ikw=1.0, L_ikw=0.6)),
+                    R_p=(-0.9, 0.1, -0.4), R_ikw=1.0, L_ikw=0.0, L_flex=30 * D2R, L_abd=18 * D2R, L_el=70 * D2R, L_twist=20 * D2R)),
         (0.13, pose(base, feet_idle(R=(-0.14, -0.10, -6 * D2R, -6 * D2R, 0.06)), sp=(-3 * D2R, 4 * D2R, -22 * D2R),
                     hz=0.94, hyaw=-10 * D2R, head_y=15 * D2R, R_g=(-0.33, 0.0, 1.62), R_b=D(-0.25, 0.55, 0.80),
-                    R_p=(-1.0, 0.3, -0.2), R_ikw=1.0, L_ikw=1.0)),
+                    R_p=(-1.0, 0.3, -0.2), R_ikw=1.0, L_ikw=0.0, L_flex=48 * D2R, L_abd=16 * D2R, L_el=95 * D2R, L_twist=30 * D2R)),
         (0.19, pose(base, feet_idle(R=(-0.15, -0.20, -8 * D2R, 3 * D2R, 0.012)), sp=(0, 2 * D2R, -8 * D2R), hz=0.91,
                     hp=4 * D2R, hyaw=-2 * D2R, head_y=4 * D2R, R_g=(-0.22, -0.40, 1.50), R_b=D(0.2, 0.35, 0.9),
-                    R_p=(-0.9, -0.1, -0.4), R_ikw=1.0, L_ikw=1.0)),
+                    R_p=(-0.9, -0.1, -0.4), R_ikw=1.0, L_ikw=0.0, L_flex=30 * D2R, L_abd=22 * D2R, L_el=80 * D2R, L_twist=20 * D2R)),
         (0.25, pose(base, feet_idle(R=Rf), sp=(8 * D2R, -4 * D2R, 12 * D2R), hz=0.87, hp=10 * D2R, hyaw=8 * D2R,
                     head_y=-8 * D2R, R_g=(0.0, -0.55, 1.15), R_b=D(0.70, -0.50, -0.50), R_p=(-0.6, 0.2, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-18 * D2R, L_abd=36 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.33, pose(base, feet_idle(R=Rf), sp=(9 * D2R, -4 * D2R, 24 * D2R), hz=0.865, hp=11 * D2R, hyaw=12 * D2R,
                     head_y=-14 * D2R, R_g=(0.22, -0.38, 0.92), R_b=D(0.75, 0.10, -0.65), R_p=(-0.4, 0.3, -0.9),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-32 * D2R, L_abd=44 * D2R, L_el=36 * D2R, L_twist=0 * D2R)),
         (0.42, pose(base, feet_idle(R=Rf), sp=(8 * D2R, -3 * D2R, 22 * D2R), hz=0.868, hp=10 * D2R, hyaw=11 * D2R,
                     head_y=-12 * D2R, R_g=(0.24, -0.34, 0.92), R_b=D(0.75, 0.12, -0.65), R_p=(-0.4, 0.3, -0.9),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-28 * D2R, L_abd=40 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.52, pose(base, feet_idle(R=(-0.135, -0.07, -4 * D2R, -8 * D2R, 0.05)), sp=(4 * D2R, -1 * D2R, 8 * D2R),
                     hz=0.90, hp=5 * D2R, hyaw=4 * D2R, head_y=-4 * D2R, R_g=(-0.05, -0.25, 0.95),
-                    R_b=D(0.40, -0.75, -0.50), R_p=(-0.4, 0.6, -0.6), R_ikw=1.0, L_ikw=0.5)),
+                    R_b=D(0.40, -0.75, -0.50), R_p=(-0.4, 0.6, -0.6), R_ikw=1.0, L_ikw=0.0, L_flex=-6 * D2R, L_abd=20 * D2R, L_el=30 * D2R, L_twist=0 * D2R)),
         (0.62, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
     ]
     return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
@@ -2813,6 +2815,48 @@ def attack3_fn():
                     hp=6 * D2R, R_g=(-0.12, -0.30, 1.0), R_b=D(0.1, -0.80, -0.55), R_p=(-0.4, 0.6, -0.6), R_ikw=1.0,
                     L_ikw=0.4, L_p=(0.7, 0.3, -0.6), **two)),
         (0.80, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY}, )),
+    ]
+    K[-1][1]['L_hdl'] = 1.0
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
+
+
+def finisher_fn():
+    """Heavy two-handed overhead cleave: settle and gather (anticipation), rise onto the back foot with
+    the blade cocked behind the head, a long lunge step and a full-body drop through the cut (hit 0.60 s),
+    a held impact with the blade low in front, then a weighty recovery to the low ready."""
+    base = idle_params(0.0)
+    two = dict(L_hdl=1.0)
+    Lb = (0.15, 0.17, 12 * D2R, 0.0, 0.0)               # back (left) foot, braced
+    Rlift = (-0.12, -0.12, -6 * D2R, -12 * D2R, 0.10)    # right foot lifting into the lunge
+    Rf = (-0.17, -0.44, -10 * D2R, 0.0, 0.0)            # lunge: right foot planted far forward
+    lr = low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})
+    K = [
+        (0.00, lr),
+        (0.14, pose(base, feet_idle(), sp=(6 * D2R, 0, 10 * D2R), hz=0.90, hp=5 * D2R, hyaw=6 * D2R, head_p=-4 * D2R,
+                    R_g=(-0.22, -0.02, 0.90), R_b=D(-0.15, 0.85, -0.50), R_p=(-0.8, 0.3, -0.5), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.8, 0.3, -0.5), **two)),
+        (0.34, pose(base, feet_idle(L=Lb, R=Rlift), sp=(-12 * D2R, 2 * D2R, -6 * D2R), hz=0.97, hp=-8 * D2R,
+                    hyaw=-4 * D2R, head_p=-2 * D2R, R_g=(-0.06, 0.06, 1.90), R_b=D(0.05, 0.80, -0.60),
+                    R_p=(-0.8, -0.4, 0.2), R_ikw=1.0, L_ikw=1.0, L_p=(0.8, -0.4, 0.2), **two)),
+        (0.46, pose(base, feet_idle(L=Lb, R=(-0.14, -0.26, -8 * D2R, -16 * D2R, 0.08)), sp=(-14 * D2R, 2 * D2R, -5 * D2R),
+                    hz=0.96, hp=-10 * D2R, head_p=-4 * D2R, R_g=(-0.05, 0.10, 1.92), R_b=D(0.05, 0.62, -0.78),
+                    R_p=(-0.8, -0.4, 0.2), R_ikw=1.0, L_ikw=1.0, L_p=(0.8, -0.4, 0.2), **two)),
+        (0.53, pose(base, feet_idle(L=Lb, R=Rf), sp=(4 * D2R, 0, -3 * D2R), hz=0.88, hp=6 * D2R, head_p=-8 * D2R,
+                    R_g=(-0.03, -0.42, 1.80), R_b=D(0.0, -0.20, 0.98), R_p=(-0.8, -0.2, -0.3), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.8, -0.2, -0.3), **two)),
+        (0.60, pose(base, feet_idle(L=Lb, R=Rf), sp=(30 * D2R, 0, -2 * D2R), hz=0.74, hp=24 * D2R, head_p=-18 * D2R,
+                    R_g=(-0.02, -0.70, 0.98), R_b=D(0.0, -0.90, -0.44), R_p=(-0.6, 0.3, -0.8), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.3, -0.8), **two)),
+        (0.68, pose(base, feet_idle(L=Lb, R=Rf), sp=(34 * D2R, 0, -2 * D2R), hz=0.70, hp=27 * D2R, head_p=-20 * D2R,
+                    R_g=(0.0, -0.62, 0.70), R_b=D(0.03, -0.72, -0.70), R_p=(-0.6, 0.4, -0.7), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.4, -0.7), **two)),
+        (0.82, pose(base, feet_idle(L=Lb, R=Rf), sp=(32 * D2R, 0, -2 * D2R), hz=0.71, hp=25 * D2R, head_p=-17 * D2R,
+                    R_g=(0.0, -0.60, 0.72), R_b=D(0.03, -0.72, -0.70), R_p=(-0.6, 0.4, -0.7), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.4, -0.7), **two)),
+        (0.98, pose(base, feet_idle(R=(-0.15, -0.20, -6 * D2R, -10 * D2R, 0.06)), sp=(12 * D2R, 0, -2 * D2R), hz=0.86,
+                    hp=9 * D2R, head_p=-6 * D2R, R_g=(-0.12, -0.36, 0.98), R_b=D(0.1, -0.80, -0.55), R_p=(-0.4, 0.6, -0.6),
+                    R_ikw=1.0, L_ikw=0.6, L_p=(0.7, 0.3, -0.6), **two)),
+        (1.20, lr),
     ]
     K[-1][1]['L_hdl'] = 1.0
     return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
@@ -2935,6 +2979,7 @@ def combat_specs():
         ('Attack1', ATTACK_T['Attack1'], attack1_fn()),
         ('Attack2', ATTACK_T['Attack2'], attack2_fn()),
         ('Attack3', ATTACK_T['Attack3'], attack3_fn()),
+        ('Finisher', ATTACK_T['Finisher'], finisher_fn()),
         ('Dodge', DODGE_T, dodge_fn()),
         ('Hit', HIT_T, hit_fn()),
         ('Die', DIE_T, die_fn()),
@@ -2946,6 +2991,30 @@ def combat_specs():
 KEYED_BONES = None
 
 
+def smooth_hips_z(Ps, loop, r=4):
+    """Round off the reach-limit corners of the hips height (clamp_hips) that read as a one-frame
+    drop at heel strike: min-filter then Gaussian over the same radius, so the result never rises
+    above the reachable height (no leg overreach)."""
+    n = len(Ps)
+    per = n - 1 if loop else None
+    raw = [P['hz'] for P in Ps]
+
+    def at(i):
+        if loop:
+            return raw[i % per]
+        return raw[min(max(i, 0), n - 1)]
+    mn = [min(at(i + k) for k in range(-r, r + 1)) for i in range(-r, n + r)]   # index shifted by r
+    sig = r / 2.0
+    wts = [math.exp(-0.5 * (k / sig) ** 2) for k in range(-r, r + 1)]
+    tw = sum(wts)
+    for i in range(n):
+        Ps[i]['hz'] = sum(w * mn[i + r + k] for w, k in zip(wts, range(-r, r + 1))) / tw
+    return Ps
+
+
+LOOPS = ('Idle', 'Walk', 'Run')
+
+
 def bake_action(arm, name, nframes, fn):
     act = bpy.data.actions.new(name)
     act.use_fake_user = True
@@ -2954,8 +3023,9 @@ def bake_action(arm, name, nframes, fn):
     prev = {}
     LEG['maxover'] = 0.0
     hzs = []
+    Ps = smooth_hips_z([fn(f / FPS) for f in range(nframes + 1)], name in LOOPS, 4 if name in LOOPS else 3)
     for f in range(nframes + 1):
-        P = fn(f / FPS)
+        P = Ps[f]
         hzs.append(P['hz'])
         apply_params(arm, P)
         bpy.context.view_layer.update()
@@ -3054,6 +3124,33 @@ def export_glb():
         bpy.data.objects.remove(o)
         bpy.data.meshes.remove(me)
     report_glb()
+    optimize_glb()
+
+
+def optimize_glb():
+    """Post-process with glTF-Transform: weld/dedup, animation resample (lossless within 1e-4),
+    KHR_mesh_quantization and EXT_meshopt_compression (three.js: GLTFLoader.setMeshoptDecoder).
+    Skipped with --no-optimize or when npx is unavailable (the raw Blender GLB still loads)."""
+    if has_arg('--no-optimize'):
+        return
+    import shutil
+    import subprocess
+    npx = shutil.which('npx')
+    if not npx:
+        log('optimize: npx not found, keeping the raw export')
+        return
+    raw = GLB_PATH[:-4] + '.raw.glb'
+    os.replace(GLB_PATH, raw)
+    cmd = [npx, '-y', '@gltf-transform/cli@4', 'optimize', raw, GLB_PATH, '--compress', 'meshopt',
+           '--texture-compress', 'false', '--simplify', 'false', '--instance', 'false', '--join', 'false',
+           '--flatten', 'false', '--palette', 'false']
+    try:
+        subprocess.run(cmd, check=True, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
+        os.remove(raw)
+        log('optimize: meshopt GLB %d bytes' % os.path.getsize(GLB_PATH))
+    except Exception as ex:  # keep a loadable asset whatever happens
+        log('optimize failed (%s), keeping the raw export' % ex)
+        os.replace(raw, GLB_PATH)
 
 
 def report_glb():

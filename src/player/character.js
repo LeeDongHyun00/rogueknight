@@ -5,14 +5,15 @@
 // Deterministic: only dt / ctx.time are used (no wall clock).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 const URL = '/assets/knight.glb';
 // Authored in-place speeds (m/s) of the locomotion clips (see build_knight.py: WALK / RUN gaits).
 const AUTHORED = { Walk: 1.7, Run: 5.5 };
 const FIXED_H = 1 / 120; // spring-bone substep
 // Combat timing, mirrored from build_knight.py (ATTACK_HIT, T_DRAW, T_SHEATHED).
-const HIT_TIME = { Attack1: 0.28, Attack2: 0.25, Attack3: 0.36 };
-const ONE_SHOTS = ['Attack1', 'Attack2', 'Attack3', 'Dodge', 'Hit', 'Die'];
+const HIT_TIME = { Attack1: 0.28, Attack2: 0.25, Attack3: 0.36, Finisher: 0.60 };
+const ONE_SHOTS = ['Attack1', 'Attack2', 'Attack3', 'Finisher', 'Dodge', 'Hit', 'Die'];
 const T_DRAW = 0.13; // Attack1: the hand closes on the hilt and the sword leaves the scabbard
 const T_SHEATHED = 0.48; // Sheathe: the guard reaches the scabbard mouth
 const LINGER = 2.4; // seconds the sword stays drawn after the last attack before it is sheathed
@@ -30,8 +31,8 @@ const CHAIN_DEFS = [
   // heavy wool cape: first link pinned to the shoulders (kinematic), low drag per mass, strong damping,
   // lift limited against world-down (no flags/balloon), bend limit between links (no kinks)
   ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.35, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
-  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 38, drag: 1.6, grav: 0.7, wind: 0.8, maxAngle: 0.85, damping: 0.965 },
-  ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 70, drag: 0.8, grav: 0.4, wind: 0.25, maxAngle: 0.5, damping: 0.95 })),
+  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 24, drag: 1.5, grav: 0.8, wind: 0.8, maxAngle: 0.95, damping: 0.968 },
+  ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 42, drag: 0.8, grav: 0.5, wind: 0.25, maxAngle: 0.55, damping: 0.955 })),
   { id: 'tassel', group: 'tassel', names: seq('tassel_', 2, 'tassel_end'), stiff: 30, drag: 1.0, grav: 1.0, wind: 0.4, maxAngle: 1.3, damping: 0.97 },
 ];
 // Capsule colliders: [boneA, offsetA, boneB, offsetB, r0, r1, groups]. Offsets in the knight's local frame
@@ -57,7 +58,8 @@ const smooth01 = (x) => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2
 
 export async function createCharacter(ctx) {
   const { scene, renderer } = ctx;
-  const gltf = await new GLTFLoader().loadAsync(URL); // throws on failure -> main.js falls back to the stub
+  // knight.glb is meshopt-compressed + quantized (blender/build_knight.py -> glTF-Transform optimize)
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(URL); // throws on failure -> main.js falls back to the stub
   const model = gltf.scene;
   const root = new THREE.Group();
   root.name = 'Knight';
@@ -332,10 +334,10 @@ export async function createCharacter(ctx) {
     const action = busy === pair[0] ? pair[1] : pair[0];
     st.shots = st.shots.filter((o) => o.action !== action); // instance reused: drop its stale fade
     if (st.stop) st.stop.cancel = true;
-    const shot = { name, action, t: 0, w: 0, fade, outFade: END_FADE, ts, out: false, hold: name === 'Die', done: false, resolve: null };
+    const shot = { name, action, t: 0, w: 0, r: 0, fade, outFade: END_FADE, ts, out: false, hold: name === 'Die', done: false, resolve: null };
     const promise = new Promise((resolve) => { shot.resolve = resolve; });
     st.shots.push(shot);
-    if (name.startsWith('Attack')) {
+    if (name.startsWith('Attack') || name === 'Finisher') {
       weap.linger = 0;
       if (weap.sheathe && weap.drawn) weap.sheathe = null; // interrupt a sheathe that has not finished
       if (!weap.drawn) {
@@ -354,13 +356,15 @@ export async function createCharacter(ctx) {
       o.action.time = o.t;
       if (!o.done && o.t >= dur) { o.done = true; o.resolve(true); }
       if (!o.out && !o.hold && o.t >= dur - END_FADE * Math.max(0.5, o.ts)) { o.out = true; o.outFade = END_FADE; }
-      o.w = o.out ? Math.max(0, o.w - dt / o.outFade) : Math.min(1, o.w + dt / o.fade);
+      // linear progress, smoothstep weight: no velocity jump at the start / end of a cross-fade
+      o.r = o.out ? Math.max(0, o.r - dt / o.outFade) : Math.min(1, o.r + dt / o.fade);
+      o.w = o.r * o.r * (3 - 2 * o.r);
       if (o === weap.pendingDraw) {
         if (o.out) weap.pendingDraw = null;
         else if (o.t >= T_DRAW) { weap.drawn = true; weap.ow = 1; weap.pendingDraw = null; }
       }
     }
-    st.shots = st.shots.filter((o) => o.w > 0 || !o.out);
+    st.shots = st.shots.filter((o) => o.r > 0 || !o.out);
     for (const o of st.shots) total += o.w;
     const norm = total > 1 ? 1 / total : 1;
     for (const [, pair] of Object.entries(shotActions)) for (const a of pair) a.setEffectiveWeight(0);
@@ -418,7 +422,9 @@ export async function createCharacter(ctx) {
     // choose the variant whose planted foot matches the current run phase (phase 0 = left contact)
     const ph = st.phase % 1;
     const name = (ph < 0.25 || ph >= 0.75 || !actions.RunStopR) ? 'RunStop' : 'RunStopR';
-    st.stop = { name, t: 0, w: 0, cancel: false };
+    st.stop = { name, t: 0, w: 0, r: 0, cancel: false };
+    // RunStop ends on Idle frame 0: run the idle clock so it reaches 0 exactly when the stop ends
+    st.idleT = -actions[name].getClip().duration;
   }
 
   function updateLocomotion(dt) {
@@ -452,10 +458,11 @@ export async function createCharacter(ctx) {
       // cancel if the knight speeds up again (or settles into a walk)
       if ((loco.state === 'run' || loco.state === 'walk') && S.t > 0.15 && accel > -1.5 && speed > 0.9) S.cancel = true;
       const fadeOut = S.cancel || S.t > dur - 0.16;
-      if (fadeOut && !S.fading) { S.fading = true; if (!S.cancel) st.idleT = 0; }
-      S.w = fadeOut ? damp(S.w, 0, 16, dt) : damp(S.w, 1, 28, dt);
+      if (fadeOut && !S.fading) S.fading = true;
+      S.r = fadeOut ? Math.max(0, S.r - dt / 0.16) : Math.min(1, S.r + dt / 0.12);
+      S.w = S.r * S.r * (3 - 2 * S.r);
       a.time = Math.min(S.t, dur);
-      if (fadeOut && S.w < 0.01) st.stop = null;
+      if (fadeOut && S.r <= 0) st.stop = null;
     }
     st.idleT += dt;
 
@@ -470,7 +477,7 @@ export async function createCharacter(ctx) {
     for (const [name, a] of Object.entries(actions)) {
       a.setEffectiveWeight(W[name] || 0);
       if (name === 'Walk' || name === 'Run') a.time = st.phase * a.getClip().duration;
-      else if (name === 'Idle') a.time = st.idleT % a.getClip().duration;
+      else if (name === 'Idle') { const D = a.getClip().duration; a.time = ((st.idleT % D) + D) % D; }
     }
     updateSwordLayer(dt, shotW);
     mixer.update(dt);
@@ -480,11 +487,114 @@ export async function createCharacter(ctx) {
     st.bank = damp(st.bank, bankT, 6, dt);
     const leanT = clamp(accel * 0.012, -0.10, 0.10) * (1 - sw * 0.7) * (1 - st.shotW);
     st.lean = damp(st.lean, leanT, 5, dt);
-    pivot.rotation.set(0, 0, st.bank);
+    // visual yaw follows the controller's yaw through a critically damped filter (no one-frame whip
+    // when a turn starts or a pivot snaps); a few frames of lag at most
+    if (st.vyaw === undefined) { st.vyaw = yaw; st.vyawV = 0; }
+    const ey = wrapAngle(yaw - st.vyaw);
+    if (Math.abs(ey) > 2.6) { st.vyaw = yaw - Math.sign(ey) * 2.6; }
+    const omy = 26;
+    st.vyawV += (omy * omy * wrapAngle(yaw - st.vyaw) - 2 * omy * st.vyawV) * dt;
+    st.vyaw += st.vyawV * dt;
+    pivot.rotation.set(0, wrapAngle(st.vyaw - yaw), st.bank);
     pivot.updateMatrixWorld(true);
     _v.set(1, 0, 0).applyQuaternion(pivot.getWorldQuaternion(_qp));
     rotateBoneWorld(bone('spine_01'), _v, st.lean * 0.6);
     rotateBoneWorld(bone('spine_02'), _v, st.lean * 0.4);
+    updateFootIK(dt);
+  }
+
+  // ---------------------------------------------------------------- foot IK / foot locking
+  // Terrain-aware two-bone leg IK. The authored sole height (ankle above the animated root plane) is
+  // kept relative to the terrain under each foot; during stance the ankle is locked to the world point
+  // where it touched down, so blends, banking and speed mismatch cannot make the planted foot drift.
+  // Hips drop when a foot needs to reach further down (slopes). Terrain: the world's heightAt.
+  const legs = ['L', 'R'].map((sd) => ({
+    sd, thigh: bone('thigh_' + sd), shin: bone('shin_' + sd), foot: bone('foot_' + sd),
+    lock: new THREE.Vector3(), cur: new THREE.Vector3(), locked: false, w: 0, ankleRest: 0, prevA: new THREE.Vector3(), hasPrev: false, va: 0,
+  })).filter((l) => l.thigh && l.shin && l.foot);
+  model.updateMatrixWorld(true);
+  for (const l of legs) l.ankleRest = l.foot.getWorldPosition(_v).y - model.getWorldPosition(_w).y;
+  const ik = { drop: 0, y: null, vy: 0 };
+  const _H = new THREE.Vector3(), _K = new THREE.Vector3(), _A = new THREE.Vector3(), _T = new THREE.Vector3();
+  const _fq = new THREE.Quaternion(), _ax = new THREE.Vector3();
+  function terrainY(x, z) {
+    const w = ctx.world || (typeof window !== 'undefined' && window.__game && window.__game.world);
+    const y = w && w.heightAt ? w.heightAt(x, z) : NaN;
+    return Number.isFinite(y) ? y : root.position.y;
+  }
+  function solveLeg(l, T) {
+    l.thigh.getWorldPosition(_H); l.shin.getWorldPosition(_K); l.foot.getWorldPosition(_A);
+    l.foot.getWorldQuaternion(_fq);
+    const a = _H.distanceTo(_K), b = _K.distanceTo(_A);
+    const d = clamp(_H.distanceTo(T), Math.abs(a - b) + 1e-3, (a + b) * 0.9995);
+    _v.subVectors(_K, _H); _w.subVectors(_A, _K);
+    _ax.crossVectors(_v, _w);
+    if (_ax.lengthSq() < 1e-10) _ax.set(1, 0, 0).applyQuaternion(pivotQ); else _ax.normalize();
+    const cosC = clamp(-_v.dot(_w) / (a * b), -1, 1);
+    const cosD = clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1);
+    const phi = Math.acos(cosC) - Math.acos(cosD);
+    if (Math.abs(phi) > 1e-5) { rotateBoneWorld(l.shin, _ax, phi); l.shin.updateMatrixWorld(true); }
+    l.foot.getWorldPosition(_A);
+    _v.subVectors(_A, _H).normalize(); _w.subVectors(T, _H).normalize();
+    _q.setFromUnitVectors(_v, _w);
+    l.thigh.parent.getWorldQuaternion(_qp); _qpi.copy(_qp).invert();
+    _q.premultiply(_qpi).multiply(_qp);
+    l.thigh.quaternion.premultiply(_q);
+    l.thigh.updateMatrixWorld(true);
+    // keep the authored foot orientation in world space
+    l.foot.parent.getWorldQuaternion(_qp);
+    l.foot.quaternion.copy(_qp.invert().multiply(_fq));
+    l.foot.updateMatrixWorld(true);
+  }
+  function updateFootIK(dt) {
+    if (!legs.length) return;
+    // the root follows a piecewise-linear terrain: smooth its vertical velocity kinks out of the body
+    // (critically damped follower, a few mm of lag; the leg IK keeps the soles on the terrain)
+    const ry = root.position.y;
+    if (ik.y === null || Math.abs(ry - ik.y) > 0.5) { ik.y = ry; ik.vy = 0; }
+    const om = 22;
+    ik.vy += (om * om * (ry - ik.y) - 2 * om * ik.vy) * dt;
+    ik.y += ik.vy * dt;
+    pivot.position.y = ik.y - ry;
+    pivot.getWorldQuaternion(pivotQ);
+    model.updateMatrixWorld(true);
+    const rootY = root.position.y;
+    // rolls / death: feet leave the ground plane on purpose -> no locking
+    const free = st.shots.reduce((m, o) => (o.name === 'Dodge' || o.name === 'Die' ? Math.max(m, o.w) : m), 0);
+    let need = 0;
+    for (const l of legs) {
+      l.foot.getWorldPosition(_A);
+      l.h = _A.y - rootY;                       // authored ankle height above the root's ground plane
+      l.ty = terrainY(_A.x, _A.z) - rootY;      // terrain under the animated foot, relative to the root
+      need = Math.min(need, l.ty);
+    }
+    ik.drop = damp(ik.drop, clamp(need, -0.3, 0), 12, dt);
+    if (Math.abs(ik.drop) > 1e-4) {
+      const hb = bone('hips');
+      hb.getWorldPosition(_v); _v.y += ik.drop; hb.parent.worldToLocal(_v); hb.position.copy(_v);
+      model.updateMatrixWorld(true);
+    }
+    for (const l of legs) {
+      l.foot.getWorldPosition(_A);
+      // horizontal speed of the animated (pre-IK) ankle in world space: ~0 during a matched stance
+      l.va = l.hasPrev && dt > 0 ? Math.hypot(_A.x - l.prevA.x, _A.z - l.prevA.z) / dt : 99;
+      l.prevA.copy(_A); l.hasPrev = true;
+      const lift = l.h - l.ankleRest;           // 0 when the authored foot is flat on the ground
+      const plant = (1 - smooth(0.012, 0.045, lift)) * (1 - free);
+      // lock where the foot actually comes to rest (not while it is still sweeping in)
+      if (plant > 0.6 && !l.locked && l.va < 3.0) {
+        // lock where the foot is drawn right now (mid blend-out of a previous lock: no jump)
+        l.locked = true;
+        if (l.w > 0.01) l.lock.set(l.cur.x, 0, l.cur.z); else l.lock.set(_A.x, 0, _A.z);
+        l.w = 1;
+      }
+      if (l.locked && (plant < 0.25 || Math.hypot(_A.x - l.lock.x, _A.z - l.lock.z) > 0.32)) { l.locked = false; l.r = 1; }
+      if (!l.locked) { l.r = Math.max(0, (l.r || 0) - dt / 0.14); l.w = l.r * l.r * (3 - 2 * l.r); }
+      _T.set(_A.x + (l.lock.x - _A.x) * l.w, 0, _A.z + (l.lock.z - _A.z) * l.w);
+      l.cur.copy(_T);
+      _T.y = terrainY(_T.x, _T.z) + l.h;
+      if (_T.distanceToSquared(_A) > 1e-8) solveLeg(l, _T);
+    }
   }
 
   function updateSprings(dt) {
@@ -568,7 +678,7 @@ export async function createCharacter(ctx) {
       updateFlash(dt);
     },
     // debug / tooling
-    mixer, actions, shotActions, bones, _state: st, _weapon: weap,
+    mixer, actions, shotActions, bones, _state: st, _weapon: weap, _legs: legs, _ik: ik,
   };
   return api;
 }
