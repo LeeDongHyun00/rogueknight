@@ -1,2 +1,456 @@
-// Phase 2 game layer placeholder. Builders replace this with createGame(ctx, deps).
-export const createGame = undefined;
+// Game layer (phase 2): title -> playing <-> upgrade -> boss -> victory | defeat -> retry.
+// createGame(ctx, { world, player, character, input, cam }) -> { update(dt), selfTest(), ... }
+// Deterministic: all randomness from a seeded per-run RNG, all timing from dt.
+import { makeRng } from '../core/rng.js';
+import { createParticles, createTrail, createDecals, createCrescents } from './fx.js';
+import { createEnemies } from './enemies.js';
+import { createShards } from './shards.js';
+import { createLanterns, THRESHOLDS } from './lanterns.js';
+import { createCombat } from './combat.js';
+import { BLESSINGS, baseStats, rollChoices } from './blessings.js';
+import { createAudio } from './audio.js';
+import { createFallbackBoss } from './fallbackBoss.js';
+import { createUI } from '../ui/index.js';
+import { runSelfTest } from './selfTest.js';
+import { clamp, lerp, smooth, easeInOut } from './util.js';
+
+export const LOCO_SHOTS = new Set(['hero_front', 'hero_back', 'walk', 'run', 'stop', 'turn', 'orbit', 'establish']);
+const bossModules = import.meta.glob('./boss/index.js');
+
+export async function createGame(ctx, deps) {
+  const { THREE, scene, events } = ctx;
+  const { world, player, character, input, cam } = deps;
+  const shot = ctx.params.get('shot');
+  const explore = !!shot && LOCO_SHOTS.has(shot);
+  const q = ctx.quality || { tier: 'high', isMobile: false };
+  const cap = q.isMobile || q.tier === 'low' ? 7 : q.tier === 'med' ? 9 : 12;
+  const heightAt = (x, z) => (world.heightAt ? world.heightAt(x, z) : 0);
+
+  const group = new THREE.Group(); group.name = 'game';
+  scene.add(group);
+
+  const game = {
+    ctx, world, player, character, input, cam, events, group, heightAt,
+    state: 'init', visible: !explore, explore, cap,
+    rng: makeRng(1), seed: Number(ctx.params.get('seed')) || 20261214,
+    stats: baseStats(), stacks: {}, run: null, timeScale: 1, slowT: 0,
+    directorOn: true, bossStarted: false, bossFightOn: false, boss: null,
+    pendingLevels: 0, resumeState: 'playing', _blessings: BLESSINGS,
+  };
+  game.run = freshRun();
+  function freshRun() { return { time: 0, kills: 0, shardsTotal: 0, xp: 0, level: 1, blessings: [] }; }
+  game.xpNeed = () => 6 + (game.run.level - 1) * 5;
+
+  // ---------------- systems
+  const particles = createParticles(ctx, q.isMobile || q.tier === 'low' ? 420 : 700);
+  const decals = createDecals(ctx, 48);
+  const crescents = createCrescents(ctx, 8);
+  const trail = createTrail(ctx);
+  game.fx = {
+    particles, decals, crescents,
+    // radial spark burst (additive)
+    burst(x, y, z, n, r, g, b, speed = 4) {
+      for (let i = 0; i < n; i++) {
+        const a = game.rng() * 6.283, e = (game.rng() - 0.3) * 1.6, s = speed * (0.4 + game.rng() * 0.8);
+        particles.spawn(x, y, z, Math.cos(a) * Math.cos(e) * s, Math.sin(e) * s + 1, Math.sin(a) * Math.cos(e) * s, 0.25 + game.rng() * 0.3, 0.07 + game.rng() * 0.07, r, g, b, 1, 0, 9, 3.5, -0.6);
+      }
+    },
+  };
+  game.trail = trail;
+  game.enemies = createEnemies(game, cap);
+  game.shards = createShards(game);
+  game.lanterns = createLanterns(game);
+  game.audio = createAudio(ctx);
+  game.combat = createCombat(game);
+  group.add(game.enemies.mesh, game.shards.mesh, decals.mesh, crescents.mesh, trail.mesh, particles.points, game.lanterns.group);
+  game.ui = createUI(game);
+  game.boss = await loadBoss();
+
+  async function loadBoss() {
+    let b = null;
+    const loader = bossModules['./boss/index.js'];
+    if (loader) {
+      try {
+        const m = await loader();
+        if (typeof m.createBoss === 'function') b = await m.createBoss(ctx, { world, player, events });
+        for (const k of ['update', 'spawn', 'takeDamage', 'hurtSpheres', 'hazards', 'reset']) if (b && typeof b[k] !== 'function') throw new Error(`boss missing ${k}()`);
+      } catch (e) { console.warn('[game] boss module unusable, using placeholder boss', e); b = null; }
+    }
+    if (!b) { b = await createFallbackBoss(ctx, { world, player, events, game }); b.isFallback = true; }
+    if (b.root && !b.root.parent) scene.add(b.root);
+    return b;
+  }
+
+  game.bossActive = () => (game.bossFightOn && game.boss && game.boss.alive ? game.boss : null);
+  game.bossActiveOrDying = () => (game.bossStarted && game.boss ? game.boss : null);
+  game.markerTarget = () => {
+    if (game.state === 'boss') return game.bossFightOn ? null : world.arena?.center || null;
+    if (game.state !== 'playing') return null;
+    const l = game.lanterns.nextTarget();
+    return l && game.lanterns.available() ? l.pos : null;
+  };
+
+  // ---------------- events
+  events.on('cam:shake', (d) => { try { cam.shake?.(Math.min(1, (d && d.amount) || 0.3)); } catch {} });
+  events.on('boss:died', () => onBossDied());
+  events.on('boss:phase', () => { game.ui.flash(0.45, 2.2, '#ffd9b0'); game.ui.toast('수호자가 분노한다', 'The Guardian rages', 2.2); });
+
+  function setState(s) {
+    if (game.state === s) return;
+    game.state = s;
+    game.ui.setState(s);
+    events.emit('game:state', { state: s });
+  }
+  game.setState = setState;
+
+  // ---------------- run lifecycle
+  game.resetRun = (seed) => {
+    game.seed = seed != null ? seed : (Math.imul(game.seed ^ 0x9e3779b9, 2654435761) >>> 0) || 1;
+    game.rng = makeRng(game.seed);
+    game.stats = baseStats(); game.stacks = {}; game.run = freshRun();
+    game.pendingLevels = 0; game.timeScale = 1; game.slowT = 0;
+    game.bossStarted = false; game.bossFightOn = false; game.bossLanded = false; game._afters.length = 0;
+    game.enemies.clear(); game.shards.clear(); particles.clear(); trail.clear();
+    game.lanterns.reset();
+    try { game.boss.reset(); } catch (e) { console.warn('[game] boss.reset failed', e); }
+    game.combat.reset();
+    const sp = world.spawn || new THREE.Vector3();
+    player.teleport(sp, world.spawnYaw || 0);
+    game.lanterns.seedShards();
+    director.reset();
+    titleCam.active = false; blend.t = -1;
+    cam.setOverride(null);
+    cam.setOrbit(player.yaw + Math.PI, 0.18, true);
+  };
+
+  game._afters = [];
+  const after = (sec, fn) => game._afters.push({ t: sec, fn });
+
+  game.startRun = ({ title = false, seed } = {}) => {
+    game.resetRun(seed);
+    if (title) { showTitle(); return; }
+    setState('playing');
+  };
+
+  game.setVisible = (v) => {
+    game.visible = v;
+    group.visible = v;
+    game.ui.setVisible(v);
+    if (game.combat.blade) game.combat.blade.visible = v;
+    game.lanterns.enableColliders(v);
+    game.ui.setState(game.state);
+  };
+
+  // ---------------- title
+  const titleCam = { active: false, t: 0, pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  const blend = { t: -1, from: new THREE.Vector3(), fromLook: new THREE.Vector3(), pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  const sunDir = new THREE.Vector3();
+  function computeTitleCam(t) {
+    const sp = player.position;
+    const sun = world.sunScreenTarget || new THREE.Vector3(-300, 200, -500);
+    sunDir.set(sun.x - sp.x, 0, sun.z - sp.z).normalize();
+    const side = new THREE.Vector3(-sunDir.z, 0, sunDir.x);
+    const a = Math.sin(t * 0.06) * 0.9;
+    titleCam.pos.copy(sp).addScaledVector(sunDir, -6.2).addScaledVector(side, 2.4 + a * 2.2);
+    titleCam.pos.y = heightAt(titleCam.pos.x, titleCam.pos.z) + 1.9 + Math.sin(t * 0.09) * 0.25;
+    titleCam.look.copy(sp).addScaledVector(sunDir, 14).addScaledVector(side, a * 1.5);
+    titleCam.look.y = sp.y + 4.2;
+  }
+  function showTitle() {
+    setState('title');
+    player.locked = true;
+    titleCam.active = true; titleCam.t = 0;
+    const sp = player.position;
+    const sun = world.sunScreenTarget || new THREE.Vector3(-300, 200, -500);
+    player.faceYaw(Math.atan2(sun.x - sp.x, sun.z - sp.z), Infinity);
+    computeTitleCam(0);
+    cam.setOverride(titleCam.pos, titleCam.look);
+    game.ui.showTitle(() => beginFromTitle());
+  }
+  function beginFromTitle() {
+    if (game.state !== 'title') return;
+    game.audio.play('select');
+    blend.t = 0; blend.from.copy(titleCam.pos); blend.fromLook.copy(titleCam.look);
+    titleCam.active = false;
+    player.locked = false;
+    cam.setOrbit(player.yaw + Math.PI, 0.18, true);
+    setState('playing');
+    game.ui.toast('그림자가 깨어난다', 'The shadows stir', 2.6);
+  }
+  game.showTitle = showTitle;
+  game.beginFromTitle = beginFromTitle;
+
+  // ---------------- director (escalating waves)
+  const director = {
+    timer: 3, calm: 0, queue: [],
+    reset() { this.timer = 3.0; this.calm = 0; this.queue.length = 0; },
+    spawnPoint(minR, maxR) {
+      const p = player.position;
+      const cols = world.colliders || [], b = world.bounds, A = world.arena;
+      const camYaw = cam.yaw + Math.PI;
+      for (let i = 0; i < 16; i++) {
+        const a = game.rng() < 0.6 ? camYaw + (game.rng() - 0.5) * 2.4 : game.rng() * Math.PI * 2;
+        const r = minR + game.rng() * (maxR - minR);
+        const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r;
+        if (b && (x < b.minX + 2 || x > b.maxX - 2 || z < b.minZ + 2 || z > b.maxZ - 2)) continue;
+        let bad = false;
+        for (const c of cols) { if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + 1.2) ** 2) { bad = true; break; } }
+        if (!bad && A && game.lanterns.litCount() < 3 && Math.hypot(x - A.center.x, z - A.center.z) < A.radius * 0.6) bad = true;
+        if (!bad) return [x, z];
+      }
+      return null;
+    },
+    update(dt) {
+      if (!game.directorOn || game.state !== 'playing' || !game.visible) return;
+      const lit = game.lanterns.litCount(), t = game.run.time;
+      const E = game.enemies;
+      let alive = 0, archers = 0;
+      for (const e of E.list) if (e.alive && e.state !== 'dying') { alive++; if (e.variant === 2) archers++; }
+      const target = Math.min(cap, 3 + Math.floor(t / 75) + Math.round(lit * 1.5) + (game.lanterns.channeling ? 1 : 0));
+      this.calm -= dt; this.timer -= dt;
+      if (this.queue.length) {
+        const s = this.queue[0];
+        s.t -= dt;
+        if (s.t <= 0) { this.queue.shift(); if (alive < cap) { const pt = this.spawnPoint(7, 14); if (pt) E.spawn(s.v, pt[0], pt[1], s.d); } }
+        return;
+      }
+      if (this.calm > 0 || this.timer > 0 || alive >= target) return;
+      const n = Math.min(target - alive, 4, 1 + Math.floor(game.rng() * (lit + 2)));
+      const d = 1 + lit * 0.18 + Math.min(0.45, t / 900);
+      for (let i = 0; i < n; i++) {
+        let v = 0;
+        const r = game.rng();
+        if ((lit >= 2 || t > 330) && r < 0.18 && archers < 3) { v = 2; archers++; }
+        else if ((lit >= 1 || t > 180) && r < 0.4) v = 1;
+        this.queue.push({ v, d, t: i === 0 ? 0 : 0.35 + game.rng() * 0.3 });
+      }
+      this.timer = Math.max(1.6, 3.4 + game.rng() * 2.8 - lit * 0.5);
+    },
+  };
+  game.director = director;
+
+  // ---------------- gameplay hooks
+  game.heal = (n) => { const st = game.combat.st; if (st.dead) return; st.hp = Math.min(game.stats.maxHp, st.hp + n); };
+  game.hurtPlayer = (amount, fx, fz) => {
+    if (game.state !== 'playing' && game.state !== 'boss') return false;
+    const before = game.combat.st.hp;
+    const r = game.combat.hurt(amount, fx, fz);
+    if (r && game.combat.st.hp < before) game.ui.hurtPulse(0.75);
+    return r;
+  };
+  game.onShard = (value) => {
+    const run = game.run;
+    run.shardsTotal += value; run.xp += value;
+    if (game.stats.mend > 0) game.heal(game.stats.mend * value);
+    game.audio.play('shard');
+    events.emit('shard:collected', { value, total: run.shardsTotal });
+    while (run.xp >= game.xpNeed()) {
+      run.xp -= game.xpNeed(); run.level++; game.pendingLevels++;
+      events.emit('level:up', { level: run.level });
+    }
+    if (game.pendingLevels > 0 && (game.state === 'playing' || game.state === 'boss')) after(0.25, openUpgrade);
+  };
+  game.addShards = (n) => { for (let i = 0; i < n; i++) game.onShard(1); };
+
+  function openUpgrade() {
+    if (game.pendingLevels <= 0 || game.state === 'upgrade' || (game.state !== 'playing' && game.state !== 'boss')) return;
+    if (game.combat.st.dead) return;
+    const choices = rollChoices(game.rng, game.stacks, game.run.level);
+    if (!choices.length) { game.pendingLevels = 0; game.heal(30); return; }
+    game.resumeState = game.state;
+    game.choices = choices;
+    setState('upgrade');
+    player.locked = true;
+    try { if (document.pointerLockElement) document.exitPointerLock(); } catch {}
+    game.audio.play('level');
+    game.ui.showCards(choices, game.stacks, game.run.level, (i) => chooseUpgrade(choices[i]));
+  }
+  function chooseUpgrade(b) {
+    if (game.state !== 'upgrade' || !b) return;
+    game.stacks[b.id] = (game.stacks[b.id] || 0) + 1;
+    b.apply(game.stats, game.stacks[b.id], game);
+    if (!game.run.blessings.includes(b)) game.run.blessings.push(b);
+    game.pendingLevels--;
+    events.emit('upgrade:chosen', { id: b.id });
+    game.audio.play('select');
+    setState(game.resumeState);
+    const cs = game.combat.st;
+    player.locked = cs.dodgeT >= 0 || cs.stagger > 0 || cs.dead;
+    game.ui.toast(b.ko, b.en, 1.6);
+    if (game.pendingLevels > 0) after(0.5, openUpgrade);
+  }
+  game.openUpgrade = openUpgrade;
+  game.chooseUpgrade = (i) => chooseUpgrade(game.choices && game.choices[i]);
+
+  game.onLanternLit = (l, n) => {
+    const p = l.pos;
+    game.audio.play('lantern');
+    events.emit('cam:shake', { amount: 0.45 });
+    game.ui.flash(0.35, 1.6, '#ffe2a8');
+    game.heal(game.stats.maxHp * 0.25);
+    // shockwave of light: scatter nearby wraiths
+    for (const e of game.enemies.list) {
+      if (!e.alive || e.state === 'dying') continue;
+      const d = Math.hypot(e.x - p.x, e.z - p.z);
+      if (d < 10) game.enemies.damage(e, 30, p.x, p.z, 9, true);
+    }
+    for (let i = 0; i < 60; i++) { const a = (i / 60) * 6.283; particles.spawn(p.x, p.y + 1.8, p.z, Math.cos(a) * 7, 0.6 + game.rng(), Math.sin(a) * 7, 1.0, 0.18, 2.6, 1.8, 0.7, 1, 0, 0, 1.6, -0.3); }
+    director.calm = 6;
+    if (n >= game.lanterns.list.length) {
+      game.ui.toast('세 석등이 밝혀졌다', 'The three lanterns burn', 2.8);
+      after(2.6, enterBoss);
+    } else game.ui.toast(`석등 ${n} / 3`, 'A stone lantern is lit', 2.4);
+  };
+
+  // ---------------- boss
+  function enterBoss() {
+    if (game.state !== 'playing' && game.state !== 'upgrade') { if (game.state !== 'boss') after(0.5, enterBoss); return; }
+    if (game.state === 'upgrade') { after(0.5, enterBoss); return; }
+    setState('boss');
+    game.enemies.killAll();
+    game.bossWait = 0;
+    game.ui.toast('누각 앞으로', 'Go to the pavilion', 2.6);
+  }
+  game.enterBoss = enterBoss;
+  function startBossFight() {
+    if (game.bossStarted) return;
+    game.bossStarted = true; game.bossFightOn = true;
+    game.audio.play('boss');
+    game.ui.flash(0.5, 1.2, '#ffd9a8');
+    events.emit('cam:shake', { amount: 0.5 });
+    game.ui.toast('일식의 수호자', 'Guardian of the Eclipse', 3.2);
+    let p;
+    try { p = game.boss.spawn(); } catch (e) { console.warn('[game] boss.spawn failed', e); }
+    events.emit('boss:spawned', {});
+    Promise.resolve(p).then(() => { game.bossLanded = true; }).catch(() => { game.bossLanded = true; });
+  }
+  game.startBossFight = startBossFight;
+
+  function onBossDied() {
+    if (game.state !== 'boss' && !(game.state === 'upgrade' && game.resumeState === 'boss')) return;
+    if (game.state === 'upgrade') { game.ui.clearScreen(); }
+    game.victoryT = 0;
+    game.timeScale = 0.28; game.slowT = 1.8;
+    game.ui.flash(0.9, 0.9, '#fff2d6');
+    events.emit('cam:shake', { amount: 0.7 });
+    game.audio.play('victory');
+    setState('victory');
+    player.locked = true;
+    after(2.8, () => { if (game.state === 'victory') game.ui.showResults('victory', summary(), () => game.retry()); });
+  }
+  game.onPlayerDeath = () => {
+    if (game.state === 'defeat' || game.state === 'victory') return;
+    game.timeScale = 0.45; game.slowT = 1.2;
+    game.audio.play('defeat');
+    setState('defeat');
+    after(2.2, () => { if (game.state === 'defeat') game.ui.showResults('defeat', summary(), () => game.retry()); });
+  };
+  function summary() {
+    const r = game.run;
+    return { time: r.time, kills: r.kills, shards: r.shardsTotal, level: r.level, blessings: r.blessings.map((b) => ({ ...b, n: game.stacks[b.id] || 1 })) };
+  }
+  game.retry = () => { game.resetRun(); setState('playing'); game.ui.toast('다시, 흑일 아래로', 'Once more, beneath the black sun', 2.4); };
+
+  // ---------------- per-frame
+  const tmpV = new THREE.Vector3();
+  game.update = (dt) => {
+    const t = ctx.time;
+    // timers (real time)
+    for (let i = game._afters.length - 1; i >= 0; i--) { const a = game._afters[i]; a.t -= dt; if (a.t <= 0) { game._afters.splice(i, 1); a.fn(); } }
+    if (game.slowT > 0) { game.slowT -= dt; if (game.slowT <= 0) game.timeScale = 1; else game.timeScale = lerp(game.timeScale, 1, dt * 0.4); }
+    const gdt = dt * game.timeScale;
+
+    // title camera / start blend
+    if (titleCam.active) {
+      titleCam.t += dt;
+      computeTitleCam(titleCam.t);
+      cam.setOverride(titleCam.pos, titleCam.look);
+    } else if (blend.t >= 0) {
+      blend.t += dt;
+      const k = easeInOut(clamp(blend.t / 1.3, 0, 1));
+      const p = player.position, yb = player.yaw + Math.PI;
+      tmpV.set(p.x + Math.sin(yb) * 3.9 * Math.cos(0.18), p.y + 1.5 + Math.sin(0.18) * 3.9, p.z + Math.cos(yb) * 3.9 * Math.cos(0.18));
+      blend.pos.lerpVectors(blend.from, tmpV, k);
+      tmpV.set(p.x, p.y + 1.5, p.z);
+      blend.look.lerpVectors(blend.fromLook, tmpV, k);
+      cam.setOverride(blend.pos, blend.look);
+      if (k >= 1) { blend.t = -1; cam.setOverride(null); cam.setOrbit(player.yaw + Math.PI, 0.18, true); }
+    }
+
+    if (!game.visible) { player.timeScale = 1; return; }
+    decals.begin(); crescents.begin();
+    const active = game.state === 'playing' || game.state === 'boss';
+    const ending = game.state === 'victory' || game.state === 'defeat';
+    let sdt = gdt;
+    if (active || ending) {
+      if (active) game.run.time += gdt;
+      const frozen = game.combat.update(gdt, dt);
+      if (frozen) sdt = 0;
+      else player.timeScale = game.timeScale;
+    } else player.timeScale = 1;
+    if (game.state === 'upgrade' || game.state === 'title') sdt = 0;
+    if (active || ending) {
+      director.update(sdt);
+      game.enemies.update(sdt, t);
+    }
+    game.shards.update(sdt, t);
+    game.lanterns.update(sdt, t, game.state === 'playing');
+    game.lanterns.nearLocked = game.state === 'playing' && !game.lanterns.available() && game.lanterns.list.some((l) => !l.lit && l.near) && game.lanterns.litCount() < 3;
+
+    // boss
+    const B = game.boss;
+    const A = world.arena;
+    if (game.state === 'boss' || game.bossStarted) {
+      const p = player.position;
+      if (game.state === 'boss' && !game.bossStarted && A) {
+        game.bossWait = (game.bossWait || 0) + dt;
+        if (Math.hypot(p.x - A.center.x, p.z - A.center.z) < A.radius - 1) startBossFight();
+      }
+      if (game.bossStarted) {
+        if (game.state !== 'upgrade') { try { B.update(sdt); } catch (e) { if (!game._bossErr) { game._bossErr = true; console.warn('[game] boss.update threw', e); } } }
+        if (game.state === 'boss' && !game.combat.st.dead) {
+          let dmg = 0;
+          try { dmg = B.hazards(p, player.radius || 0.4) || 0; } catch {}
+          if (dmg > 0) game.hurtPlayer(dmg, B.root ? B.root.position.x : A.center.x, B.root ? B.root.position.z : A.center.z);
+          // arena boundary
+          const dx = p.x - A.center.x, dz = p.z - A.center.z, d = Math.hypot(dx, dz), R = A.radius - 0.6;
+          if (d > R && d < R + 6) { p.x = A.center.x + (dx / d) * R; p.z = A.center.z + (dz / d) * R; character.root.position.x = p.x; character.root.position.z = p.z; }
+        }
+        if (game.state === 'boss' && B.alive === false && game.bossLanded && !game._bossDeadSeen) { game._bossDeadSeen = true; onBossDied(); }
+      }
+      if (A && (game.state === 'boss' || game.state === 'victory')) {
+        const wallA = game.bossStarted ? (game.state === 'victory' ? 0.4 : 1) : 0.55 + 0.25 * Math.sin(t * 2);
+        decals.add(A.center.x, heightAt(A.center.x, A.center.z) + 0.08, A.center.z, A.radius, 4, 2.4, 1.3, 0.45, wallA, 0, 0.012);
+      }
+    }
+    if (!game.bossStarted) game._bossDeadSeen = false;
+
+    particles.update(sdt > 0 ? sdt : 0);
+    trail.update(gdt);
+    decals.end(t); crescents.end();
+    if (world.setGrassInteraction) { try { world.setGrassInteraction(game.enemies.grass); } catch {} }
+    game.ui.update(dt);
+  };
+
+  game.stepSim = (frames) => window.__game?.step(frames);
+  game.selfTest = () => runSelfTest(game);
+  game.info = () => {
+    let calls = 0;
+    group.traverseVisible((o) => { if (o.isMesh || o.isPoints) calls++; });
+    if (game.boss && game.boss.root && game.boss.root.visible) game.boss.root.traverseVisible((o) => { if (o.isMesh) calls++; });
+    return { state: game.state, seed: game.seed, enemies: game.enemies.aliveCount, shards: game.shards.count(), calls, particles: particles.live, run: { ...game.run, blessings: game.run.blessings.map((b) => b.id) }, hp: game.combat.st.hp, lit: game.lanterns.litCount() };
+  };
+
+  // ---------------- boot
+  if (explore) {
+    // pure exploration captures: no title, no enemies, no HUD, nothing of the game layer visible,
+    // and the knight/camera left exactly as the locomotion scenarios set them up
+    game.setVisible(false);
+    setState('playing');
+  } else {
+    game.setVisible(true);
+    game.startRun({ title: true, seed: game.seed });
+  }
+  if (typeof window !== 'undefined') window.__rkGame = game;
+  return game;
+}
