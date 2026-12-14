@@ -80,7 +80,8 @@ export function createLanterns(game) {
   const myCols = fromWorld ? [] : list.map((l) => ({ x: l.pos.x, z: l.pos.z, r: 0.6, game: true }));
 
   // light pillar beacons (one instanced draw)
-  const beamGeo = new THREE.CylinderGeometry(0.5, 0.9, 1, 12, 1, true); beamGeo.translate(0, 0.5, 0);
+  // soft volumetric cone: narrow at the flame, opening upward; edges and height fade smoothly
+  const beamGeo = new THREE.CylinderGeometry(1.0, 0.16, 1, 28, 6, true); beamGeo.translate(0, 0.5, 0);
   const aB = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 2), 2).setUsage(THREE.DynamicDrawUsage);
   beamGeo.setAttribute('aB', aB);
   const beamMat = new THREE.ShaderMaterial({
@@ -91,11 +92,12 @@ export function createLanterns(game) {
     fragmentShader: /* glsl */ `uniform float uTime; varying vec2 vB; varying float vY; varying vec3 vN; varying vec3 vW;
       void main(){
         vec3 V = normalize(cameraPosition - vW);
-        float edge = pow(abs(dot(normalize(vN), V)), 1.5);
-        float fall = (1.0 - vY) * (1.0 - vY) * smoothstep(0.0, 0.04, vY);
-        float flick = 0.85 + 0.15 * sin(uTime * 3.0 + vY * 20.0 - uTime * 4.0);
-        vec3 c = mix(vec3(2.2, 1.45, 0.5), vec3(2.6, 1.9, 1.0), vB.y);
-        gl_FragColor = vec4(c, edge * fall * vB.x * flick);
+        float ndv = abs(dot(normalize(vN), V));
+        float edge = ndv * ndv * ndv * (3.0 - 2.0 * ndv);           // feathered silhouette
+        float fall = exp(-vY * 3.2) * smoothstep(0.0, 0.12, vY) * (1.0 - smoothstep(0.6, 1.0, vY));
+        float streak = 0.75 + 0.25 * sin(vY * 9.0 - uTime * 1.6 + vN.x * 5.0 + vN.z * 3.0);
+        vec3 c = mix(vec3(2.2, 1.45, 0.5), vec3(2.6, 1.9, 1.0), vB.y) * mix(1.2, 0.7, vY);
+        gl_FragColor = vec4(c, edge * fall * vB.x * streak * 0.8);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
@@ -177,8 +179,8 @@ export function createLanterns(game) {
     list.forEach((l, i) => {
       const want = l.lit ? 0.35 : avail ? 1.0 : 0.18;
       l.beam = (l.beam ?? want) + (want - (l.beam ?? want)) * Math.min(1, dt * 3);
-      const h = l.lit ? 14 : avail ? 38 : 22;
-      bm.makeScale(l.lit ? 0.6 : 1, h, l.lit ? 0.6 : 1); bm.setPosition(l.pos.x, l.pos.y + 0.1, l.pos.z);
+      const h = l.lit ? 10 : avail ? 30 : 18, wr = l.lit ? 1.4 : avail ? 2.2 : 1.5;
+      bm.makeScale(wr, h, wr); bm.setPosition(l.pos.x, l.pos.y + (l.lit ? 1.6 : 0.4), l.pos.z);
       beams.setMatrixAt(i, bm);
       aB.array[i * 2] = l.beam * (l.lit ? 0.5 : 0.4); aB.array[i * 2 + 1] = l.lit ? 1 : 0;
     });

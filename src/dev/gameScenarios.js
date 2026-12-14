@@ -74,7 +74,30 @@ export const gameScenarios = {
       g.cam.setOrbit(g.player.yaw + Math.PI - 0.45, 0.26, true);
     },
     script: (t) => ({ attack: (t > 0.5 && t < 0.6) || (t > 0.85 && t < 0.95) || (t > 1.2 && t < 1.3) }),
-    captures: [{ at: 1.0, name: 'combat' }, { at: 1.48, name: 'combat_heavy' }],
+    captures: [{ at: 1.15, name: 'combat' }, { at: 1.62, name: 'combat_heavy' }],
+  },
+  finisher: {
+    desc: 'Full combo on a tough wraith, then the 4th input: the finisher (처단) with slow-mo, shock crescent and ring.',
+    setup: (g) => {
+      prep(g, 9);
+      const e = place(g, 0, 0.0, 2.0); e.maxHp = e.hp = 140;
+      place(g, 0, 1.25, 3.6, { strafe: 1 });
+      place(g, 1, -0.5, 5.5);
+      g.cam.setOrbit(g.player.yaw + Math.PI - 0.95, 0.2, true);
+    },
+    script: (t) => ({ attack: [0.3, 0.7, 1.05, 1.5].some((k) => t > k && t < k + 0.08) }),
+    captures: [{ at: 1.42, name: 'finisher_ready' }, { at: 2.12, name: 'finisher' }, { strip: [1.5, 2.6, 6], name: 'finisher_strip' }],
+  },
+  perfect_dodge: {
+    desc: 'Roll into a wraith strike at the last moment: perfect dodge (간파) slow-mo, jade afterimage, counter prompt.',
+    setup: (g) => {
+      prep(g, 13);
+      place(g, 0, 0.0, 2.2, { state: 'windup', t: -0.25, token: false });
+      place(g, 0, 1.3, 4.0);
+      g.cam.setOrbit(g.player.yaw + Math.PI + 0.7, 0.22, true);
+    },
+    script: (t) => ({ dodge: t > 0.62 && t < 0.7, move: { x: t > 0.55 && t < 0.75 ? -0.9 : 0, y: t > 0.55 && t < 0.75 ? 0.4 : 0 } }),
+    captures: [{ at: 0.5, name: 'windup' }, { at: 0.86, name: 'perfect_dodge' }, { at: 1.25, name: 'counter_ready' }],
   },
   combo: {
     desc: 'Motion strip of the 3-hit combo (slash ribbon, hit-stop, knockback, dissolve).',

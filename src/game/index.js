@@ -64,6 +64,38 @@ export async function createGame(ctx, deps) {
     },
   };
   game.trail = trail;
+  // short slow-motion (scale of sim time, real seconds); never shortens a stronger slow already running
+  game.slow = (scale, seconds) => {
+    if (game.slowT > 0 && game.timeScale <= scale && game.slowT >= seconds) return;
+    game.timeScale = Math.min(scale, game.slowT > 0 ? game.timeScale : 1); game.slowT = Math.max(game.slowT, seconds);
+  };
+  // camera punch-in for the finisher: setFraming when the camera has it (and the boss framing is
+  // not active), else a brief offset on the live tuning (applied each frame, removed the next)
+  const punch = { t: 0, dur: 0, amt: 0, applied: null, framing: false };
+  game.camPunch = (amt = 1, dur = 0.35) => {
+    punch.t = dur; punch.dur = dur; punch.amt = amt;
+    if (cam && typeof cam.setFraming === 'function') {
+      if (bossCam.on) return;
+      try { cam.setFraming({ dist: 3.0, lift: 0, fov: 45, lookHeight: 1.3 }, 0.06); punch.framing = true; } catch {}
+    }
+  };
+  function unapplyPunch() {
+    const T = cam && cam.tuning;
+    if (punch.applied && T) for (const k in punch.applied) T[k] -= punch.applied[k];
+    punch.applied = null;
+  }
+  function applyPunch(dt) {
+    if (punch.t <= 0) return;
+    punch.t -= dt;
+    if (punch.framing) {
+      if (punch.t <= 0) { punch.framing = false; try { if (!bossCam.on) cam.setFraming(null, 0.45); } catch {} }
+      return;
+    }
+    const T = cam && cam.tuning; if (!T) return;
+    const w = clamp(punch.t / punch.dur, 0, 1) * punch.amt;
+    punch.applied = { fovWalk: -10 * w, fovRun: -10 * w, distWalk: -0.9 * w, distRun: -1.1 * w };
+    for (const k in punch.applied) T[k] += punch.applied[k];
+  }
   game.enemies = createEnemies(game, cap);
   game.shards = createShards(game);
   game.lanterns = createLanterns(game);
@@ -333,7 +365,6 @@ export async function createGame(ctx, deps) {
     game.audio.play('boss');
     game.ui.flash(0.5, 1.2, '#ffd9a8');
     events.emit('cam:shake', { amount: 0.5 });
-    game.ui.toast('일식의 수호자', 'Guardian of the Eclipse', 3.2, true);
     let p;
     try { p = game.boss.spawn(); } catch (e) { console.warn('[game] boss.spawn failed', e); }
     if (game.boss.isFallback) events.emit('boss:spawned', { boss: game.boss });
@@ -467,10 +498,13 @@ export async function createGame(ctx, deps) {
     }
     if (!game.bossStarted) game._bossDeadSeen = false;
     updateVictory(dt);
+    unapplyPunch();
     updateBossCam(dt);
+    applyPunch(dt);
 
     particles.update(sdt > 0 ? sdt : 0);
     trail.update(gdt);
+    decals.setHole(player.position.x, player.position.z, 0.95);
     decals.end(t); crescents.end();
     if (world.setGrassInteraction) { try { world.setGrassInteraction(updateGrass(dt)); } catch {} }
     game.ui.update(dt);
@@ -520,17 +554,17 @@ export async function createGame(ctx, deps) {
     }
     const fighting = (a && da < 49) || game.combat.st.atk >= 0 || (game.state === 'boss' && game.bossStarted);
     fightW = clamp(fightW + (fighting ? dt * 3 : -dt * 1.2), 0, 1);
-    if (fightW > 0.01) { const g = grassPool[0]; g.x = p.x; g.y = p.y; g.z = p.z; g.r = 1.5 + 1.3 * fightW; grassList.push(g); }
+    if (fightW > 0.01) { const g = grassPool[0]; g.x = p.x; g.y = p.y; g.z = p.z; g.r = 1.5 + 0.5 * fightW; grassList.push(g); }
     if (w) {
-      const f = w.variant === 1 ? 2.4 : 1.0, g = grassPool[grassList.length];
-      g.x = w.x + Math.sin(w.yaw) * f; g.y = w.y; g.z = w.z + Math.cos(w.yaw) * f; g.r = w.variant === 1 ? 2.8 : 2.2; grassList.push(g);
+      const f = w.variant === 1 ? 2.4 : 1.35, g = grassPool[grassList.length];
+      g.x = w.x + Math.sin(w.yaw) * f; g.y = w.y; g.z = w.z + Math.cos(w.yaw) * f; g.r = w.variant === 1 ? 2.3 : 1.75; grassList.push(g);
       pushWraith(a === w ? b : a);
     } else { pushWraith(a); pushWraith(b); }
     return grassList;
   }
   function pushWraith(e) {
     if (!e || grassList.length >= 3) return;
-    const g = grassPool[grassList.length]; g.x = e.x; g.y = e.y; g.z = e.z; g.r = 1.25 + 0.45 * e.rise; grassList.push(g);
+    const g = grassPool[grassList.length]; g.x = e.x; g.y = e.y; g.z = e.z; g.r = 0.95 + 0.3 * e.rise; grassList.push(g);
   }
 
   game.stepSim = (frames) => window.__game?.step(frames);

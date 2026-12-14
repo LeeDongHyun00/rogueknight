@@ -307,9 +307,13 @@ export function createEnemies(game, maxAlive) {
       if (deco && e.state === 'windup') {
         const k = clamp(e.t / e.def.windup, 0, 1), sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
         const ty = g + 0.08;
-        if (e.variant === V_MELEE) deco.add(e.x + sy * 1.0, ty, e.z + cy * 1.0, 1.45, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13);
+        if (e.variant === V_MELEE) deco.add(e.x + sy * 1.35, ty, e.z + cy * 1.35, 1.25, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13);
         else if (e.variant === V_LUNGE) { deco.add(e.x + sy * 1.6, ty, e.z + cy * 1.6, 1.05, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13); deco.add(e.x + sy * 3.3, ty, e.z + cy * 3.3, 1.2, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13); }
-        else deco.add(e.x, g + 0.34, e.z, 0.9 + 0.3 * k, 1, 2.6, 0.18, 0.05, 0.6 + 0.4 * k, 0, 0.1);
+        else {
+          // archers: a red ring at the feet and a dotted aim line along the shot
+          deco.add(e.x, g + 0.34, e.z, 0.9 + 0.3 * k, 1, 2.6, 0.18, 0.05, 0.6 + 0.4 * k, 0, 0.1);
+          for (let j = 1; j <= 3; j++) { const dd = 0.4 + j * 1.55 * (0.5 + 0.5 * k); deco.add(e.x + sy * dd, ty, e.z + cy * dd, 0.42, 3, 3.2, 0.22, 0.05, (0.45 + 0.55 * k) * (1.1 - j * 0.2), k, 0.2); }
+        }
       }
       // trailing smoke from the hem, sparks from the eye during wind-up
       e.smokeT -= dt;

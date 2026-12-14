@@ -11,7 +11,7 @@ export async function runSelfTest(game) {
   const step = (n) => G.step(n);
   const stepUntil = async (fn, maxFrames, chunk = 10) => { for (let i = 0; i < maxFrames; i += chunk) { if (fn()) return true; step(chunk); await null; } return !!fn(); };
   const evs = {};
-  const names = ['enemy:killed', 'shard:collected', 'level:up', 'upgrade:chosen', 'lantern:lit', 'boss:spawned', 'boss:died', 'player:damaged', 'player:died', 'game:state', 'hitstop'];
+  const names = ['enemy:killed', 'shard:collected', 'level:up', 'upgrade:chosen', 'lantern:lit', 'boss:spawned', 'boss:died', 'player:damaged', 'player:died', 'game:state', 'hitstop', 'player:finisher', 'player:execute', 'player:perfectDodge'];
   const offs = names.map((n) => game.events.on(n, (d) => { (evs[n] = evs[n] || []).push(d); }));
   const wasVisible = game.visible;
   const prevDirector = game.directorOn;
@@ -71,6 +71,68 @@ export async function runSelfTest(game) {
     ok('enemy hits damage the knight', game.combat.st.hp < hp1 && (evs['player:damaged'] || []).length > 0, `${hp1} -> ${game.combat.st.hp}`);
     step(50);
 
+    // ---- finisher: the 4th input after a landed full combo
+    const C = game.combat, cst = C.st;
+    const placeFoe = (d, hpMul = 1) => {
+      const q = player.position, yx = Math.sin(player.yaw), yz = Math.cos(player.yaw);
+      const w = game.enemies.spawn(0, q.x + yx * d, q.z + yz * d, 1);
+      Object.assign(w, { state: 'circle', t: 0, rise: 1, dissolve: 0, attackCd: 99 });
+      w.maxHp = Math.round(w.maxHp * hpMul); w.hp = w.maxHp;
+      return w;
+    };
+    step(30);
+    const tank = placeFoe(1.9, 40);
+    const finN0 = (evs['player:finisher'] || []).length;
+    input.setScript((t) => ({ attack: Math.floor(t * 8) % 2 === 0 }));
+    await stepUntil(() => (evs['player:finisher'] || []).length > finN0 && cst.atk < 0, 420, 4);
+    input.setScript(() => ({}));
+    const finEv = (evs['player:finisher'] || [])[finN0];
+    ok('full combo -> 4th input finisher lands', finEv && finEv.kind === 'combo' && cst.finLanded, `kind=${finEv && finEv.kind} landed=${cst.finLanded} clip=${C.finisherClip} hp=${tank.hp.toFixed(0)}/${tank.maxHp}`);
+    const bigStop = (evs.hitstop || []).some((h) => h.seconds >= 0.1);
+    ok('finisher hit-stop + slow-mo', bigStop, `hitstops=${(evs.hitstop || []).map((h) => h.seconds).join(',')}`);
+    tank.hp = 1; game.enemies.damage(tank, 5, player.position.x, player.position.z, 0);
+    step(90);
+
+    // ---- finisher: execution of a staggered low-HP wraith
+    const ex = placeFoe(2.0, 1);
+    Object.assign(ex, { state: 'stagger', t: 0, staggerDur: 9 });
+    ex.hp = Math.floor(ex.maxHp * 0.3);
+    step(2);
+    const readyExec = C.finisherReady && C.finisherKind === 'execute';
+    const exN0 = (evs['player:execute'] || []).length;
+    input.setScript((t) => ({ attack: t < 0.05 }));
+    await stepUntil(() => !ex.alive || ex.state === 'dying', 120, 2);
+    input.setScript(() => ({}));
+    ok('finisher executes a staggered low-HP wraith', readyExec && (evs['player:execute'] || []).length > exN0, `ready=${readyExec} state=${ex.state}`);
+    step(90);
+
+    // ---- dodge follows the stick (camera-relative), not the facing
+    player.faceYaw(0, Infinity); step(4);
+    const d0 = player.position.clone();
+    const hd = game.cam.yaw + Math.PI;
+    const wantYaw = Math.atan2(-Math.cos(hd), Math.sin(hd)); // stick right (x=1, y=0)
+    input.setScript((t) => ({ move: { x: 1, y: 0 }, dodge: t > 0.02 && t < 0.08 }));
+    step(30);
+    input.setScript(() => ({}));
+    const mv = player.position.clone().sub(d0);
+    const mvYaw = Math.atan2(mv.x, mv.z), err = Math.abs(Math.atan2(Math.sin(mvYaw - wantYaw), Math.cos(mvYaw - wantYaw)));
+    ok('dodge rolls along the input direction', Math.hypot(mv.x, mv.z) > 1.5 && err < 0.4, `dist=${Math.hypot(mv.x, mv.z).toFixed(2)} err=${err.toFixed(2)}`);
+    step(60);
+
+    // ---- perfect dodge: slow-mo + counter finisher window
+    input.setScript((t) => ({ dodge: t < 0.05 }));
+    step(3);
+    const pd0 = (evs['player:perfectDodge'] || []).length;
+    const hpPd = cst.hp;
+    const absorbed = !game.hurtPlayer(10, player.position.x + 1, player.position.z);
+    step(1);
+    ok('perfect dodge: slow-mo + counter finisher window', absorbed && cst.hp === hpPd && (evs['player:perfectDodge'] || []).length > pd0 && game.timeScale < 0.9 && C.finisherKind === 'counter',
+      `absorbed=${absorbed} ts=${game.timeScale.toFixed(2)} kind=${C.finisherKind} perfectT=${cst.perfectT.toFixed(2)}`);
+    input.setScript(() => ({}));
+    step(140);
+    ok('counter window expires', !C.finisherReady, `kind=${C.finisherKind}`);
+    game.enemies.clear();
+
     // ---- lanterns
     const L = game.lanterns;
     game.shards.clear(); // floating lantern shards would push us over the threshold
@@ -113,6 +175,21 @@ export async function runSelfTest(game) {
     await stepUntil(() => B.hp < bossHp0, 240, 6);
     ok('sword damages the boss', B.hp < bossHp0, `${bossHp0} -> ${B.hp}`);
     input.setScript(() => ({}));
+    // ---- boss stagger window -> finisher
+    step(40);
+    for (let i = 0; i < 12 && B.state !== 'stagger' && B.alive !== false; i++) { try { B.takeDamage(B.maxHp * 0.05, player.position); } catch {} step(2); }
+    step(2);
+    const bossReady = C.finisherReady && C.finisherKind === 'boss';
+    const hpS = B.hp;
+    const bf0 = (evs['player:finisher'] || []).length;
+    const hs2 = B.hurtSpheres()[0];
+    const toB2 = Math.atan2(hs2.center.x - player.position.x, hs2.center.z - player.position.z);
+    player.faceYaw(toB2, Infinity);
+    input.setScript((t) => ({ attack: t < 0.05 }));
+    await stepUntil(() => cst.atk < 0 && (evs['player:finisher'] || []).length > bf0, 160, 4);
+    input.setScript(() => ({}));
+    const bfe = (evs['player:finisher'] || [])[bf0];
+    ok('boss stagger window -> finisher deals big damage', bossReady && bfe && bfe.kind === 'boss' && hpS - B.hp >= 60, `state=${B.state} ready=${bossReady} kind=${bfe && bfe.kind} dmg=${(hpS - B.hp).toFixed(0)}`);
     for (let i = 0; i < 120 && B.alive !== false && game.state === 'boss'; i++) { try { B.takeDamage(B.maxHp * 0.12, player.position); } catch {} step(12); }
     await stepUntil(() => game.state === 'victory', 400, 10);
     ok('boss death -> victory', game.state === 'victory', `${game.state} hp=${B.hp} alive=${B.alive}`);

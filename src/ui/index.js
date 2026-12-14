@@ -19,6 +19,7 @@ export function createUI(game) {
   const hud = h('div', 'rk-hud rk-hide');
   const vig = h('div', 'rk-vig'), flashEl = h('div', 'rk-flash'), desat = h('div', 'rk-desat');
   root.append(desat, vig, hud, flashEl);
+  const isTouchDev = (navigator.maxTouchPoints || 0) > 0 || matchMedia('(pointer: coarse)').matches;
   const tl = h('div', 'rk-tl');
   const lv = h('div', 'rk-lv', '<b>1</b><i>LV</i>');
   const bars = h('div', 'rk-bars');
@@ -36,7 +37,10 @@ export function createUI(game) {
   const marker = h('div', 'rk-marker rk-hide', '<i class="a"></i><i class="d"></i><span class="m"></span>');
   const prompt = h('div', 'rk-prompt ko rk-hide');
   const toastEl = h('div', 'rk-toast rk-hide');
-  hud.append(tl, tr, boss, marker, prompt, toastEl);
+  const fin = h('div', 'rk-fin rk-hide', '<span class="k">J</span><span class="ko">처단</span><span class="en">Finisher</span>');
+  const callEl = h('div', 'rk-call');
+  hud.append(tl, tr, boss, marker, prompt, toastEl, fin, callEl);
+  let atkBtn = null;
   const dmgLayer = h('div', '');
   hud.append(dmgLayer);
   const q = (el, s) => el.querySelector(s);
@@ -52,7 +56,7 @@ export function createUI(game) {
 
   // ---------------- screens
   let screen = null;
-  const isTouch = (navigator.maxTouchPoints || 0) > 0 || matchMedia('(pointer: coarse)').matches;
+  const isTouch = isTouchDev;
   function clearScreen() { if (screen) { const s = screen; s.classList.add('rk-hide'); setTimeout(() => s.remove(), 700); screen = null; } }
 
   function showTitle(onStart) {
@@ -119,11 +123,12 @@ export function createUI(game) {
     const bl = data.blessings.length
       ? data.blessings.map((b) => `<span class="s"><b>${b.glyph}</b><span class="ko">${b.ko}${b.n > 1 ? ` ${'Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ'.split(' ')[b.n - 1]}` : ''}</span></span>`).join('')
       : '<span class="none ko">받은 축복 없음</span>';
-    s.innerHTML = `<div class="rk-res ${win ? '' : 'def'}">
-      <h2 class="ko">${win ? '일식이 걷혔다' : '쓰러졌다'}</h2><span class="en">${win ? 'The eclipse is broken' : 'You have fallen'}</span>
+    s.classList.toggle('win', win);
+    s.innerHTML = `${win ? '<div class="rk-dawn"><i class="rays"></i><i class="disc"></i><i class="crack"></i></div>' : ''}<div class="rk-res ${win ? 'win' : 'def'}">
+      <h2 class="ko">${win ? '일식이 걷혔다' : '쓰러졌다'}</h2><span class="en">${win ? 'The eclipse is broken · light returns' : 'You have fallen'}</span>
       <div class="rk-grid"><div><b>${fmtTime(data.time)}</b><span class="ko">시간</span></div><div><b>${data.kills}</b><span class="ko">처치</span></div><div><b>${data.shards}</b><span class="ko">빛 조각</span></div><div><b>${data.level}</b><span class="ko">레벨</span></div></div>
       <div class="bl">${bl}</div>
-      <button class="rk-btn focus"><span class="ko">다시 도전</span><span class="en">Retry</span></button></div>`;
+      <button class="rk-btn focus"><span class="ko">${win ? '새 여정' : '다시 도전'}</span><span class="en">${win ? 'New run' : 'Retry'}</span></button></div>`;
     q(s, '.rk-btn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); const cb = retryCb; retryCb = null; cb?.(); });
     root.appendChild(s); screen = s;
     hud.style.opacity = '0.3';
@@ -137,12 +142,19 @@ export function createUI(game) {
     toastEl.classList.toggle('low', !!low);
     toastEl.classList.remove('rk-hide'); toastT = dur;
   }
+  // short centre callout (perfect dodge / execution): pops in, drifts up, fades (CSS animation)
+  function callout(ko, en, kind = '') {
+    callEl.innerHTML = `<span class="ko">${ko}</span>${en ? `<span class="en">${en}</span>` : ''}`;
+    callEl.className = 'rk-call';
+    void callEl.offsetWidth;
+    callEl.className = `rk-call on ${kind}`;
+  }
   function flash(strength = 0.6, decay = 3, color = '#fff4dc') { flashA = Math.max(flashA, strength); flashDecay = decay; flashEl.style.background = color; }
 
   // ---------------- cached HUD state
   const C = {};
   const set = (k, v, fn) => { if (C[k] !== v) { C[k] = v; fn(v); } };
-  let lagHp = 1, lagBoss = 1, shownLevel = 1;
+  let lagHp = 1, lagBoss = 1, shownLevel = 1, bossLayoutT = 0;
   let blessKey = '';
 
   function setState(s) {
@@ -174,7 +186,8 @@ export function createUI(game) {
     // HP
     const hpK = Math.max(0, cb.hp) / stats.maxHp;
     set('hp', Math.round(hpK * 1000), () => { hpF.style.transform = `scaleX(${hpK})`; hpBar.classList.toggle('low', hpK < 0.3); });
-    lagHp = Math.max(hpK, lagHp - dt * 0.6); if (lagHp < hpK) lagHp = hpK;
+    // damage trail: drains faster the larger the gap, and snaps away on death
+    lagHp = hpK <= 0 || st === 'defeat' ? hpK : Math.max(hpK, lagHp - dt * (0.6 + 2.5 * (lagHp - hpK))); if (lagHp < hpK) lagHp = hpK;
     set('hpLag', Math.round(lagHp * 500), () => { hpLag.style.transform = `scaleX(${lagHp})`; });
     set('hpN', `${Math.ceil(Math.max(0, cb.hp))} / ${stats.maxHp}`, (v) => { hpN.textContent = v; });
     const xpK = run.xp / Math.max(1, game.xpNeed());
@@ -228,14 +241,40 @@ export function createUI(game) {
       }
     }
 
+    // finisher available: key prompt on desktop, glowing attack button on touch
+    const finOn = !!(game.combat && game.combat.finisherReady) && (st === 'playing' || st === 'boss');
+    set('fin', finOn, (v) => {
+      const touch = game.input.device === 'touch' || (isTouchDev && game.input.device !== 'keyboard' && game.input.device !== 'gamepad');
+      fin.classList.toggle('rk-hide', !v || touch);
+      if (!atkBtn || !atkBtn.isConnected) atkBtn = document.querySelector('.rk-btn[data-action="attack"]');
+      if (atkBtn) atkBtn.classList.toggle('rk-finglow', v);
+      if (v) q(fin, '.k').textContent = game.input.device === 'gamepad' ? 'X' : 'J';
+    });
+
     // boss bar
     const B = game.bossActiveOrDying();
     const showBoss = !!B && game.bossFightOn;
-    set('bossOn', showBoss, (v) => { boss.classList.toggle('rk-hide', !v); hud.classList.toggle('bossfight', v); });
+    set('bossOn', showBoss, (v) => { boss.classList.toggle('rk-hide', !v); hud.classList.toggle('bossfight', v); bossLayoutT = 0; });
     if (showBoss) {
+      // keep the boss bar clear of the knight's bars at every HUD scale: it spans the free space to
+      // the right of the top-left block (the objective column is hidden during the fight)
+      bossLayoutT -= dt;
+      if (bossLayoutT <= 0) {
+        bossLayoutT = 0.5;
+        const W = innerWidth, portrait = W < 640 && innerHeight > W;
+        if (portrait) { boss.style.left = ''; boss.style.width = ''; boss.style.transform = ''; }
+        else {
+          const tlR = tl.getBoundingClientRect().right, pad = Math.max(12, W * 0.022);
+          const left = tlR + Math.max(24, W * 0.03), right = W - pad;
+          const w = Math.min(620, right - left);
+          boss.style.width = `${Math.max(160, w).toFixed(0)}px`;
+          boss.style.left = `${(left + (right - left - w) / 2).toFixed(0)}px`;
+          boss.style.transform = 'none';
+        }
+      }
       const k = Math.max(0, B.hp) / Math.max(1, B.maxHp);
       set('bossHp', Math.round(k * 1000), () => { bossF.style.transform = `scaleX(${k})`; });
-      lagBoss = Math.max(k, lagBoss - dt * 0.35);
+      lagBoss = k <= 0 || st === 'victory' ? k : Math.max(k, lagBoss - dt * (0.35 + 2 * (lagBoss - k)));
       set('bossLag', Math.round(lagBoss * 500), () => { bossLag.style.transform = `scaleX(${lagBoss})`; });
     } else lagBoss = 1;
 
@@ -293,7 +332,7 @@ export function createUI(game) {
 
   return {
     root,
-    setState, update, toast, flash,
+    setState, update, toast, flash, callout,
     hurtPulse(k = 0.7) { vigA = Math.max(vigA, k); },
     damageNumber(x, y, z, amount, crit, dot, target = null) {
       const n = nums[numI]; numI = (numI + 1) % nums.length;

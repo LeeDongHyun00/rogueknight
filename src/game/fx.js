@@ -122,27 +122,31 @@ export function createTrail(ctx, samples = 26, sub = 3) {
   const aPos = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
   const aTa = new THREE.BufferAttribute(aT, 2).setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', aPos); geo.setAttribute('aT', aTa); geo.setIndex(idx);
-  // Premultiplied blend: the ribbon both adds light and partly covers what is behind it, so a
-  // saturated gold arc still reads against bright barley (pure additive washes out there).
-  const mat = premulBlend(THREE, new THREE.ShaderMaterial({
-    uniforms: { uHot: { value: new THREE.Color(2.1, 1.5, 0.7) }, uGold: { value: new THREE.Color(1.5, 0.66, 0.1) }, uEmber: { value: new THREE.Color(0.95, 0.13, 0.025) }, uJade: { value: new THREE.Color(0.2, 1.3, 0.75) }, uHeavy: { value: 0 }, uFade: { value: 1 } },
+  // Additive crescent ribbon: jade-white core, gold outer edge. The inner edge recedes with age so
+  // the ribbon reads as a crescent that thins toward its tail.
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uCore: { value: new THREE.Color(0.95, 1.7, 1.35) }, uGold: { value: new THREE.Color(2.6, 1.45, 0.32) }, uJade: { value: new THREE.Color(0.1, 0.85, 0.55) }, uHeavy: { value: 0 }, uFade: { value: 1 } },
     vertexShader: /* glsl */ `attribute vec2 aT; varying vec2 vT; void main(){ vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uHot, uGold, uEmber, uJade; uniform float uHeavy, uFade; varying vec2 vT;
+      uniform vec3 uCore, uGold, uJade; uniform float uHeavy, uFade; varying vec2 vT;
       void main(){
         float age = clamp(vT.x, 0.0, 1.0);
         float side = vT.y; // 0 inner .. 1 outer edge of the arc
-        float life = pow(1.0 - age, 1.25);
-        float body = smoothstep(0.0, 0.35, side) * (1.0 - smoothstep(0.93, 1.0, side));
-        float edge = exp(-pow((side - 0.86) / 0.07, 2.0));
-        vec3 c = mix(uEmber, uGold, smoothstep(0.05, 0.6, side) * (0.4 + 0.6 * life));
-        c = mix(c, uHot, edge * life);
-        c = mix(c, uJade, uHeavy * exp(-pow((side - 0.55) / 0.12, 2.0)) * 0.55);
-        float a = body * life * uFade;
-        gl_FragColor = vec4(c * a, a * 0.55);
+        float life = 1.0 - age;
+        // crescent: full width at the head, only the outer rim survives toward the tail
+        float inner = mix(0.0, 0.8, pow(age, 1.3));
+        float body = smoothstep(inner, inner + 0.3, side) * (1.0 - smoothstep(0.94, 1.0, side));
+        float fillK = smoothstep(inner, 1.0, side);
+        float core = exp(-pow((side - mix(0.7, 0.86, age)) / 0.085, 2.0));
+        float edge = exp(-pow((side - 0.91) / 0.045, 2.0));
+        vec3 c = uJade * (0.12 + 0.3 * fillK * fillK) * body;
+        c += uCore * core * (0.45 + 0.55 * life) * 0.8;
+        c += uGold * edge * (0.85 + 0.35 * uHeavy);
+        float a = body * pow(life, 1.2) * uFade * (0.9 + 0.3 * uHeavy);
+        gl_FragColor = vec4(c * a, 1.0);
       }`,
-    side: THREE.DoubleSide, transparent: true, depthWrite: false,
-  }));
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false; mesh.renderOrder = 7; mesh.visible = false;
   let maxAge = 0.18;
@@ -188,7 +192,7 @@ export function createTrail(ctx, samples = 26, sub = 3) {
   }
   return {
     mesh, push, update,
-    setStyle(heavy) { maxAge = heavy ? 0.24 : 0.18; mat.uniforms.uHeavy.value = heavy ? 1 : 0; },
+    setStyle(heavy) { maxAge = heavy ? 0.24 : 0.19; mat.uniforms.uHeavy.value = heavy ? 1 : 0; },
     break() { count = 0; },
     clear() { count = 0; mesh.visible = false; },
   };
@@ -204,19 +208,20 @@ export function createDecals(ctx, max = 48) {
   const aC = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aD', aD); geo.setAttribute('aC', aC);
   const mat = premulBlend(THREE, new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uHole: { value: new THREE.Vector3(0, 0, -1) } },
     vertexShader: /* glsl */ `
       attribute vec4 aD; attribute vec3 aC;
-      varying vec2 vUv; varying vec4 vD; varying vec3 vC;
+      varying vec2 vUv; varying vec4 vD; varying vec3 vC; varying vec2 vW;
       void main(){
         vUv = position.xz; vD = aD; vC = aC;
+        vW = (instanceMatrix * vec4(position, 1.0)).xz;
         vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
         // telegraph discs get a depth bias toward the camera so they read through (parted) barley
         if (aD.x > 2.5 && aD.x < 3.5) mv.xyz += normalize(-mv.xyz) * 1.15;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; varying vec2 vUv; varying vec4 vD; varying vec3 vC;
+      uniform float uTime; uniform vec3 uHole; varying vec2 vUv; varying vec4 vD; varying vec3 vC; varying vec2 vW;
       void main(){
         float d = length(vUv);
         if (d > 1.0) discard;
@@ -241,6 +246,8 @@ export function createDecals(ctx, max = 48) {
           float fill = step(d, prog) * 0.22;
           float pulse = 0.85 + 0.15 * sin(uTime * 18.0);
           float a = (edge * 0.55 + front * 0.45 + fill + 0.035) * alpha * pulse;
+          // the depth bias would draw the disc over the knight's legs: cut a soft hole around his feet
+          if (uHole.z > 0.0) a *= mix(0.12, 1.0, smoothstep(uHole.z * 0.6, uHole.z, length(vW - uHole.xy)));
           o = vec4(vC * a * 0.85, a * 0.5);
         } else {
           float r = 1.0 - th;
@@ -271,6 +278,7 @@ export function createDecals(ctx, max = 48) {
       n++;
       return true;
     },
+    setHole(x, z, r) { mat.uniforms.uHole.value.set(x, z, r); },
     end(t) {
       mesh.count = n; mesh.visible = n > 0;
       mesh.instanceMatrix.needsUpdate = true; aD.needsUpdate = true; aC.needsUpdate = true;
