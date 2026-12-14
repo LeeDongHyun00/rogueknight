@@ -16,21 +16,25 @@
 // Deterministic: depends only on camera / sun state.
 import * as THREE from 'three';
 
+// rim: rim strength; sheen: neutral rim floor (metals only, scaled by metalness);
+// fill: diffuse fill; wrap: fill wrap (0 = Lambert, 1 = flat); spec: fill glint; shade: plume self-shadow;
+// tint: runtime albedo override (plume brought to off-white so it never clips);
+// trans: thin-material back-light transmission (hair / cloth glowing warm when the sun is behind).
 const PER_MATERIAL = {
-  M_Armor: { rim: 1.0, fill: 0.55, spec: 1.6 },
-  M_Gold: { rim: 0.9, fill: 0.7, spec: 1.0 },
-  M_Cloth: { rim: 0.75, fill: 1.0, spec: 0.2 },
-  M_Plume: { rim: 1.1, fill: 0.7, spec: 0.0 },
+  M_Armor: { rim: 1.4, sheen: 0.22, fill: 0.22, wrap: 0.15, spec: 1.6, shade: 0, trans: 0 },
+  M_Gold: { rim: 1.2, sheen: 0.0, fill: 0.35, wrap: 0.2, spec: 1.2, shade: 0, trans: 0 },
+  M_Cloth: { rim: 3.5, sheen: 0.0, fill: 0.95, wrap: 0.1, spec: 0.0, shade: 0, trans: 0.05 },
+  M_Plume: { rim: 0.5, sheen: 0.0, fill: 0.4, wrap: 0.35, spec: 0.0, shade: 1, tint: 0.7, trans: 0.15 },
   M_Visor: null, // emissive only
 };
-const DEFAULT_AMT = { rim: 0.9, fill: 1.0, spec: 0.6 };
+const DEFAULT_AMT = { rim: 0.9, sheen: 0.05, fill: 0.6, wrap: 0.3, spec: 0.6, shade: 0, trans: 0 };
 
 const DEFAULTS = {
-  rimColor: [1.0, 0.72, 0.38],
-  rimIntensity: 10.0,
-  rimPower: 1.9,
-  fillColor: [0.72, 0.8, 1.0],
-  fillIntensity: 0.38,
+  rimColor: [1.0, 0.7, 0.36],
+  rimIntensity: 9.0,
+  rimPower: 2.5,
+  fillColor: [0.74, 0.8, 1.0],
+  fillIntensity: 0.4,
   fillDir: [-0.45, 0.55, 0.7],     // view space (x right, y up, +z toward the camera)
   visorEmissive: 3.0,
 };
@@ -44,6 +48,8 @@ export function createHeroLight(ctx, { world, character, camera }) {
     uHeroRimPower: { value: settings.rimPower },
     uHeroFillDir: { value: new THREE.Vector3() },
     uHeroFillColor: { value: new THREE.Color() },
+    // ?herodbg=1 rim only, 2 fill only, 3 base lighting only (no hero terms)
+    uHeroDbg: { value: Number(ctx.params && ctx.params.get && ctx.params.get('herodbg')) || 0 },
   };
 
   const patched = new Set();
@@ -60,6 +66,8 @@ export function createHeroLight(ctx, { world, character, camera }) {
     }
     const prevCompile = m.onBeforeCompile;
     const prevKey = m.customProgramCacheKey;
+    if (amt.tint && m.color) m.color.setScalar(amt.tint);
+    const F = (x) => Number(x).toFixed(3);
     m.onBeforeCompile = (sh, r) => {
       if (prevCompile) prevCompile.call(m, sh, r);
       Object.assign(sh.uniforms, U);
@@ -70,24 +78,38 @@ uniform vec3 uHeroRimColor;
 uniform float uHeroRimPower;
 uniform vec3 uHeroFillDir;
 uniform vec3 uHeroFillColor;
+uniform float uHeroDbg;
 void main() {`)
         .replace('#include <opaque_fragment>', /* glsl */`
 {
   vec3 hN = normalize(normal);
   vec3 hV = normalize(vViewPosition);
   float hNdV = clamp(dot(hN, hV), 0.0, 1.0);
-  // rim: fresnel × (normal faces the sun side, wrapped) × backlit factor
+  // RIM: fresnel × how much the normal leans toward the sun. Hue-preserving (tinted by albedo /
+  // F0, so crimson cloth gets a red-gold edge, not a grey/salmon wash) plus a neutral sheen on metal.
   float hFres = pow(1.0 - hNdV, uHeroRimPower);
-  float hSide = clamp(dot(hN, uHeroRimDir) * 0.6 + 0.55, 0.0, 1.0);
-  vec3 hRimAlb = material.diffuseColor + max(material.specularColor, vec3(0.22));
-  vec3 hRim = uHeroRimColor * (hFres * hSide * ${amt.rim.toFixed(3)}) * hRimAlb;
-  // fill: wrapped Lambert on albedo + broad glint on metals
-  float hNL = clamp(dot(hN, uHeroFillDir) * 0.6 + 0.4, 0.0, 1.0);
-  vec3 hFill = uHeroFillColor * hNL * (material.diffuseColor + material.specularColor * 0.35) * ${amt.fill.toFixed(3)};
+  float hSide = clamp(dot(hN, uHeroRimDir) * 0.7 + 0.3, 0.0, 1.0);
+  vec3 hRimAlb = material.diffuseColor * 1.5 + material.specularColor + vec3(${F(amt.sheen)} * metalnessFactor);
+  vec3 hRim = uHeroRimColor * (hFres * hSide * ${F(amt.rim)}) * hRimAlb;
+  // FILL: soft camera-side key, mostly Lambert so cloth folds and plate facets shade
+  float hNL = clamp(dot(hN, uHeroFillDir) * (1.0 - ${F(amt.wrap)}) + ${F(amt.wrap)}, 0.0, 1.0);
+  vec3 hFill = uHeroFillColor * hNL * material.diffuseColor * ${F(amt.fill)};
+  // tight, energy-normalised glint on metal (dark steel stays dark, edges catch light)
   vec3 hR = reflect(-hV, hN);
-  float hSp = pow(clamp(dot(hR, uHeroFillDir), 0.0, 1.0), mix(3.0, 40.0, 1.0 - material.roughness));
-  hFill += uHeroFillColor * hSp * material.specularColor * ${(amt.spec * 2.5).toFixed(3)};
-  outgoingLight += hRim + hFill;
+  float hPow = mix(6.0, 140.0, pow(1.0 - material.roughness, 2.0));
+  float hSp = pow(clamp(dot(hR, uHeroFillDir), 0.0, 1.0), hPow) * (hPow + 2.0) / 8.0;
+  vec3 hSpec = uHeroFillColor * min(hSp, 6.0) * material.specularColor * ${F(amt.spec)};
+#if ${amt.shade ? 1 : 0}
+  // plume: soft self-shadow — undersides and strands facing away from the light sit darker
+  vec3 hNw = inverseTransformDirection(hN, viewMatrix);
+  outgoingLight *= mix(0.55, 1.0, clamp(hNw.y * 0.5 + 0.55, 0.0, 1.0));
+#endif
+  // TRANSMISSION: thin strands / cloth glow warm when looking toward the sun through them
+  float hBack = pow(clamp(dot(-hV, uHeroRimDir), 0.0, 1.0), 3.0);
+  vec3 hTrans = uHeroRimColor * hBack * material.diffuseColor * ${F(amt.trans)} * (0.4 + 0.6 * hFres);
+  vec3 hAdd = hRim + hFill + hSpec + hTrans;
+  if (uHeroDbg > 0.5) outgoingLight = uHeroDbg < 1.5 ? hRim + hTrans : uHeroDbg < 2.5 ? hFill + hSpec : outgoingLight;
+  else outgoingLight += hAdd;
 }
 #include <opaque_fragment>`);
     };
