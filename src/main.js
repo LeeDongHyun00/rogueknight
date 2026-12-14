@@ -109,7 +109,7 @@ async function boot() {
 
   const scenarioName = params.get('shot');
   const scenario = scenarioName ? scenarios[scenarioName] : null;
-  if (scenario) { scenario.setup?.({ ctx, world, player, cam, input, character }); if (scenario.script) input.setScript(scenario.script); }
+  if (scenario) { scenario.setup?.({ ctx, world, player, cam, input, character, game }); if (scenario.script) input.setScript(scenario.script); }
 
   window.__game = {
     ready: false, fallbacks, ctx, world, player, cam, input, character, game,
