@@ -21,8 +21,8 @@ function rawHeight(x, z) {
   let h = (fbm(x * 0.011 + 3.1, z * 0.011 - 1.7, 4) - 0.5) * 7.0 * valley;
   h += Math.sin(x * 0.027 + 1.3) * 0.5 + Math.sin(z * 0.021 + 0.4) * 0.7;
   // valley walls: rocky hills to the sides
-  const wall = Math.pow(smoothstep(70, 260, side), 1.5);
-  h += wall * (16 + 22 * fbm(x * 0.007, z * 0.007 + 9.0, 3)) + wall * ridged(x * 0.022, z * 0.022, 3) * 9;
+  const wall = Math.pow(smoothstep(70, 250, side), 1.4);
+  h += wall * (22 + 30 * fbm(x * 0.007, z * 0.007 + 9.0, 3)) + wall * Math.pow(ridged(x * 0.018, z * 0.018, 4), 1.5) * 26;
   // low wooded hill behind the pavilion and rise behind the spawn
   h += smoothstep(-125, -230, z) * (7 + 9 * fbm(x * 0.012, z * 0.012, 3)) * (1 - 0.6 * smoothstep(80, 10, Math.abs(x + 25)));
   h += smoothstep(80, 260, z) * (24 + 10 * fbm(x * 0.012 + 4.0, z * 0.012, 3));

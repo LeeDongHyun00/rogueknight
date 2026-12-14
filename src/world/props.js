@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { prep, merge } from './geom.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, vnoise } from './noise.js';
+import { GLSL_ATMOS } from './atmosphere.js';
 import { PATH_Z0, PATH_Z1, PATH_HALF, pathX, PLAZA, TERRACE, BOUNDS, SPAWN } from './config.js';
 
 // ------------------------------------------------------------------ path flagstones
@@ -225,41 +226,128 @@ function pineVariant(rand, seed, detail = 1) {
   const top = curve.getPointAt(1);
   foliage.push({ c: top.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 2.3 + rand() * 0.8 });
   const fg = [];
+  // dark inner cores give the crown volume (and cast shadows on the near trees)
+  if (detail) for (const f of foliage) {
+    let g = new THREE.IcosahedronGeometry(1, 1);
+    const p = g.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      v.multiplyScalar(0.8 + 0.35 * vnoise(v.x * 2.1 + seed, v.z * 2.1 + v.y));
+      if (v.y < 0) v.y *= 0.5;
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.scale(f.r * 0.55, f.r * 0.3, f.r * 0.55);
+    g.translate(f.c.x, f.c.y, f.c.z);
+    g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); g.computeVertexNormals();
+    fg.push(g);
+  }
+  // needle-clump billboards: positions hold the pad centre, aCorner the view-space corner offset
+  const cpos = [], ccor = [], cuv = [], ccol = [], cidx = [];
   for (const f of foliage) {
-    const n = detail ? 3 + Math.floor(rand() * 2) : 1 + Math.floor(rand() * 2);
+    const n = detail ? 3 : 2;
     for (let k = 0; k < n; k++) {
-      let g = new THREE.IcosahedronGeometry(1, detail ? 1 : 0);
-      const p = g.attributes.position;
-      const v = new THREE.Vector3();
-      for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i);
-        const d = 0.8 + 0.35 * vnoise(v.x * 2.1 + seed + k, v.z * 2.1 + v.y);
-        v.multiplyScalar(d);
-        if (v.y < 0) v.y *= 0.5; // flattish underside
-        p.setXYZ(i, v.x, v.y, v.z);
+      const cx = f.c.x + (rand() - 0.5) * f.r * 0.7, cy = f.c.y + (rand() - 0.4) * f.r * 0.25, cz = f.c.z + (rand() - 0.5) * f.r * 0.7;
+      const w = f.r * (2.0 + rand() * 0.6), h = f.r * (1.05 + rand() * 0.3);
+      const rot = (rand() - 0.5) * 0.25;
+      const vu = rand() < 0.5 ? 0 : 0.5;
+      const tint = 0.8 + rand() * 0.35;
+      const base = cpos.length / 3;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const ox = (sx * w) / 2, oy = (sy * h) / 2;
+        cpos.push(cx, cy, cz);
+        ccor.push(ox * Math.cos(rot) - oy * Math.sin(rot), ox * Math.sin(rot) + oy * Math.cos(rot));
+        cuv.push(vu + (sx + 1) * 0.25, (sy + 1) * 0.5);
+        ccol.push(tint, tint, tint);
       }
-      const sx = f.r * (0.8 + rand() * 0.4);
-      g.scale(sx, f.r * 0.62, sx * (0.8 + rand() * 0.3));
-      g.translate(f.c.x + (rand() - 0.5) * f.r * 0.8, f.c.y + (rand() - 0.3) * 0.5, f.c.z + (rand() - 0.5) * f.r * 0.8);
-      if (detail) { g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); g.computeVertexNormals(); }
-      fg.push(g);
+      cidx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
+  const cards = new THREE.BufferGeometry();
+  cards.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3));
+  cards.setAttribute('aCorner', new THREE.Float32BufferAttribute(ccor, 2));
+  cards.setAttribute('uv', new THREE.Float32BufferAttribute(cuv, 2));
+  cards.setAttribute('color', new THREE.Float32BufferAttribute(ccol, 3));
+  cards.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(cpos.length).fill(0), 3));
+  cards.setIndex(cidx);
+  cards.computeBoundingSphere();
+  cards.boundingSphere.radius += 6;
   const tg = merge(trunk.map((g) => prep(g)));
-  const fgeo = merge(fg.map((g) => (detail ? prep(g) : prep(g, null, true))));
-  // vertex colour on foliage: darker underneath, warmer on top
-  const fp = fgeo.attributes.position, fn = fgeo.attributes.normal;
-  const fc = new Float32Array(fp.count * 3);
-  for (let i = 0; i < fp.count; i++) {
-    const up = fn.getY(i) * 0.5 + 0.5;
-    const n = vnoise(fp.getX(i) * 1.7, fp.getZ(i) * 1.7 + fp.getY(i));
-    const k = 0.45 + 0.55 * up;
-    const n2 = vnoise(fp.getX(i) * 6.1, fp.getZ(i) * 6.1 - fp.getY(i) * 3.0);
-    const kk = k * (0.7 + 0.6 * n2);
-    fc[i * 3] = (0.045 + 0.03 * n) * kk; fc[i * 3 + 1] = (0.07 + 0.03 * n) * kk; fc[i * 3 + 2] = (0.035 + 0.012 * n) * kk;
+  let fgeo = null;
+  if (fg.length) {
+    fgeo = merge(fg.map((g) => prep(g)));
+    const fp = fgeo.attributes.position;
+    const fc = new Float32Array(fp.count * 3);
+    for (let i = 0; i < fp.count; i++) { fc[i * 3] = 0.045; fc[i * 3 + 1] = 0.065; fc[i * 3 + 2] = 0.035; }
+    fgeo.setAttribute('color', new THREE.BufferAttribute(fc, 3));
   }
-  fgeo.setAttribute('color', new THREE.BufferAttribute(fc, 3));
-  return { trunk: tg, foliage: fgeo };
+  return { trunk: tg, foliage: fgeo, cards };
+}
+
+// canvas needle-clump texture (2 variants side by side): dense dark core, fuzzy needle edges, lighter tops
+export function needleTexture(rand) {
+  const W = 512, H = 256;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  for (let v = 0; v < 2; v++) {
+    const ox = v * 256;
+    const blobs = [];
+    for (let i = 0; i < 6; i++) blobs.push([ox + 128 + (rand() - 0.5) * 120, 128 + (rand() - 0.5) * 50 - 10, 40 + rand() * 45, 26 + rand() * 22]);
+    const inside = (x, y) => blobs.some(([bx, by, rx, ry]) => ((x - bx) / rx) ** 2 + ((y - by) / ry) ** 2 < 1);
+    g.lineCap = 'round';
+    for (let i = 0; i < 2600; i++) {
+      const x = ox + 8 + rand() * 240, y = 8 + rand() * 240;
+      if (!inside(x, y)) continue;
+      const ang = -Math.PI / 2 + (rand() - 0.5) * 2.6;
+      const L = 9 + rand() * 16;
+      const top = 1 - (y - 40) / 180;
+      const lum = Math.max(0, Math.min(1, top * 0.7 + rand() * 0.45));
+      const r = Math.round(20 + 52 * lum), gg = Math.round(30 + 58 * lum), b = Math.round(18 + 26 * lum);
+      g.strokeStyle = `rgb(${r},${gg},${b})`;
+      g.lineWidth = 1.6 + rand() * 1.4;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+const PINE_VERT_PARS = /* glsl */ `
+attribute vec2 aCorner;
+varying vec3 vSunView;
+`;
+export function makePineCardMaterial(tex, sunColor) {
+  const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSunColor = { value: sunColor };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + PINE_VERT_PARS + GLSL_ATMOS)
+      .replace('#include <normal_vertex>', '#include <normal_vertex>\nvNormal = normalize(vec3(normalize(aCorner + 1e-4) * 0.7, 0.7));\nvSunView = normalize((viewMatrix * vec4(SUN_DIR, 0.0)).xyz);')
+      .replace('#include <project_vertex>', `
+vec4 mvPosition = vec4(transformed, 1.0);
+float bbScale = 1.0;
+#ifdef USE_INSTANCING
+mvPosition = instanceMatrix * mvPosition;
+bbScale = length(instanceMatrix[0].xyz);
+#endif
+mvPosition = modelViewMatrix * mvPosition;
+mvPosition.xy += aCorner * bbScale;
+gl_Position = projectionMatrix * mvPosition;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSunView;\nuniform vec3 uSunColor;')
+      .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
+      .replace('#include <opaque_fragment>', `
+  {
+    float fs = pow(max(dot(normalize(-vViewPosition), vSunView), 0.0), 6.0);
+    outgoingLight += uSunColor * diffuseColor.rgb * fs * 1.4;
+  }
+  #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'pine-card-v1';
+  return mat;
 }
 
 export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
@@ -277,6 +365,9 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
     far.push({ x, z, s: 0.8 + rand() * 0.7 });
   }
   for (let i = 0; i < 50; i++) far.push({ x: (rand() - 0.5) * 140, z: -128 - rand() * 130, s: 0.9 + rand() * 0.6 });
+  // grove on the rise behind the spawn
+  const nBack = ctx.quality.tier === 'high' ? 70 : 25;
+  for (let i = 0; i < nBack; i++) { const x = (rand() - 0.5) * 260, z = 105 + rand() * 150; if (maskAt(x, z) < 0.3) far.push({ x, z, s: 0.85 + rand() * 0.6 }); }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion();
   const place = (spots, detail, nVar, shadow) => {
     const variants = Array.from({ length: nVar }, (_, i) => pineVariant(rand, i * 11.3 + 2 + detail * 50, detail));
@@ -286,19 +377,27 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
       const L = groups[k];
       if (!L.length) return;
       const trunk = new THREE.InstancedMesh(v.trunk, mats.bark, L.length);
-      const fol = new THREE.InstancedMesh(v.foliage, mats.pine, L.length);
+      const fol = v.foliage ? new THREE.InstancedMesh(v.foliage, mats.pine, L.length) : null;
+      const cards = new THREE.InstancedMesh(v.cards, mats.pineCard, L.length);
       L.forEach((s, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28);
         m.compose(new THREE.Vector3(s.x, heightAt(s.x, s.z) - 0.2, s.z), q, new THREE.Vector3(s.s, s.s * (0.9 + rand() * 0.25), s.s));
-        trunk.setMatrixAt(i, m); fol.setMatrixAt(i, m);
+        trunk.setMatrixAt(i, m); cards.setMatrixAt(i, m); if (fol) fol.setMatrixAt(i, m);
         if (s.x > BOUNDS.minX - 5 && s.x < BOUNDS.maxX + 5 && s.z > BOUNDS.minZ - 5 && s.z < BOUNDS.maxZ + 5) colliders.push({ x: s.x, z: s.z, r: 0.45 * s.s });
       });
       trunk.castShadow = shadow;
-      fol.castShadow = shadow && ctx.quality.tier === 'high';
-      trunk.receiveShadow = fol.receiveShadow = true;
-      trunk.computeBoundingSphere(); fol.computeBoundingSphere();
-      trunk.name = 'pine_trunk' + detail + k; fol.name = 'pine_foliage' + detail + k;
-      scene.add(trunk, fol);
+      trunk.receiveShadow = cards.receiveShadow = true;
+      cards.castShadow = false;
+      trunk.computeBoundingSphere(); cards.computeBoundingSphere();
+      trunk.name = 'pine_trunk' + detail + k; cards.name = 'pine_cards' + detail + k;
+      scene.add(trunk, cards);
+      if (fol) {
+        fol.castShadow = shadow && ctx.quality.tier === 'high';
+        fol.receiveShadow = true;
+        fol.computeBoundingSphere();
+        fol.name = 'pine_core' + detail + k;
+        scene.add(fol);
+      }
     });
   };
   place(near, 1, 3, true);

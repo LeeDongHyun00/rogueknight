@@ -47,7 +47,7 @@ function makeBarleyTexture(rand) {
       const hx = x0 + Math.sin(tilt) * (H - topY) * 0.25;
       // stem (green at the base -> ochre)
       const sg = g.createLinearGradient(0, H, 0, topY);
-      sg.addColorStop(0, hex(0x3a4226)); sg.addColorStop(0.5, hex(0x6f6232)); sg.addColorStop(1, hex(0xa88a44));
+      sg.addColorStop(0, hex(0x3a4226)); sg.addColorStop(0.5, hex(0x6f6232)); sg.addColorStop(1, hex(0x987636));
       g.strokeStyle = sg; g.lineWidth = 4.5; g.lineCap = 'round';
       g.beginPath(); g.moveTo(x0, H); g.quadraticCurveTo(x0, topY + (H - topY) * 0.4, hx, topY + headLen * Math.cos(tilt) * 0.95); g.stroke();
       // head: two rows of kernels along the spike, from base (b) toward tip
@@ -64,7 +64,7 @@ function makeBarleyTexture(rand) {
           const spread = sd * (0.10 + 0.12 * (1 - t)) + (rand() - 0.5) * 0.08;
           const ax = Math.sin(tilt + spread), ay = -Math.cos(tilt + spread);
           const L = awnLen * (0.75 + 0.35 * t);
-          g.strokeStyle = mixc(0xd9bd72, 0xf6e3a6, rand()); g.globalAlpha = 0.95; g.lineWidth = 2.2;
+          g.strokeStyle = mixc(0xc49a4c, 0xe6c274, rand()); g.globalAlpha = 0.95; g.lineWidth = 2.2;
           g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + ax * L * 0.5, py + ay * L * 0.5, px + ax * L + sd * 6, py + ay * L); g.stroke();
         }
       }
@@ -75,9 +75,9 @@ function makeBarleyTexture(rand) {
           const px = bx + dx * headLen * (t + 0.04 * (sd + 1)) + -dy * sd * 6, py = by + dy * headLen * (t + 0.04 * (sd + 1)) + dx * sd * 6;
           const r = 1 - t * 0.35;
           g.save(); g.translate(px, py); g.rotate(tilt + sd * 0.25);
-          g.fillStyle = mixc(0xc89a40, 0xecc66c, rand());
+          g.fillStyle = mixc(0xb07f34, 0xd8a84e, rand());
           g.beginPath(); g.ellipse(0, 0, 8.5 * r, 13.5 * r, 0, 0, Math.PI * 2); g.fill();
-          g.fillStyle = 'rgba(255,236,170,0.55)';
+          g.fillStyle = 'rgba(255,230,160,0.4)';
           g.beginPath(); g.ellipse(-sd * 1.5, -2, 2.2 * r, 6 * r, 0, 0, Math.PI * 2); g.fill();
           g.restore();
         }
@@ -251,8 +251,8 @@ export function createBarley(ctx, terrain) {
   const widthComp = Math.pow(1 / dens, 0.3);
   const hi = quality.tier === 'high';
   const layers = hi ? [
-    { name: 'near', size: 36, perM2: 22, segs: [0, 0.3, 0.55, 0.78, 1], crossed: true, width: 0.55, fade: [-2, -1, 11, 19], ahead: 11, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
-    { name: 'mid', size: 124, perM2: 2.4, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [9, 17, 52, 80], ahead: 50, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55 },
+    { name: 'near', size: 36, perM2: 22, segs: [0, 0.3, 0.55, 0.78, 1], crossed: true, width: 0.55, fade: [-2, -1, 12, 20], ahead: 11, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
+    { name: 'mid', size: 124, perM2: 3.0, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [10, 18, 52, 80], ahead: 50, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55 },
     { name: 'far', size: 330, perM2: 0.3, segs: [0, 0.6, 1], crossed: false, width: 1.6, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.4, aoMin: 0.75 },
   ] : [
     // mobile tiers: smaller near ring with fewer segments; mid/far thinned harder (they are cheap to lose)
@@ -301,7 +301,7 @@ export function createBarley(ctx, terrain) {
         .replace('#include <alphatest_fragment>', `
   diffuseColor.rgb *= vTint;
   diffuseColor.rgb *= mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH));
-  diffuseColor.rgb *= 0.82 + 0.85 * vGust * smoothstep(0.3, 1.0, vH);
+  diffuseColor.rgb *= 0.78 + 0.75 * vGust * smoothstep(0.3, 1.0, vH);
   diffuseColor.rgb *= mix(0.6, 1.0, vCloud);
   {
     vec2 tdx = dFdx(vMapUv * uTexSize), tdy = dFdy(vMapUv * uTexSize);

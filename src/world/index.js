@@ -10,7 +10,7 @@ import { createTerrain } from './terrain.js';
 import { createBarley } from './barley.js';
 import { createLanterns } from './lanterns.js';
 import { createPavilion } from './pavilion.js';
-import { createPath, createWalls, createRocks, createPines } from './props.js';
+import { createPath, createWalls, createRocks, createPines, needleTexture, makePineCardMaterial } from './props.js';
 import { createRidges } from './ridges.js';
 import { createParticles } from './particles.js';
 import { graniteTexture, ashlarTexture, rubbleTexture, tileTexture, dancheongTexture, barkTexture, woodTexture } from './textures.js';
@@ -40,7 +40,7 @@ function makeMaterials() {
   };
   // white lime-mortared roof ridges (양성)
   mats.roofRidge = std({ color: 0xcfc8ba, roughness: 0.85 });
-  mats.ridge.defines = { FOG_SCALE: '0.86' };
+  mats.ridge.defines = { FOG_SCALE: '0.74' };
   return mats;
 }
 
@@ -54,6 +54,7 @@ export async function createWorld(ctx) {
   const terrain = createTerrain(ctx);
   const { heightAt, terrainHeight, maskAt } = terrain;
   const mats = makeMaterials();
+  mats.pineCard = makePineCardMaterial(needleTexture(ctx.rand.fork ? ctx.rand.fork(11) : ctx.rand), new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.5));
   const colliders = [];
 
   createPath(ctx, { heightAt, terrainHeight, mats });

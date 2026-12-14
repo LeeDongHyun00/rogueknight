@@ -91,6 +91,10 @@ float worldFogAmount(vec3 wp){
   float dens = 1.0 / max(fogFar, 1.0);
   #endif
   float amt = min(1.0 - exp(-(dens * dist + heightTerm)), ${FOG.maxAmount.toFixed(3)});
+  // phase: haze reads strongest looking into the sun, thinner with the sun behind the viewer
+  vec2 hz = normalize(r.xz + vec2(1e-5));
+  float ph = 0.5 + 0.5 * dot(hz, normalize(SUN_DIR.xz));
+  amt *= mix(0.6, 1.0, ph * ph);
   #ifdef FOG_SCALE
   amt *= FOG_SCALE;
   #endif

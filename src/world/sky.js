@@ -73,8 +73,8 @@ void main(){
   float horiz = 1.0 - smoothstep(0.0, 0.22, yy);
   vec3 cloudDark = mix(STORM_DARK, STORM * 0.9, smoothstep(0.45, 0.9, cf) * 0.6 + 0.2 * lit);
   cloudDark = mix(cloudDark, cloudDark * vec3(1.15, 0.95, 0.9), horiz);
-  vec3 rim = AMBER * (0.04 + 0.45 * sunBroad + 3.0 * nearSun + 0.6 * horiz * pow(azSun, 3.0)) + ${glslVec3(lin(0x6a6f90, 0.35))} * (1.0 - azSun);
-  vec3 cloudCol = cloudDark + rim * lit * (0.35 + 0.65 * thin);
+  vec3 rim = mix(AMBER, CORONA, 0.35) * (0.03 + 0.22 * sunBroad + 3.0 * nearSun + 0.8 * horiz * pow(azSun, 3.0)) + ${glslVec3(lin(0x6a6f90, 0.35))} * (1.0 - azSun);
+  vec3 cloudCol = cloudDark + rim * pow(lit, 1.5) * (0.3 + 0.7 * thin);
   cloudCol += CORONA * 2.0 * pow(max(sunCos, 0.0), 300.0) * thin; // silver lining next to the disc
   sky = mix(sky, cloudCol, cd);
 

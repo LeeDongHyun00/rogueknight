@@ -14,7 +14,7 @@ export function createParticles(ctx, { lanternPoints = [] }) {
   for (let i = 0; i < nDrift; i++) {
     const r = rand();
     const type = r < 0.62 ? 0 : r < 0.75 ? 1 : 2; // chaff, petal, ember
-    a0.set([rand() * 44, rand() * 5, rand() * 44, type], i * 4);
+    a0.set([rand() * 44, rand() * 3.4, rand() * 44, type], i * 4);
     a1.set([rand(), type === 2 ? 0.05 + rand() * 0.05 : 0.035 + rand() * 0.04, rand() * 6.28, 0.6 + rand() * 0.8], i * 4);
   }
   for (let j = 0; j < nMotes; j++) {
@@ -49,7 +49,7 @@ export function createParticles(ctx, { lanternPoints = [] }) {
         float type = aA.w; float seed = aB.x; float size = aB.y; float ph = aB.z; float spd = aB.w;
         vec3 wp;
         if (type < 2.5) {
-          vec3 S = vec3(44.0, 5.0, 44.0);
+          vec3 S = vec3(44.0, 3.4, 44.0);
           vec3 drift = vec3(WIND_DIR.x, 0.0, WIND_DIR.y) * uTime * (1.6 + 1.4 * spd);
           drift.y = uTime * (type > 1.5 ? 0.35 : 0.05) * spd;
           vec3 p = aA.xyz + drift + vec3(sin(uTime * 0.9 * spd + ph), sin(uTime * 1.3 + ph * 2.0) * 0.5, cos(uTime * 0.7 * spd + ph)) * 0.8;

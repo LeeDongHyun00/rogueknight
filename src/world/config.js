@@ -6,7 +6,7 @@ import * as THREE from 'three';
 const deg = Math.PI / 180;
 
 // Black sun: in front of the spawn view (-Z), slightly right of centre, low in the sky.
-export const SUN_ELEV = 14.5 * deg;
+export const SUN_ELEV = 14.0 * deg;
 export const SUN_AZ = 7 * deg; // + = to the right of the spawn view (toward +X)
 export const SUN_DIR = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_ELEV), Math.sin(SUN_ELEV), -Math.cos(SUN_AZ) * Math.cos(SUN_ELEV)).normalize();
 export const SUN_ANG_RADIUS = 0.04; // radians (stylised, ~2.3 deg)
