@@ -3,9 +3,9 @@
     {
       "id": "CHAR",
       "goal": "Knight model/rig/anims matching the turnaround sheet; Blender source",
-      "best": "stub capsule",
-      "rounds": 0,
-      "status": "building"
+      "best": "CHAR r1 (ef06570)",
+      "rounds": 1,
+      "status": "r2 building (cape/skirt clipping + combat clips)"
     },
     {
       "id": "ENV",
@@ -31,9 +31,9 @@
     {
       "id": "BOSS",
       "goal": "일식의 수호자 model/anims/attacks",
-      "best": "BOSS v1 (f36fb3b)",
-      "rounds": 1,
-      "status": "r2 building (wings)"
+      "best": "BOSS r2 (86874c2)",
+      "rounds": 2,
+      "status": "r3 building (wing scale + ring hubs)"
     }
   ],
   "rounds": [
@@ -56,6 +56,26 @@
       "smoke": "build OK; additive",
       "accepted": true,
       "gap": "Wings read as a spiky starburst of identical cones; need tiered flat blade feathers along a gold arm with cream down at roots, balanced metal (one wing blows out). Secondary: halo renders as glowing orange sun instead of black disc; missing shoulder ring mechanisms; toy-like arms; flat tabard."
+    },
+    {
+      "id": "R3",
+      "track": "CHAR",
+      "candidate": "CHAR r1 (ef06570)",
+      "against": "best (MOVE r1 + stubs)",
+      "verdict": "blind pairs: candidate 12, best 0, tie 0 (high)",
+      "smoke": "18/18",
+      "accepted": true,
+      "gap": "Largest overall gap = environment missing (ENV in progress). Character-specific: navy skirt panels render through the crimson cape in back views; scabbard through skirt; visor reads as pale line not jade glow; plume stiff/stringy; idle arms A-pose."
+    },
+    {
+      "id": "R4",
+      "track": "BOSS",
+      "candidate": "BOSS r2 (86874c2)",
+      "against": "BOSS v1",
+      "verdict": "blind pairs: candidate 5, best 0 (high)",
+      "smoke": "build OK",
+      "accepted": true,
+      "gap": "Wing span only ~2x shoulders and drooping; target 5–6x, raised up/out; needs large gold ring hubs at shoulders. Halo still glowing orange instead of black void."
     }
   ],
   "open": [
