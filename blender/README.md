@@ -33,7 +33,11 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
    - Each part is its own object (`Helmet`, `Plume`, `Cape`, `Pauldrons`, `Boot_Shaft` and so on), skinned to the armature object `Knight_Rig` with an Armature modifier.
    - Symmetric parts are modelled on +X, which is the knight's left. They use a live Mirror modifier with vertex-group mirroring.
    - Smooth parts keep a live Subdivision modifier.
-2. Edit the meshes, weights, materials or actions. The actions are `Idle`, `Walk`, `Run`, `RunStop` and `RunStopR`. Each sits on its own muted NLA track so the exporter picks it up.
+2. Edit the meshes, weights, materials or actions. There are 12 actions:
+   - Locomotion: `Idle`, `Walk`, `Run`, `RunStop`, `RunStopR`.
+   - Combat: `Attack1`, `Attack2`, `Attack3`, `Dodge`, `Hit`, `Die`, `Sheathe`.
+
+   Each action sits on its own muted NLA track so the exporter picks it up.
 3. Re-export without rebuilding:
 
    ```
@@ -49,6 +53,7 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 
 - **Axes and size:** metres, Z up, feet at the origin, about 1.87 m to the top of the helmet. The knight faces **−Y** in Blender (Blender's Front view), which glTF/three.js maps to **+Z**. Blender +X is the knight's left.
 - **Materials (5):**
+  - The armor atlas also has a blade region in its top-right corner: polished steel with a faint hamon.
   - `M_Armor`: steel, lacquer, leather and jade share one atlas, with base colour, ORM and normal maps.
   - `M_Gold`: plain metallic gold.
   - `M_Cloth`: cape, scarf, skirt and trousers share one atlas. The cape's alpha cutout makes the ragged hem.
@@ -57,7 +62,11 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 - **Bones:**
   - Humanoid set: `root`, `hips`, `spine_01-03`, `neck`, `head`, `shoulder/upperarm/forearm/hand_L/R`, `thigh/shin/foot/toe_L/R`.
   - Spring chains: `cape_{L,M,R}_01-05`, `plume_01-06`, `skirt_{FL,FR,L,R,BL,BR,B}_01-02`, `tassel_01-02`. Every chain ends in an `_end` bone.
-  - Sockets: `weapon`, a child of `scabbard`. The runtime also exposes `head`.
+  - Weapon bones:
+    - `weapon` is parented to `root`. It is the sword itself, origin at the guard, and it is keyed with location and rotation in every action. Combat clips move it between the scabbard and the right hand.
+    - `grip_R` is a non-deform child of `hand_R`. Its rest pose equals the sword held in the hand, and the runtime snaps `weapon` to it while the sword is drawn.
+    - `weapon_tip` is a non-deform child of `weapon`, at the blade tip (0.68 m).
+  - The runtime exposes `sockets.weapon`, which is local +Y from the guard toward the tip, `sockets.weaponLength` and `head`.
 - **Animation:**
   - 60 fps, in place, every bone keyed on every frame.
   - Walk is authored for 1.7 m/s with a 1.0 s cycle.
@@ -65,6 +74,16 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
   - Phase 0 of both cycles is the left heel strike.
   - `RunStop` plants the left foot and `RunStopR` plants the right foot. The runtime picks one from the current run phase. Both end exactly on Idle frame 0.
   - Feet are placed with analytic IK against a stance plan, so contact points do not slide at the authored speed. The runtime scales playback rate by `speed / authoredSpeed`.
+- **Combat clips:**
+  - The clips are built with parameter poses in `combat_specs()`, using arm IK on a grip frame for one- and two-handed holds. `ATTACK_HIT` and `ATTACK_T` hold the hit times and durations.
+  - Durations and hit frames:
+    - `Attack1`: 0.70 s, draw-cut. The sword leaves the scabbard at 0.13 s and the hit is at 0.28 s.
+    - `Attack2`: 0.617 s, return cut, hit at 0.25 s.
+    - `Attack3`: 0.80 s, two-handed overhead finisher, hit at 0.36 s.
+    - `Dodge`: 0.55 s, in-place forward roll that ends in a ready stance.
+    - `Hit`: 0.35 s.
+    - `Die`: 1.6 s. The runtime holds its last frame.
+  - `Sheathe` (0.8 s) is played by the runtime as a right-arm-only layer. Its frame 0 is the low-ready carry pose, and the sword is home at 0.48 s.
 - **Spring bones:** the chains carry only a light authored motion in the clips. Cape, plume, skirt and tassel motion comes from the spring simulation in `src/player/character.js` (`CHAIN_DEFS`, `COLLIDERS`).
 
 ## Budgets (current export)
@@ -74,4 +93,5 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 | Triangles | 43.8k |
 | Materials | 5 |
 | Textures | 7 (largest 1024²) |
-| GLB size | about 4.7 MB |
+| Actions | 12 |
+| GLB size | about 6.1 MB |
