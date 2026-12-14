@@ -113,7 +113,9 @@ async function boot() {
     cam.update(dt);
     if (heroLight) heroLight.update(dt);
     input.endFrame();
+    for (let i = 0; i < frameHooks.length; i++) { try { frameHooks[i](dt, ctx.time); } catch (e) { console.error('[onFrame]', e); } }
   }
+  const frameHooks = []; // QA/dev hooks: called at the very end of every simulate() step
 
   const scenarioName = params.get('shot');
   const scenario = scenarioName ? scenarios[scenarioName] : null;
@@ -122,6 +124,7 @@ async function boot() {
   window.__game = {
     ready: false, fallbacks, ctx, world, player, cam, input, character, game,
     step(frames = 1) { for (let i = 0; i < frames; i++) simulate(FIXED_DT); post.render(FIXED_DT); return ctx.time; },
+    onFrame(fn) { frameHooks.push(fn); return () => { const k = frameHooks.indexOf(fn); if (k >= 0) frameHooks.splice(k, 1); }; },
     stats() { const i = renderer.info; return { calls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length }; },
   };
 

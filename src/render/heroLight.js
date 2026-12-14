@@ -24,14 +24,14 @@ const PER_MATERIAL = {
   M_Armor: { rim: 1.4, sheen: 0.22, fill: 0.22, wrap: 0.15, spec: 1.6, shade: 0, trans: 0 },
   M_Gold: { rim: 1.2, sheen: 0.0, fill: 0.35, wrap: 0.2, spec: 1.2, shade: 0, trans: 0 },
   M_Cloth: { rim: 3.5, sheen: 0.0, fill: 0.95, wrap: 0.1, spec: 0.0, shade: 0, trans: 0.05 },
-  M_Plume: { rim: 0.5, sheen: 0.0, fill: 0.4, wrap: 0.35, spec: 0.0, shade: 1, tint: 0.7, trans: 0.15 },
+  M_Plume: { rim: 0.3, sheen: 0.0, fill: 0.35, wrap: 0.35, spec: 0.0, shade: 1, tint: 0.62, trans: 0.1 },
   M_Visor: null, // emissive only
 };
 const DEFAULT_AMT = { rim: 0.9, sheen: 0.05, fill: 0.6, wrap: 0.3, spec: 0.6, shade: 0, trans: 0 };
 
 const DEFAULTS = {
-  rimColor: [1.0, 0.7, 0.36],
-  rimIntensity: 9.0,
+  rimColor: [1.0, 0.84, 0.6],      // gold-white corona light
+  rimIntensity: 11.0,
   rimPower: 2.5,
   fillColor: [0.74, 0.8, 1.0],
   fillIntensity: 0.4,
@@ -111,7 +111,9 @@ void main() {`)
   if (uHeroDbg > 0.5) outgoingLight = uHeroDbg < 1.5 ? hRim + hTrans : uHeroDbg < 2.5 ? hFill + hSpec : outgoingLight;
   else outgoingLight += hAdd;
 }
-#include <opaque_fragment>`);
+#include <opaque_fragment>`)
+        // hero mask for the post composite (scene target alpha 0 = knight)
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tgl_FragColor.a = 0.0;');
     };
     m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + '|heroLight:' + m.name;
     m.needsUpdate = true;
