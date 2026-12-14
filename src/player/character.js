@@ -31,7 +31,9 @@ const CHAIN_DEFS = [
   // heavy wool cape: first link pinned to the shoulders (kinematic), low drag per mass, strong damping,
   // lift limited against world-down (no flags/balloon), bend limit between links (no kinks)
   ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.35, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
-  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 24, drag: 1.5, grav: 0.8, wind: 0.8, maxAngle: 0.95, damping: 0.968 },
+  // horsehair tail: softer than the cloth so it lags and streams behind, whips on turns and swings;
+  // the bend between links is limited relative to the authored arc (no folding back on itself / flips)
+  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 19, drag: 1.3, grav: 0.85, wind: 0.9, maxAngle: 1.05, damping: 0.97, maxBendRel: 0.6 },
   ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 42, drag: 0.8, grav: 0.5, wind: 0.25, maxAngle: 0.55, damping: 0.955 })),
   { id: 'tassel', group: 'tassel', names: seq('tassel_', 2, 'tassel_end'), stiff: 30, drag: 1.0, grav: 1.0, wind: 0.4, maxAngle: 1.3, damping: 0.97 },
 ];
@@ -92,6 +94,11 @@ export async function createCharacter(ctx) {
     }
     if (m.name === 'M_Plume') {
       m.color.setRGB(1.05, 1.03, 1.0);
+      // horsehair is translucent: a faint self-lit floor (through the strand map) keeps it silver-white
+      // instead of dull grey when it is backlit by the corona
+      m.emissive.setRGB(0.16, 0.16, 0.155);
+      m.emissiveMap = m.map;
+      m.emissiveIntensity = 1.0;
       // hair cards carry volumetric (outward) normals: do not flip them on back faces
       m.onBeforeCompile = (sh) => {
         sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
@@ -291,13 +298,18 @@ export async function createCharacter(ctx) {
         _w.copy(_d).addScaledVector(_t, -cos).normalize();
         _d.copy(_t).multiplyScalar(Math.cos(c.maxAngle)).addScaledVector(_w, Math.sin(c.maxAngle));
       }
-      if (c.maxBend && i >= 2) {
-        // limit the kink against the previous link
+      if ((c.maxBend || c.maxBendRel) && i >= 2) {
+        // limit the kink against the previous link (absolute, or relative to the authored bend)
         _prevDir.subVectors(c.pos[i - 1], c.pos[i - 2]).normalize();
+        let lim = c.maxBend;
+        if (c.maxBendRel) {
+          _w.subVectors(c.anim[i - 1], c.anim[i - 2]).normalize();
+          lim = Math.min(2.6, Math.acos(clamp(_w.dot(_t), -1, 1)) + c.maxBendRel);
+        }
         const cb = clamp(_d.dot(_prevDir), -1, 1);
-        if (Math.acos(cb) > c.maxBend) {
+        if (Math.acos(cb) > lim) {
           _w.copy(_d).addScaledVector(_prevDir, -cb).normalize();
-          _d.copy(_prevDir).multiplyScalar(Math.cos(c.maxBend)).addScaledVector(_w, Math.sin(c.maxBend));
+          _d.copy(_prevDir).multiplyScalar(Math.cos(lim)).addScaledVector(_w, Math.sin(lim));
         }
       }
       if (c.maxLift) {
@@ -889,6 +901,11 @@ export async function createCharacter(ctx) {
     const n = Math.max(1, Math.ceil(dt / FIXED_H - 1e-6));
     const h = dt / n;
     for (let i = 0; i < n; i++) stepSprings(h, ctx.time + i * h);
+    // never let a bad step (non-finite input from the caller) poison the chains for good
+    if (chains.some((c) => !Number.isFinite(c.pos[c.n - 1].x + c.pos[c.n - 1].y + c.pos[c.n - 1].z))) {
+      resetSprings();
+      for (const c of chains) for (let i = 0; i < c.n; i++) c.fo[i].set(0, 0, 0);
+    }
     // rolls and the death fall: cloth follows the animated chain more closely so it cannot whip through the body
     const roll = st.shots.reduce((m, o) => (o.name === 'Dodge' ? Math.max(m, o.w * 0.9) : o.name === 'Die' ? Math.max(m, o.w * 0.6 * smooth01((o.t - 1.0) / 0.3)) : m), 0);
     st.pin = roll > st.pin ? roll : damp(st.pin, roll, 8, dt);
@@ -947,7 +964,10 @@ export async function createCharacter(ctx) {
       flashSt.active = true;
     },
     update(dt) {
-      dt = Math.min(Math.max(dt, 0), 0.1);
+      dt = Math.min(Math.max(dt || 0, 0), 0.1);
+      // hit-stop / pause (dt ~ 0): hold the last pose exactly. Stepping the springs, the IK velocity
+      // estimates and the pose filters with a zero step would divide by zero (NaN cape/plume -> vanish).
+      if (dt < 1e-4) { updateFlash(dt); return; }
       if (ownEnv && scene.environment) { // a world environment appeared later: use it
         for (const m of materials) if (m.envMap === ownEnv) { m.envMap = null; m.needsUpdate = true; }
       }

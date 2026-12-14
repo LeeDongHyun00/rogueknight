@@ -275,6 +275,25 @@ def rsl(rect, H, W):
     return (slice(int(round(v0 * H)), int(round(v1 * H))), slice(int(round(u0 * W)), int(round(u1 * W))))
 
 
+def irregular_weave_tone(h, w, p, rng):
+    """Non-repeating tonal variation of a hand-loomed cloth: per-yarn-lot weft tone that drifts along the
+    height, darker / faded warp streaks along the drop, and soft bleached patches. Returns a multiplier ~1."""
+    ys = np.arange(h, dtype=np.float32)
+    weft = value_noise(h, 1, p * 3, rng, 3)[:, 0] - 0.5            # yarn lots: uneven row tone
+    rowj = rng.normal(0, 1, h // p + 2).astype(np.float32)[(ys // p).astype(int)] * 0.05
+    hs = h // 24 + 3
+    small = value_noise(hs, w, p * 2.5, rng, 2) - 0.5                # warp streaks, stretched vertically
+    fy = ys / 24.0
+    i0 = np.floor(fy).astype(int)
+    f = (fy - i0)[:, None]
+    streak = small[i0] * (1 - f) + small[i0 + 1] * f
+    patch = value_noise(h, w, max(60, h // 6), rng, 2)
+    blot = value_noise(h, w, p * 5, rng, 3)                        # isotropic coarse-yarn blotching
+    # mostly isotropic (blotches, patches, per-thread jitter) so no band crosses another: no plaid
+    t = 1 + 0.07 * weft[:, None] + 0.5 * rowj[:, None] + 0.12 * streak + 0.26 * (patch - 0.5) + 0.30 * (blot - 0.5)
+    return np.clip(t, 0.55, 1.4).astype(np.float32)
+
+
 def weave(h, w, p, rng, slub=0.3):
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     sn = value_noise(h, w, max(8, p * 6), rng, 2)
@@ -447,7 +466,7 @@ def build_armor_textures(N=1024):
 
     nrm = height_to_normal(hgt, 1.6)
     orm = np.stack([np.ones_like(rough), np.clip(rough, 0.04, 1), np.clip(metal, 0, 1)], -1)
-    return np.clip(col, 0, 1), orm, nrm
+    return np.clip(col, 0, 1), orm, nrm, hgt
 
 
 def build_cloth_textures(N=1024):
@@ -484,23 +503,21 @@ def build_cloth_textures(N=1024):
     blot = value_noise(h, w, 170, rng, 2)
     top_c, bot_c = np.array([0.66, 0.075, 0.07]), np.array([0.46, 0.045, 0.05])
     base = top_c * (1 - v[..., None] ** 1.2) + bot_c * (v[..., None] ** 1.2)
-    # coarse plaid: groups of darker threads (warp and weft) + a thin lighter tracer line
-    gx = (xs / 6.0) % 13.0
-    gy = (ys / 6.0) % 15.0
-    band = np.maximum(((gx > 0.0) & (gx < 3.0)).astype(np.float32), ((gy > 0.0) & (gy < 3.0)).astype(np.float32))
-    both = ((gx < 3.0) & (gy < 3.0)).astype(np.float32)
-    tracer = (((gx > 7.0) & (gx < 8.0)) | ((gy > 8.0) & (gy < 9.0))).astype(np.float32)
-    shade = (1 - 0.30 * band - 0.12 * both + 0.16 * tracer)
-    # slubs: irregular thick weft threads that catch the light
+    # irregular hand-loomed tone (no repeating plaid): uneven weft yarn lots along the height, a few
+    # faded / darker warp streaks running down the drop, lighter sun-bleached patches
+    shade = irregular_weave_tone(h, w, 6, rng)
+    # slubs: irregular thick weft threads that catch the light (some darker, most lighter)
     slub = np.zeros((h, w), np.float32)
-    for _ in range(260):
+    for _ in range(620):
         yy = int(rng.random() * h)
         x0 = rng.random() * w
-        L = 20 + rng.random() * 90
+        L = 12 + rng.random() ** 2 * 140
         x1 = int(min(w, x0 + L))
         x0 = int(x0)
-        k = (rng.random() - 0.4) * 0.5
-        slub[max(0, yy - 1):yy + 2, x0:x1] += k
+        k = (rng.random() - 0.35) * 0.45
+        th = 1 + int(rng.random() * 2.2)
+        slub[max(0, yy - th):yy + th, x0:x1] += k * np.sin(np.linspace(0, np.pi, max(1, x1 - x0)))[None, :] ** 0.5
+    band = np.zeros((h, w), np.float32)
     tcol = base * (0.72 + 0.4 * tid[..., None]) * (0.75 + 0.38 * mott[..., None]) * (0.82 + 0.3 * wh[..., None])
     tcol = tcol * shade[..., None] * (0.88 + 0.24 * blot[..., None]) * (1 + slub[..., None])
     col[sl] = np.concatenate([tcol, np.ones((h, w, 1))], -1)
@@ -590,9 +607,8 @@ def build_cloth_textures(N=1024):
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     mott = value_noise(h, w, 50, rng, 4)
     base = np.array([0.60, 0.10, 0.10])
-    tcol = base * (0.6 + 0.6 * tid[..., None]) * (0.65 + 0.5 * mott[..., None]) * (0.7 + 0.4 * wh[..., None])
-    dark = (rng.random(int(xs.max() // 8) + 2)[(xs // 8).astype(int)] < 0.18) ^ (rng.random(int(ys.max() // 8) + 2)[(ys // 8).astype(int)] < 0.12)
-    tcol = np.where(dark[..., None], tcol * np.array([0.62, 0.5, 0.5]), tcol)
+    tcol = base * (0.78 + 0.32 * tid[..., None]) * (0.65 + 0.5 * mott[..., None]) * (0.78 + 0.3 * wh[..., None])
+    tcol = tcol * irregular_weave_tone(h, w, 8, rng)[..., None]
     col[sl] = np.concatenate([tcol, np.ones((h, w, 1))], -1)
     rough[sl] = 0.95
     hgt[sl] = wh * 1.6
@@ -632,39 +648,40 @@ def build_cloth_textures(N=1024):
 
     nrm = height_to_normal(hgt, 2.2)
     orm = np.stack([np.ones_like(rough), np.clip(rough, 0.04, 1), np.clip(metal, 0, 1)], -1)
-    return np.clip(col, 0, 1), orm, nrm
+    return np.clip(col, 0, 1), orm, nrm, hgt
 
 
 def build_plume_texture(w=256, h=1024):
+    """Horsehair strip (row h-1 = root at card v=1, row 0 = tip). Many fine individual hairs with their own
+    tone, gaps between them, and staggered lengths so the tips thin out into wisps; solid only in the
+    clamped root. Each card samples a 0.38-wide slice of it."""
     rng = np.random.default_rng(77)
     rgb = np.zeros((h, w, 3), np.float32)
     alpha = np.zeros((h, w), np.float32)
     ys = np.arange(h, dtype=np.float32)[:, None] / h          # 0 tip .. 1 root
-    # row h-1 = root (card v=1), row 0 = tip (card v=0)
-    for layer, n in ((0, 34), (1, 70)):
+    for layer, n in ((0, 70), (1, 150)):
         for k in range(n):
             cv = Canvas(h, w)
             x0 = rng.random() * w
-            wid = (6.0 + rng.random() * 5.0) if layer == 0 else (1.6 + rng.random() * 1.8)
-            length = (0.6 + rng.random() * 0.4) if layer == 0 else (0.45 + rng.random() * 0.55)
-            ph, amp = rng.random() * 6.3, 2 + rng.random() * 6
+            wid = (2.6 + rng.random() * 2.2) if layer == 0 else (1.2 + rng.random() * 1.3)
+            length = (0.62 + rng.random() * 0.38) if layer == 0 else (0.35 + rng.random() * 0.65)
+            ph, amp = rng.random() * 6.3, 1.5 + rng.random() * 5
             pts = []
             for i in range(48):
                 t = i / 47
                 y = h - 1 - t * length * (h - 1)
-                x = x0 + amp * math.sin(t * 4.5 + ph) + (t ** 2) * rng.normal() * 1.5
+                x = x0 + amp * math.sin(t * 4.0 + ph) + (t ** 2) * rng.normal() * 2.0
                 pts.append((x, y))
-            cv.poly(pts, wid, taper=(1.0, 0.2))
+            cv.poly(pts, wid, taper=(1.0, 0.25))
             m = cv.m
-            shade = (0.80 + rng.random() * 0.16) if layer == 0 else (0.9 + rng.random() * 0.1)
+            shade = 0.70 + rng.random() * 0.30
             tint = np.array([1.0, 0.985, 0.955]) * shade
-            # root-to-tip: shadowed grey-cream at the crest ring, bright off-white along the fall
-            c = tint[None, None, :] * (0.62 + 0.38 * (1 - np.clip((ys - 0.62) * 2.6, 0, 1)))[..., None]
+            c = tint[None, None, :] * (0.80 + 0.20 * (1 - np.clip((ys - 0.72) * 3.2, 0, 1)))[..., None]
+            # later (finer, on top) hairs cover earlier ones: visible strand-by-strand tone
             rgb = rgb * (1 - m[..., None]) + c * m[..., None]
             alpha = np.maximum(alpha, m)
-    # soft strand gaps: keep a few see-through slits, solid near the root
-    alpha = np.clip(alpha + np.clip((ys - 0.82) * 4, 0, 1) * 0.6, 0, 1)
-    rgba = np.concatenate([np.clip(rgb + (1 - alpha[..., None]) * 0.85, 0, 1), alpha[..., None]], -1)
+    alpha = np.clip(alpha + np.clip((ys - 0.86) * 5, 0, 1) * 0.7, 0, 1)
+    rgba = np.concatenate([np.clip(rgb + (1 - alpha[..., None]) * 0.8, 0, 1), alpha[..., None]], -1)
     return rgba
 
 
@@ -696,24 +713,51 @@ def load_image(name, colorspace):
 
 def build_textures():
     log('textures: armor')
-    c, o, n = build_armor_textures()
+    c, o, n, hg = build_armor_textures()
     save_png('armor_basecolor', c, 'sRGB')
     save_png('armor_orm', o, 'Non-Color')
     save_png('armor_normal', n, 'Non-Color')
+    save_png('armor_height', norm_height(hg), 'Non-Color')
     log('textures: cloth')
-    c, o, n = build_cloth_textures()
+    c, o, n, hg = build_cloth_textures()
     save_png('cloth_basecolor', c, 'sRGB')
     save_png('cloth_orm', o, 'Non-Color')
     save_png('cloth_normal', n, 'Non-Color')
+    save_png('cloth_height', norm_height(hg), 'Non-Color')
     log('textures: plume')
-    save_png('plume_basecolor', build_plume_texture(), 'sRGB')
+    pc = build_plume_texture()
+    save_png('plume_basecolor', pc, 'sRGB')
+    pn, po = build_plume_maps(pc)
+    save_png('plume_normal', pn, 'Non-Color')
+    save_png('plume_orm', po, 'Non-Color')
+
+
+def norm_height(hg):
+    lo, hi = np.percentile(hg, 0.5), np.percentile(hg, 99.5)
+    return np.clip((hg - lo) / max(1e-6, hi - lo), 0, 1)[..., None].repeat(3, -1)
+
+
+def build_plume_maps(rgba):
+    """Strand relief (normal) and ORM for the hair cards from the strand coverage: each strand is a slightly
+    raised round fibre; AO darkens towards the clamped root, roughness a little lower along the strand cores."""
+    a = rgba[..., 3]
+    k = np.ones(5, np.float32) / 5
+    hb = np.apply_along_axis(lambda r: np.convolve(r, k, mode='same'), 1, a)
+    nrm = height_to_normal(hb, 1.6)
+    h = a.shape[0]
+    ys = np.arange(h, dtype=np.float32)[:, None] / h          # 0 tip .. 1 root
+    ao = np.clip(1.0 - 0.45 * np.clip((ys - 0.80) / 0.2, 0, 1), 0, 1) * np.ones_like(a)
+    rough = 0.62 - 0.14 * hb
+    orm = np.stack([ao, rough, np.zeros_like(a)], -1)
+    return nrm, orm
 
 
 # =============================================================================================
 # Materials
 # =============================================================================================
 def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1), metallic=0.0, roughness=0.5,
-                  emission=None, emission_strength=0.0, alpha_clip=False, normal_strength=1.0, vcol=False):
+                  emission=None, emission_strength=0.0, alpha_clip=False, normal_strength=1.0, vcol=False,
+                  occlusion=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -765,6 +809,12 @@ def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1),
         nt.links.new(t.outputs['Color'], sep.inputs['Color'])
         nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
         nt.links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
+        if occlusion:
+            # glTF exporter convention: R of the ORM into the 'glTF Material Output' group -> occlusionTexture
+            g = nt.nodes.new('ShaderNodeGroup')
+            g.node_tree = gltf_output_group()
+            g.location = (150, -400)
+            nt.links.new(sep.outputs['Red'], g.inputs['Occlusion'])
         y -= 300
     if nrm is not None:
         t = nt.nodes.new('ShaderNodeTexImage')
@@ -785,6 +835,14 @@ def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1),
     return m
 
 
+def gltf_output_group():
+    ng = bpy.data.node_groups.get('glTF Material Output')
+    if ng is None:
+        ng = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+        ng.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
+    return ng
+
+
 def build_materials():
     a_base = load_image('armor_basecolor', 'sRGB')
     a_orm = load_image('armor_orm', 'Non-Color')
@@ -793,11 +851,14 @@ def build_materials():
     c_orm = load_image('cloth_orm', 'Non-Color')
     c_nrm = load_image('cloth_normal', 'Non-Color')
     p_base = load_image('plume_basecolor', 'sRGB')
+    p_orm = load_image('plume_orm', 'Non-Color')
+    p_nrm = load_image('plume_normal', 'Non-Color')
     return {
         'armor': make_material('M_Armor', a_base, a_orm, a_nrm, normal_strength=0.8),
         'gold': make_material('M_Gold', color=(0.80, 0.56, 0.24, 1), metallic=1.0, roughness=0.27),
         'cloth': make_material('M_Cloth', c_base, c_orm, c_nrm, alpha_clip=True, normal_strength=1.0, vcol=True),
-        'plume': make_material('M_Plume', p_base, color=(1, 1, 1, 1), roughness=0.55, alpha_clip=True),
+        'plume': make_material('M_Plume', p_base, p_orm, p_nrm, color=(1, 1, 1, 1), roughness=0.55, alpha_clip=True,
+                               normal_strength=0.6, occlusion=True),
         'visor': make_material('M_Visor', color=(0.02, 0.05, 0.04, 1), roughness=0.3,
                                emission=(0.38, 1.0, 0.78, 1), emission_strength=5.0),
     }
@@ -864,8 +925,8 @@ def skirt_point(a, v, pleat=True):
 
 SKIRT_CHAINS = {'FL': 0.62, 'FR': -0.62, 'L': 1.55, 'R': -1.55, 'BL': 2.35, 'BR': -2.35, 'B': math.pi}
 CAPE_COLS = {'RR': -0.78, 'R': -0.26, 'L': 0.26, 'LL': 0.78}
-PLUME_PTS = [(0, 0.030, 1.872), (0, 0.070, 1.980), (0, 0.160, 2.025), (0, 0.255, 1.975), (0, 0.320, 1.840),
-             (0, 0.352, 1.650), (0, 0.360, 1.450)]
+PLUME_PTS = [(0, 0.034, 1.872), (0, 0.056, 1.962), (0, 0.120, 2.018), (0, 0.205, 1.992), (0, 0.262, 1.885),
+             (0, 0.284, 1.700), (0, 0.270, 1.480)]
 TASSEL_PTS = [(0.062, -0.128, 1.092), (0.062, -0.165, 0.935), (0.062, -0.21, 0.735)]
 SCAB_TOP = Vector((0.262, -0.085, 1.075))
 SCAB_TIP = Vector((0.445, 0.300, 0.455))
@@ -1105,6 +1166,7 @@ COLL = None
 ARM = None
 MATS = {}
 PARTS = []
+RIVETS, RIVETS_PENDING = [], []
 
 
 def finalize(name, mb, mat, mirror=False, subsurf=0, solidify=0.0, sharp=None, smooth=True, recalc=True):
@@ -1162,6 +1224,11 @@ def finalize(name, mb, mat, mirror=False, subsurf=0, solidify=0.0, sharp=None, s
         md.use_axis = (True, False, False)
         md.use_mirror_vertex_groups = True
         md.use_mirror_merge = False
+    for (q, n) in RIVETS_PENDING:
+        RIVETS.append((q, n))
+        if mirror:
+            RIVETS.append((Vector((-q.x, q.y, q.z)), Vector((-n.x, n.y, n.z))))
+    RIVETS_PENDING.clear()
     md = obj.modifiers.new('Armature', 'ARMATURE')
     md.object = ARM
     if subsurf:
@@ -1314,25 +1381,18 @@ def part_helmet():
     mb.grid(boss, closed=True, W='head')
     finalize('Helmet_Wings_Gold', mb, 'gold', mirror=True, solidify=0.0025, sharp=40)
 
-    # crown ring + plume socket
+    # crown collar: a short gold tube at the apex that clamps the horsehair, with two raised lips
     mb = MB()
-    C = Vector((0, 0.030, 1.851))
-    A = Vector((0, 0.47, 0.88)).normalized()
+    C = Vector((0, 0.030, 1.846))
+    A = (Vector(PLUME_PTS[1]) - Vector(PLUME_PTS[0])).normalized()
     e1 = Vector((1, 0, 0))
-    e2 = A.cross(e1)
-    R, rr = 0.027, 0.0085
+    e2 = A.cross(e1).normalized()
+    prof = [(-0.010, 0.019), (0.000, 0.026), (0.004, 0.0295), (0.009, 0.0295), (0.013, 0.025), (0.026, 0.0235),
+            (0.036, 0.0245), (0.041, 0.0275), (0.046, 0.0275), (0.050, 0.0235), (0.052, 0.019), (0.050, 0.016)]
     rows = []
-    for j in range(20):
-        th = 2 * math.pi * j / 20
-        cc = C + (e1 * math.cos(th) + e2 * math.sin(th)) * R
-        rd = (cc - C).normalized()
-        rows.append([cc + rd * (rr * math.cos(2 * math.pi * i / 8)) + A * (rr * math.sin(2 * math.pi * i / 8)) for i in range(8)])
-    rows.append(rows[0])
+    for (o, r) in prof:
+        rows.append([C + A * o + (e1 * math.cos(2 * math.pi * i / 20) + e2 * math.sin(2 * math.pi * i / 20)) * r for i in range(20)])
     mb.grid(rows, closed=True, W='head')
-    sock = []
-    for (o, r) in ((-0.012, 0.016), (0.012, 0.019), (0.024, 0.017), (0.03, 0.011)):
-        sock.append([C + A * o + (e1 * math.cos(2 * math.pi * i / 14) + e2 * math.sin(2 * math.pi * i / 14)) * r for i in range(14)])
-    mb.grid(sock, closed=True, W='head')
     finalize('Helmet_Crown_Ring_Gold', mb, 'gold', sharp=60)
 
 
@@ -1392,42 +1452,51 @@ def part_plume():
 
     mb = MB()
     mb.n = []
-    ncards = 230
+    # A horsehair tail: gathered tight inside the gold collar, it springs up out of the clamp, arcs back over
+    # the crown and cascades to the shoulder blades, fanning out into a wide, wispy fall. Each strand clump is a
+    # tapered alpha card with a random (uniform) twist about its own axis so the mass has volume from every view.
+    ncards = 330
+    lat = Vector((1, 0, 0))
     for c in range(ncards):
-        Lk = 0.62 + 0.38 * rng.random() ** 0.5
-        a = rng.normal() * 0.62
-        b = rng.normal() * 0.62
-        r0 = rng.random() * 0.010
-        r0a = rng.random() * 6.283
-        twist0 = rng.normal() * 0.9
-        twist1 = rng.normal() * 0.7
+        core = c < 120                     # dense core clumps (long), the rest are looser outer wisps
+        Lk = (0.66 + 0.34 * rng.random() ** 0.8) if core else (0.45 + 0.55 * rng.random() ** 0.7)
+        ang = rng.random() * 6.283
+        rad = (rng.random() ** 0.5) * (0.65 if core else 1.0)
+        rad = rad if core else 0.45 + 0.55 * rad
+        a = math.cos(ang) * rad
+        b = math.sin(ang) * rad
+        tw0 = rng.random() * math.pi
+        tw1 = rng.normal() * 0.8
         ph = rng.random() * 6.283
-        wav = 0.004 + rng.random() * 0.007
-        width0 = 0.018 + rng.random() * 0.016
+        wav = 0.003 + rng.random() * 0.008
+        width0 = (0.030 + rng.random() * 0.022) if core else (0.016 + rng.random() * 0.020)
         u0 = rng.random() * 0.62
-        sag = rng.normal() * 0.02
+        sag = 0.015 + 0.05 * rng.random()
+        dvx, dvy = rng.normal() * (0.6 if core else 1.0), rng.normal() * (0.6 if core else 1.0)
         nseg = 10
-        rows = []
-        wts = []
-        nrms = []
+        rows, wts, nrms = [], [], []
         for j in range(nseg + 1):
             s = Lk * j / nseg
             p, T = curve(s)
-            lat = Vector((1, 0, 0))
             nn = T.cross(lat).normalized()
-            # gathered tight in the crest ring, a narrow horsehair tail that only fans a little at the tip
-            spread = 0.008 + 0.034 * s ** 0.9 + 0.03 * smoothstep(0.7, 1.0, s)
-            off = lat * (a * spread + wav * math.sin(11 * s + ph) * s * 3) + nn * (b * spread * 0.55 + sag * s * s)
-            off += (lat * math.cos(r0a) + nn * math.sin(r0a)) * r0 * (1 - s)
+            # bundle radius: clamped in the collar, bursting out just above it, widening along the fall
+            g = smoothstep(0.02, 0.16, s)
+            rl = 0.014 + 0.040 * g + 0.095 * smoothstep(0.30, 1.0, s) ** 0.9
+            rd = 0.013 + 0.026 * g + 0.055 * smoothstep(0.35, 1.0, s)
+            off = lat * (a * rl + wav * math.sin(9 * s + ph) * s * 2.5) + nn * (b * rd)
+            # outer strands droop more (gravity on the loose hair), the core keeps the arc
+            off += Vector((0, 0, -1)) * (sag * s * s * (0.4 + abs(a)))
+            # individual strands stray from the mass towards the ends (wisps)
+            off += (lat * dvx + nn * dvy) * (0.035 * s ** 2.2)
             p = p + off
-            tw = twist0 + twist1 * s
+            tw = tw0 + tw1 * s
             wdir = lat * math.cos(tw) + nn * math.sin(tw)
-            hw = width0 * (0.55 + 0.9 * s ** 0.5) * (1 - 0.5 * (j / nseg) ** 2) * 0.5
+            hw = width0 * (0.45 + 0.75 * min(1.0, s / 0.35)) * (1 - 0.6 * (j / nseg) ** 2) * 0.5
             rows.append([p - wdir * hw, p + wdir * hw])
             wts.append(wfor(s))
             cp, _ = curve(s)
             nrm = (p - cp)
-            nrm = (nrm.normalized() if nrm.length > 1e-4 else lat) + Vector((0, 0, 0.35)) + nn * 0.25
+            nrm = (nrm.normalized() if nrm.length > 1e-4 else nn) + Vector((0, 0, 0.45)) + nn * 0.2
             nrms.append(nrm.normalized())
         base = len(mb.v)
         for j, row in enumerate(rows):
@@ -1445,36 +1514,48 @@ def part_plume():
 
 def part_scarf():
     mb = MB()
-    rolls = [  # z_front, z_back, rx, ry, cy, tube r, phase
-        (1.600, 1.624, 0.111, 0.114, 0.010, 0.036, 0.0),
-        (1.545, 1.576, 0.146, 0.142, 0.012, 0.049, 1.3),
-        (1.487, 1.523, 0.181, 0.167, 0.016, 0.051, 2.6),
-    ]
-    nu, nv = 52, 10
-
-    def roll_w(ri):
-        return ({'neck': 0.35, 'spine_03': 0.65}, {'neck': 0.12, 'spine_03': 0.88}, {'spine_03': 1.0})[ri]
-    for ri, (zf, zb, rx, ry, cy, tr, ph) in enumerate(rolls):
-        rows = []
-        for i in range(nu):
-            a = math.pi + 2 * math.pi * i / nu
-            wob = 1 + 0.045 * math.sin(3 * a + ph) + 0.02 * math.sin(7 * a + 2 * ph)
-            c = Vector((rx * wob * math.sin(a), cy - ry * wob * math.cos(a),
-                        lerp(zf, zb, (1 - math.cos(a)) / 2) + 0.010 * math.sin(2 * a + ph) + 0.006 * math.sin(5 * a + 2 * ph)))
-            radial = Vector((math.sin(a), -math.cos(a) * ry / rx, 0)).normalized()
-            bulge = 1 + 0.22 * math.sin(3 * a + ph) + 0.12 * math.sin(7 * a + 2 * ph) + 0.07 * math.sin(11 * a + 3 * ph)
-            row = []
-            for j in range(nv):
-                th = 2 * math.pi * j / nv
-                fold = 1 + 0.13 * math.sin(2 * th + 5 * a + ph) + 0.06 * math.sin(3 * th - 9 * a)
-                r1 = tr * bulge * fold
-                r2 = tr * (0.72 + 0.1 * math.sin(4 * a + ph)) * bulge
-                row.append(c + radial * (r1 * math.cos(th)) + Vector((0, 0, 1)) * (r2 * math.sin(th)))
-            rows.append(row)
-        rows.append(rows[0])
-        mb.grid(rows, closed=True, rect=inset(C_SCARF), W=roll_w(ri))
-    # shoulder/back drape below the outer roll
-    zf, zb, rx, ry, cy, tr, ph = rolls[2]
+    # One long crimson band wound ~2.6 times around the neck (a spiral, not stacked rings): each wrap sits a
+    # little lower and further out, sagging at the front like a cowl; the band is a flattened, crumpled strip
+    # (tall and thin in section) whose fold ripples travel along it.
+    turns, nseg_per, nv = 2.6, 54, 10
+    total = int(turns * nseg_per)
+    rings = []
+    for k in range(total + 1):
+        t = k / total
+        a = math.pi + 2 * math.pi * turns * t
+        front = (1 + math.cos(a)) / 2            # 1 at the front (-Y), 0 at the back
+        rx = lerp(0.112, 0.176, t ** 0.9)
+        ry = lerp(0.114, 0.163, t ** 0.9)
+        cy = lerp(0.010, 0.016, t)
+        z = lerp(1.622, 1.505, t) - front * lerp(0.020, 0.040, t) + 0.008 * math.sin(3 * a + 1.1) + 0.005 * math.sin(7 * a)
+        wob = 1 + 0.04 * math.sin(3 * a + 0.7) + 0.02 * math.sin(8 * a + 2.0)
+        c = Vector((rx * wob * math.sin(a), cy - ry * wob * math.cos(a), z))
+        radial = Vector((math.sin(a), -math.cos(a) * ry / rx, 0)).normalized()
+        taper = smoothstep(0.0, 0.04, t) * (1 - 0.55 * smoothstep(0.9, 1.0, t))
+        bulge = 1 + 0.25 * math.sin(5 * a + 0.3) + 0.12 * math.sin(11 * a + 1.7)
+        thick = lerp(0.020, 0.030, t) * bulge * (0.35 + 0.65 * taper)
+        tall = lerp(0.042, 0.056, t) * (1 + 0.12 * math.sin(4 * a + 0.9)) * (0.4 + 0.6 * taper)
+        row = []
+        for j in range(nv):
+            th = 2 * math.pi * j / nv
+            crumple = 1 + 0.30 * math.sin(3 * th + 6 * a + 0.5) * math.cos(th) ** 2 + 0.10 * math.sin(5 * th - 9 * a)
+            # outer face bellies out, inner face lies flat against the wrap below
+            r1 = thick * (1.25 if math.cos(th) > 0 else 0.7) * crumple
+            row.append(c + radial * (r1 * math.cos(th)) + Vector((0, 0, 1)) * (tall * math.sin(th) * (1 - 0.15 * math.cos(th))))
+        wn = {'neck': lerp(0.4, 0.0, min(1, t * 1.6)), 'spine_03': lerp(0.6, 1.0, min(1, t * 1.6))}
+        rings.append((row, wn))
+    # split into ~one wrap per grid so the weave is not stretched along the band
+    for k0 in range(0, total, nseg_per):
+        k1 = min(total, k0 + nseg_per)
+        seg = rings[k0:k1 + 1]
+        P = [r for r, _ in seg]
+        Ws = [w for _, w in seg]
+        P = [list(col) for col in zip(*P)]       # grid rows = cross-section index, columns = along the band
+        mb.grid([[P[j][i] for i in range(len(seg))] for j in range(nv)] + [[P[0][i] for i in range(len(seg))]],
+                rect=inset(C_SCARF), W=lambda i, j, p, Ws=Ws: Ws[i])
+    rx, ry, cy, tr = 0.176, 0.163, 0.016, 0.03
+    zf, zb = 1.465, 1.505
+    # shoulder/back drape below the outer wrap
     nu2 = 56
     rows = []
     for j in range(6):
@@ -1482,12 +1563,12 @@ def part_scarf():
         row = []
         for i in range(nu2):
             a = math.pi + 2 * math.pi * i / nu2
-            ztop = lerp(zf, zb, (1 - math.cos(a)) / 2) - 0.012
+            ztop = lerp(zf, zb, (1 - math.cos(a)) / 2) + 0.018     # tucked up inside the last wrap (no gap)
             zhem = 1.375 + 0.095 * ((1 + math.cos(a)) / 2) ** 2 + 0.02 * math.sin(5 * a + 0.4) + 0.01 * math.sin(11 * a)
             z = lerp(ztop, zhem, t)
             fo = 0.014 * math.sin(9 * a + 0.5) * t + 0.008 * math.sin(14 * a) * t
-            rxx = lerp(rx + tr * 0.8, 0.236, t ** 0.9) + fo
-            ryy = lerp(ry + tr * 0.8, 0.214, t ** 0.9) + fo
+            rxx = lerp(rx + tr * 0.1, 0.236, t ** 0.9) + fo
+            ryy = lerp(ry + tr * 0.1, 0.214, t ** 0.9) + fo
             row.append(Vector((rxx * math.sin(a), cy + 0.006 - ryy * math.cos(a), z)))
         rows.append(row)
     mb.grid(rows, closed=True, rect=inset(C_SCARF), W={'spine_03': 1.0})
@@ -1499,8 +1580,10 @@ def part_scarf():
         for i in range(6):
             u = i / 5
             a = lerp(-0.95, -0.38, u) + 0.06 * t
-            r = lerp(0.20, 0.168, t) + 0.010 * math.sin(u * math.pi * 2.2 + t * 2) + 0.012 * math.sin(math.pi * u)
-            z = lerp(1.50, 1.335 + 0.03 * u + 0.015 * math.sin(u * 7), t)
+            # the top edge starts tucked under the outer wrap, then the end falls free over the chest
+            r = (lerp(0.168, 0.170, t) + 0.024 * math.sin(math.pi * min(1.0, t * 1.6)) * (1 - 0.4 * t)
+                 + 0.010 * math.sin(u * math.pi * 2.2 + t * 2) * t + 0.012 * math.sin(math.pi * u) * smoothstep(0, 0.3, t))
+            z = lerp(1.525, 1.335 + 0.03 * u + 0.015 * math.sin(u * 7), t)
             row.append(Vector((r * math.sin(a), 0.014 - (r * 0.86) * math.cos(a), z)))
         rows.append(row)
     mb.grid(rows, rect=inset(C_SCARF), W={'spine_03': 1.0})
@@ -1625,6 +1708,10 @@ def lamellar_plate(mb, a0, a1, z0, z1, rad_fn, rect, W, bulge=0.003, nu=3, nv=2)
             b = bulge * math.sin(math.pi * s)
             radial = Vector((p.x, p.y, 0)).normalized()
             row.append(p + radial * b)
+            if j == nv and i in (1, nu - 1):
+                # two rivets near the top of each plate (lacing/rivet row) -> real domes in the high-poly
+                q = rad_fn(a, lerp(z0, z1, 0.8), 0.8)
+                RIVETS_PENDING.append((q + radial * b, radial))
         rows.append(row)
     mb.grid(rows, rect=rect, W=W)
 
@@ -3078,12 +3165,444 @@ def build_animations(arm):
 
 
 # =============================================================================================
+# High-poly source + bake (tangent normal, AO, base colour, roughness, metal, alpha) onto unique game UVs
+# =============================================================================================
+BAKE_DIR = os.path.join(TEX_DIR, 'baked')
+HP_COLL = 'HighPoly'
+# material -> (atlas size, cage extrusion, max ray distance). The cloth uses a short ray so the cape lining
+# (8 mm under the outer layer) never picks up the outer surface.
+BAKE_SETS = {'M_Armor': (2048, 0.012, 0.030), 'M_Gold': (1024, 0.010, 0.026),
+             'M_Cloth': (2048, 0.004, 0.009), 'M_Visor': (256, 0.006, 0.016)}
+BAKE_MAPS = ('basecolor', 'orm', 'normal')
+
+
+def baked_path(mat, kind):
+    return os.path.join(BAKE_DIR, '%s_%s.png' % (mat, kind))
+
+
+def have_bakes():
+    return all(os.path.exists(baked_path(m, k)) for m in BAKE_SETS for k in BAKE_MAPS)
+
+
+def build_highpoly():
+    """The high-poly sculpt source, kept in the .blend (collection 'HighPoly', hidden, never exported).
+    Every opaque low-poly part is copied (hair cards excluded) with: bevelled hard edges (armour/gold),
+    two more subdivision levels, displacement from the procedural height maps (hammered dents, engraved
+    trim + cloud scrolls, lamellar rows and lacing on the armour atlas), a Voronoi hammer-dimple layer on
+    metal, wrinkle folds on cloth, and real rivet domes on the lamellar plates. --bake transfers it onto
+    the game mesh. Edit freely: the modifiers stay live."""
+    hp = bpy.data.collections.new(HP_COLL)
+    bpy.context.scene.collection.children.link(hp)
+    tex_h = {}
+    for key in ('armor',):
+        t = bpy.data.textures.new('HP_%s_height' % key, 'IMAGE')
+        t.image = load_image(key + '_height', 'Non-Color')
+        t.extension = 'EXTEND'
+        tex_h[key] = t
+    hammer = bpy.data.textures.new('HP_hammer_dimples', 'VORONOI')
+    hammer.noise_scale = 0.011
+    hammer.distance_metric = 'DISTANCE_SQUARED'
+    folds = bpy.data.textures.new('HP_cloth_wrinkles', 'STUCCI')
+    folds.noise_scale = 0.045
+    folds.stucci_type = 'PLASTIC'
+    folds.noise_type = 'SOFT_NOISE'
+    hp_objs = []
+    for o in PARTS:
+        mat = o.data.materials[0].name if o.data.materials else ''
+        if mat not in BAKE_SETS:
+            continue
+        c = o.copy()
+        c.data = o.data.copy()
+        c.name = 'HP_' + o.name
+        c.data.name = c.name
+        c.parent = None
+        c.matrix_world = o.matrix_world
+        hp.objects.link(c)
+        for md in list(c.modifiers):
+            if md.type == 'ARMATURE':
+                c.modifiers.remove(md)
+        metal = mat in ('M_Armor', 'M_Gold', 'M_Visor')
+        if metal:
+            bv = c.modifiers.new('HP_Bevel', 'BEVEL')
+            bv.width = 0.0011
+            bv.segments = 2
+            bv.limit_method = 'ANGLE'
+            bv.angle_limit = math.radians(38)
+            bv.harden_normals = False
+        sd = c.modifiers.new('HP_Subdiv', 'SUBSURF')
+        sd.levels = sd.render_levels = 2
+        sd.quality = 3
+        if mat == 'M_Armor':
+            d = c.modifiers.new('HP_Engrave', 'DISPLACE')
+            d.texture = tex_h['armor']
+            d.texture_coords = 'UV'
+            d.uv_layer = 'UVMap'
+            d.mid_level = 0.6
+            d.strength = 0.0012
+        if metal:
+            d = c.modifiers.new('HP_Hammer', 'DISPLACE')
+            d.texture = hammer
+            d.texture_coords = 'LOCAL'
+            d.mid_level = 0.5
+            d.strength = -0.0007 if mat == 'M_Armor' else -0.0003
+        else:
+            d = c.modifiers.new('HP_Wrinkles', 'DISPLACE')
+            d.texture = folds
+            d.texture_coords = 'LOCAL'
+            d.mid_level = 0.5
+            d.strength = 0.0022
+        hp_objs.append(c)
+    # rivet domes on the lamellar plates, snapped onto the outer plate surface
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    mb = MB()
+    nr, nu = 3, 8
+    rect = inset(A_STEEL)
+    cu, cv = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+    placed = 0
+    for (q, n) in RIVETS:
+        n = Vector(n).normalized()
+        hit, loc, nrm, _, ob, _ = bpy.context.scene.ray_cast(dg, q + n * 0.02, -n, distance=0.035)
+        if not hit or ob is None or 'Lamellar' not in ob.name:
+            continue
+        e1 = n.cross(Vector((0, 0, 1)))
+        e1 = e1.normalized() if e1.length > 1e-4 else Vector((1, 0, 0))
+        e2 = n.cross(e1)
+        r = 0.0032
+        rows = []
+        for j in range(nr + 1):
+            th = (math.pi / 2) * j / nr
+            row = []
+            for i in range(nu):
+                ph = 2 * math.pi * i / nu
+                row.append(loc - nrm * 0.0008 + (e1 * math.cos(ph) + e2 * math.sin(ph)) * (r * math.cos(th)) + nrm * (r * 0.75 * math.sin(th)))
+            rows.append(row)
+        base = mb.grid(rows, closed=True, rect=(cu, cv, cu + 1e-4, cv + 1e-4), W='root')
+        mb.fan([base + nr * nu + i for i in range(nu)], loc - nrm * 0.0008 + nrm * (r * 0.75), (cu, cv, cu, cv), 'root')
+        placed += 1
+    if placed:
+        me = bpy.data.meshes.new('HP_Rivets')
+        me.from_pydata([tuple(v) for v in mb.v], [], [tuple(f) for f in mb.f])
+        uvl = me.uv_layers.new(name='UVMap')
+        uvl.data.foreach_set('uv', [c_ for fuv in mb.uv for uv in fuv for c_ in uv])
+        me.materials.append(MATS['armor'])
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        bm.to_mesh(me)
+        bm.free()
+        me.shade_smooth()
+        ro = bpy.data.objects.new('HP_Rivets', me)
+        hp.objects.link(ro)
+        hp_objs.append(ro)
+    log('high-poly: %d objects, %d of %d rivets placed' % (len(hp_objs), placed, len(RIVETS)))
+    for o in hp_objs:
+        o.hide_set(True)
+        o.hide_render = True
+    return hp_objs
+
+
+def unwrap_bake_uvs(objs):
+    """Unique, non-overlapping 'UVBake' layout per material (every material gets its own 0-1 atlas). Hair-card
+    faces keep their strand UVs. Deterministic for a given mesh."""
+    for o in objs:
+        src = o.data.uv_layers['UVMap']
+        uvb = o.data.uv_layers.new(name='UVBake', do_init=False)
+        buf = [0.0] * (2 * len(src.data))
+        src.data.foreach_get('uv', buf)
+        uvb.data.foreach_set('uv', buf)
+        o.data.uv_layers.active = uvb
+    view = bpy.context.view_layer
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    for o in objs:
+        o.select_set(True)
+    view.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_mode(type='FACE')
+    for mname in BAKE_SETS:
+        has = False
+        for o in objs:
+            idx = {i for i, m in enumerate(o.data.materials) if m and m.name == mname}
+            bm = bmesh.from_edit_mesh(o.data)
+            for f in bm.faces:
+                f.select_set(f.material_index in idx)
+                has = has or f.material_index in idx
+            bmesh.update_edit_mesh(o.data)
+        if has:
+            bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0.0035, area_weight=0.0,
+                                     correct_aspect=True, scale_to_bounds=False)
+    for o in objs:
+        bm = bmesh.from_edit_mesh(o.data)
+        for f in bm.faces:
+            f.select_set(False)
+        bmesh.update_edit_mesh(o.data)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def _img_pixels(img):
+    a = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+    img.pixels.foreach_get(a)
+    return a.reshape(img.size[1], img.size[0], 4)
+
+
+def _emit_rewire(mats, socket):
+    """Temporarily drive each material's output with an Emission of what feeds the BSDF input `socket`."""
+    saved = []
+    for m in mats:
+        nt = m.node_tree
+        bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+        em = nt.nodes.new('ShaderNodeEmission')
+        em.inputs['Strength'].default_value = 1.0
+        inp = bsdf.inputs[socket]
+        if inp.is_linked:
+            nt.links.new(inp.links[0].from_socket, em.inputs['Color'])
+        else:
+            v = inp.default_value
+            em.inputs['Color'].default_value = tuple(v) if hasattr(v, '__len__') else (v, v, v, 1.0)
+        old = out.inputs['Surface'].links[0].from_socket
+        nt.links.new(em.outputs['Emission'], out.inputs['Surface'])
+        saved.append((nt, em, old, out))
+    return saved
+
+
+def _emit_restore(saved):
+    for nt, em, old, out in saved:
+        nt.links.new(old, out.inputs['Surface'])
+        nt.nodes.remove(em)
+
+
+def bake_highpoly(lowpolys, hp_objs):
+    """Cycles selected-to-active bake from the HighPoly collection onto the game mesh's 'UVBake' layout.
+    Writes blender/textures/baked/<material>_{basecolor,orm,normal}.png (ORM: R = baked AO, G = roughness,
+    B = metal). Only runs with --bake (slow on CPU); normal builds reuse the saved bakes."""
+    t0 = time.time()
+    scene = bpy.context.scene
+    view = bpy.context.view_layer
+    scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.use_denoising = False
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new('BakeWorld')
+    scene.world.light_settings.distance = 0.09
+    rb = scene.render.bake
+    rb.use_selected_to_active = True
+    rb.use_cage = False
+    rb.margin = 12
+    rb.margin_type = 'EXTEND'
+    rb.use_clear = True
+    os.makedirs(BAKE_DIR, exist_ok=True)
+    # proxies: one object per baked material, carrying UVBake
+    proxies = {}
+    for lp in lowpolys:
+        for mi, m in enumerate(lp.data.materials):
+            if not m or m.name not in BAKE_SETS:
+                continue
+            c = lp.copy()
+            c.data = lp.data.copy()
+            scene.collection.objects.link(c)
+            c.modifiers.clear()
+            bm = bmesh.new()
+            bm.from_mesh(c.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index != mi], context='FACES')
+            bm.to_mesh(c.data)
+            bm.free()
+            c.data.uv_layers.active = c.data.uv_layers['UVBake']
+            proxies.setdefault(m.name, []).append(c)
+    # Cycles is invoked once per high-poly source object (with a full scene sync each time): bake from one
+    # merged, modifier-applied copy per material instead of the ~40 live, editable HP_ objects.
+    dg = bpy.context.evaluated_depsgraph_get()
+    for o in hp_objs:
+        o.hide_set(False)
+        o.hide_render = False
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    merged = []
+    for mname in BAKE_SETS:
+        bm = bmesh.new()
+        for o in hp_objs:
+            if not o.data.materials or o.data.materials[0].name != mname:
+                continue
+            me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+            me.transform(o.matrix_world)
+            bm.from_mesh(me)
+            bpy.data.meshes.remove(me)
+        if not bm.faces:
+            bm.free()
+            continue
+        me = bpy.data.meshes.new('BAKE_HP_' + mname)
+        bm.to_mesh(me)
+        bm.free()
+        me.materials.append(bpy.data.materials[mname])
+        for poly in me.polygons:
+            poly.material_index = 0
+        ob = bpy.data.objects.new('BAKE_HP_' + mname, me)
+        scene.collection.objects.link(ob)
+        merged.append(ob)
+        log('bake source %s: %d faces' % (mname, len(me.polygons)))
+    for o in hp_objs:
+        o.hide_render = True
+    live_hp = hp_objs
+    hp_objs = merged
+    hidden = []
+    for o in scene.objects:
+        if o.type == 'MESH' and o not in hp_objs and not o.hide_render:
+            is_proxy = any(o in v for v in proxies.values())
+            if not is_proxy:
+                o.hide_render = True
+                hidden.append(o)
+    for v in proxies.values():
+        for c in v:
+            for attr in ('visible_camera', 'visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow'):
+                setattr(c, attr, False)
+    src_mats = [bpy.data.materials[n] for n in BAKE_SETS if n in bpy.data.materials]
+
+    def run(mname, objs, kind, size, colorspace, bake_type, samples, emit_socket=None, pass_filter=None):
+        img = bpy.data.images.new('BK_%s_%s' % (mname, kind), size, size, alpha=False, float_buffer=True)
+        img.colorspace_settings.name = colorspace
+        mat = bpy.data.materials[mname]
+        nd = mat.node_tree.nodes.new('ShaderNodeTexImage')
+        nd.image = img
+        mat.node_tree.nodes.active = nd
+        saved = _emit_rewire(src_mats, emit_socket) if emit_socket else None
+        scene.cycles.samples = samples
+        size_, ext, ray = BAKE_SETS[mname]
+        rb.cage_extrusion = ext
+        rb.max_ray_distance = ray
+        for o in scene.objects:
+            o.select_set(False)
+        sel = [h for h in hp_objs if h.data.materials and h.data.materials[0].name == mname]
+        for h in sel:
+            h.select_set(True)
+        for c in objs:
+            c.select_set(True)
+        # bake each proxy in turn as the active object (they share one image)
+        for k, c in enumerate(objs):
+            view.objects.active = c
+            rb.use_clear = (k == 0)
+            kw = dict(type=bake_type, use_selected_to_active=True, cage_extrusion=ext, max_ray_distance=ray,
+                      margin=12, use_clear=(k == 0))
+            if bake_type == 'NORMAL':
+                kw.update(normal_space='TANGENT')
+            if pass_filter:
+                kw.update(pass_filter=pass_filter)
+            others = [x for x in objs if x is not c]
+            for x in others:
+                x.select_set(False)
+            bpy.ops.object.bake(**kw)
+            for x in others:
+                x.select_set(True)
+        if saved:
+            _emit_restore(saved)
+        px = _img_pixels(img).copy()
+        mat.node_tree.nodes.remove(nd)
+        bpy.data.images.remove(img)
+        log('bake %-8s %-9s %dpx %.1fs' % (mname, kind, size, time.time() - t0))
+        return px
+
+    for mname, objs in proxies.items():
+        size = BAKE_SETS[mname][0]
+        nrm = run(mname, objs, 'normal', size, 'Non-Color', 'NORMAL', 4)
+        ao = run(mname, objs, 'ao', size, 'Non-Color', 'AO', 16)
+        col = run(mname, objs, 'color', size, 'sRGB', 'EMIT', 6, emit_socket='Base Color')
+        rough = run(mname, objs, 'rough', size, 'Non-Color', 'EMIT', 2, emit_socket='Roughness')
+        metal = run(mname, objs, 'metal', size, 'Non-Color', 'EMIT', 2, emit_socket='Metallic')
+        alpha = run(mname, objs, 'alpha', size, 'Non-Color', 'EMIT', 2, emit_socket='Alpha') if mname == 'M_Cloth' else None
+        # colour is baked as linear radiance: convert to display (sRGB) values for the PNG
+        cover = (nrm[..., 2] > 0.1).astype(np.float32)     # texels the bake wrote (islands + margin)
+        c = np.clip(col[..., :3], 0, 1)
+        c = np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
+        c = push_pull_fill(c, cover)
+        a = np.ones(c.shape[:2], np.float32)
+        if alpha is not None:
+            a = np.where(cover > 0, (alpha[..., 0] > 0.5).astype(np.float32), 1.0)
+        save_png_dir(baked_path(mname, 'basecolor'), np.concatenate([c, a[..., None]], -1))
+        aoc = np.clip(ao[..., 0], 0, 1) * 0.85 + 0.15      # keep a little bounce light in the crevices
+        orm = np.stack([aoc, np.clip(rough[..., 0], 0.04, 1), np.clip(metal[..., 0], 0, 1)], -1)
+        orm = push_pull_fill(orm, cover)
+        if size >= 2048:      # AO / roughness / metal are low-frequency: half resolution keeps the GLB small
+            orm = orm.reshape(size // 2, 2, size // 2, 2, 3).mean(axis=(1, 3))
+        save_png_dir(baked_path(mname, 'orm'), orm)
+        save_png_dir(baked_path(mname, 'normal'), push_pull_fill(np.clip(nrm[..., :3], 0, 1), cover))
+    for v in proxies.values():
+        for c in v:
+            me = c.data
+            bpy.data.objects.remove(c)
+            bpy.data.meshes.remove(me)
+    for o in hidden:
+        o.hide_render = False
+    for o in merged:
+        me = o.data
+        bpy.data.objects.remove(o)
+        bpy.data.meshes.remove(me)
+    for o in live_hp:
+        o.hide_set(True)
+        o.hide_render = True
+    log('bake done in %.1fs' % (time.time() - t0))
+
+
+def push_pull_fill(img, mask):
+    """Fill texels outside the UV islands (mask == 0) with a smooth pull-push average of the nearest baked
+    texels, so mip-mapping never blends the black background into seams (and alpha-tested cloth never
+    opens cracks along island borders)."""
+    levels = []
+    c = img * mask[..., None]
+    w = mask.astype(np.float32)
+    while min(w.shape) > 1:
+        levels.append((c, w))
+        h2, w2 = w.shape[0] // 2, w.shape[1] // 2
+        c = c[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2, -1).sum(axis=(1, 3))
+        w = w[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2).sum(axis=(1, 3))
+    fill = c / np.maximum(w, 1e-6)[..., None]
+    for c, w in reversed(levels):
+        up = np.repeat(np.repeat(fill, 2, 0), 2, 1)[:w.shape[0], :w.shape[1]]
+        fill = np.where((w > 0)[..., None], c / np.maximum(w, 1e-6)[..., None], up)
+    return np.where((mask > 0)[..., None], img, fill)
+
+
+def save_png_dir(path, arr):
+    h, w = arr.shape[:2]
+    rgba = np.ones((h, w, 4), np.float32)
+    rgba[..., :arr.shape[2]] = arr
+    img = bpy.data.images.new('save_tmp', w, h, alpha=arr.shape[2] == 4, float_buffer=False)
+    img.colorspace_settings.name = 'Non-Color'
+    img.pixels.foreach_set(rgba.ravel())
+    img.filepath_raw = path
+    img.file_format = 'PNG'
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def game_materials():
+    """Export materials (fake users in the .blend): baked atlases on UVBake. Named GAME_<M_x>; swapped in
+    under the runtime names M_x for the glTF export."""
+    out = {}
+    for mname in BAKE_SETS:
+        b = bpy.data.images.load(baked_path(mname, 'basecolor'), check_existing=True)
+        b.colorspace_settings.name = 'sRGB'
+        o = bpy.data.images.load(baked_path(mname, 'orm'), check_existing=True)
+        o.colorspace_settings.name = 'Non-Color'
+        n = bpy.data.images.load(baked_path(mname, 'normal'), check_existing=True)
+        n.colorspace_settings.name = 'Non-Color'
+        src = bpy.data.materials[mname]
+        bsdf = next(x for x in src.node_tree.nodes if x.type == 'BSDF_PRINCIPLED')
+        em = tuple(bsdf.inputs['Emission Color'].default_value)
+        es = bsdf.inputs['Emission Strength'].default_value
+        m = make_material('GAME_' + mname, b, o, n, alpha_clip=(mname == 'M_Cloth'), normal_strength=1.0,
+                          emission=em if es > 0 else None, emission_strength=es, occlusion=True)
+        m.use_fake_user = True
+        out[mname] = m
+    return out
+
+
+# =============================================================================================
 # Export
 # =============================================================================================
 def export_glb():
     scene = bpy.context.scene
     arm = bpy.data.objects['Knight_Rig']
-    src = [o for o in scene.objects if o.type == 'MESH' and o.parent == arm and not o.name.startswith('EXPORT_')]
+    src = [o for o in scene.objects if o.type == 'MESH' and o.parent == arm and not o.name.startswith(('EXPORT_', 'HP_'))]
     if arm.animation_data:
         arm.animation_data.action = None
     for pb in arm.pose.bones:
@@ -3116,6 +3635,35 @@ def export_glb():
         return act
     j_body = join(body, 'EXPORT_Knight_Body')
     j_sword = join(sword, 'EXPORT_Knight_Sword')
+    lows = [j_body, j_sword]
+    log('export: unique bake UVs')
+    unwrap_bake_uvs(lows)
+    if has_arg('--bake'):
+        hp = bpy.data.collections.get(HP_COLL)
+        bake_highpoly(lows, list(hp.objects) if hp else [])
+    use_baked = have_bakes()
+    swapped = []
+    if use_baked:
+        G = {n: (bpy.data.materials.get('GAME_' + n) or None) for n in BAKE_SETS}
+        if has_arg('--bake') or any(v is None for v in G.values()):
+            for v in G.values():
+                if v is not None:
+                    bpy.data.materials.remove(v)
+            G = game_materials()
+        for n, gm in G.items():
+            bpy.data.materials[n].name = n + '_SRC'
+            gm.name = n
+            swapped.append((n, gm))
+        for o in lows:
+            for sl in o.material_slots:
+                if sl.material and sl.material.name.endswith('_SRC'):
+                    sl.material = G[sl.material.name[:-4]]
+            o.data.uv_layers.remove(o.data.uv_layers['UVMap'])
+            o.data.uv_layers['UVBake'].active_render = True
+    else:
+        log('export: no baked textures in %s (run with --bake); exporting the tiled source materials' % BAKE_DIR)
+        for o in lows:
+            o.data.uv_layers.remove(o.data.uv_layers['UVBake'])
     for o in scene.objects:
         o.select_set(False)
     arm.select_set(True)
@@ -3128,12 +3676,15 @@ def export_glb():
         export_animations=True, export_animation_mode='ACTIONS', export_force_sampling=True, export_frame_step=1,
         export_optimize_animation_size=False, export_anim_slide_to_zero=True,
         export_def_bones=False, export_leaf_bone=False, export_skins=True, export_morph=False,
-        export_image_format='WEBP', export_image_quality=88, export_tangents=False, export_yup=True,
+        export_image_format='WEBP', export_image_quality=88, export_tangents=use_baked, export_yup=True,
         export_vertex_color='MATERIAL', export_rest_position_armature=True, export_reset_pose_bones=True)
     for o in (j_body, j_sword):
         me = o.data
         bpy.data.objects.remove(o)
         bpy.data.meshes.remove(me)
+    for n, gm in swapped:
+        gm.name = 'GAME_' + n
+        bpy.data.materials[n + '_SRC'].name = n
     report_glb()
     optimize_glb()
 
@@ -3255,6 +3806,8 @@ def main():
     build_animations(ARM)
     log('meshes')
     build_parts()
+    log('high-poly source')
+    build_highpoly()
     ntri = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in PARTS)
     log('base-cage triangles (before modifiers): %d, objects: %d' % (ntri, len(PARTS)))
     os.makedirs(os.path.dirname(BLEND_PATH), exist_ok=True)
