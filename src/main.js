@@ -57,7 +57,7 @@ async function boot() {
   renderer.setPixelRatio(CAPTURE ? 1 : quality.dpr);
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   app.appendChild(renderer.domElement);
