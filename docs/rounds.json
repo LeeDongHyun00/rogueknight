@@ -40,7 +40,7 @@
    "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
    "best": "GAME r2 (b087a14)",
    "rounds": 3,
-   "status": "r3 under blind judging; r4 building: finisher, combo/dodge polish, controller → collide.js"
+   "status": "r3 accepted (11-2-3); r4 building: finisher, combo/dodge, hit impact, HUD overlap fix, collide.js"
   },
   {
    "id": "QA",
@@ -217,6 +217,16 @@
    "smoke": "47/47",
    "accepted": false,
    "gap": "Rejected: knight swallowed by barley in every follow view (smaller trample, hidden legs/emblem); far hills read as flat hazy card, jagged far-field band. Wins only wide orbit/hero_front composition. Sent back as ENV r3. Critic's overall top gap: hero back view reads as toy — blown plume mop, slab cape, matte armor (forwarded to CHAR r3)."
+  },
+  {
+   "id": "R18",
+   "track": "GAME",
+   "candidate": "GAME r3 (bd84c30): combat readability — ember-rim wraiths, red wind-up telegraph discs, barley parting, wide gold sword trail, bold damage numbers, lining numerals, single eclipse title, lantern badge prompt, HUD 1.3x",
+   "against": "main (same base, game shots)",
+   "verdict": "blind pairs: candidate 11, best 2, tie 3 (medium)",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Largest gap: hit impact still weak vs ref — needs thick additive crescent trail on attack plane, 60 ms hitstop + white flash + sparks every hit, consistent red wind-up on every wraith attack. Red flags (must-fix r4): 1.3x HUD makes player bars collide with boss bar; grey damage-trail bar stays ~70% after death/boss kill (pre-existing); victory reuses defeat panel ('Retry'); boss intro name card duplicates boss bar title; lit-lantern beam is a hard rectangle; crop-circle trample ring."
   }
  ],
  "open": [
