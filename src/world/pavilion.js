@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { prep, merge, box, cyl, planarUV } from './geom.js';
 import { TERRACE, STEPS, PAVILION } from './config.js';
+import { latticeBay, LAT } from './lattice.js';
 
 // ---- roof surface definition (local coords: y up from the pavilion floor, z>0 = front/plaza side)
 const PAV_ROOF = { A: 10.6, B: 6.7, OUT: 0.65, YE: 4.7, LIFT: 0.95, H: 9.3, XG: 5.6, VB: 0.5 };
@@ -205,7 +206,7 @@ function bracketsAndBeams() {
   return { dc, board };
 }
 
-export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, colliders, plazaH, terraceTop }) {
+export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, colliders, plazaH, terraceTop, lattice }) {
   const { scene } = ctx;
   const T = new THREE.Group();
   T.name = 'pavilion';
@@ -215,7 +216,7 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
   const stone = [];
   const tH = terraceTop - (plazaH - 0.8);
   stone.push(box(TERRACE.x1 - TERRACE.x0, tH, TERRACE.z1 - TERRACE.z0, (TERRACE.x0 + TERRACE.x1) / 2, plazaH - 0.8 + tH / 2, (TERRACE.z0 + TERRACE.z1) / 2));
-  stone.push(box(TERRACE.x1 - TERRACE.x0 + 0.3, 0.14, TERRACE.z1 - TERRACE.z0 + 0.3, (TERRACE.x0 + TERRACE.x1) / 2, terraceTop - 0.05, (TERRACE.z0 + TERRACE.z1) / 2));
+  stone.push(box(TERRACE.x1 - TERRACE.x0 + 0.03, 0.14, TERRACE.z1 - TERRACE.z0 + 0.03, (TERRACE.x0 + TERRACE.x1) / 2, terraceTop - 0.05, (TERRACE.z0 + TERRACE.z1) / 2));
   const stepD = (STEPS.z1 - STEPS.z0) / STEPS.n;
   for (let k = 0; k < STEPS.n; k++) {
     const top = plazaH + (TERRACE.h * (k + 1)) / (STEPS.n + 1);
@@ -245,12 +246,14 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
     const n = Math.max(1, Math.round(len / 2.2));
     for (let i = 0; i <= n; i++) {
       const x = x0 + ((x1 - x0) * i) / n, z = z0 + ((z1 - z0) * i) / n;
+      // 난간동자 posts with a small cap; all parts share one 0.22 m wide plane so the edge collider is exact
       stone.push(box(0.22, 0.85, 0.22, x, railY + 0.42, z));
-      stone.push(box(0.3, 0.12, 0.3, x, railY + 0.9, z));
+      stone.push(box(0.22, 0.12, 0.22, x, railY + 0.9, z));
+      stone.push(box(0.16, 0.06, 0.16, x, railY + 0.99, z));
     }
     const ang = Math.atan2(x1 - x0, z1 - z0);
-    stone.push(box(0.14, 0.12, len, (x0 + x1) / 2, railY + 0.7, (z0 + z1) / 2, ang));
-    stone.push(box(0.1, 0.08, len, (x0 + x1) / 2, railY + 0.25, (z0 + z1) / 2, ang));
+    stone.push(box(0.22, 0.12, len, (x0 + x1) / 2, railY + 0.7, (z0 + z1) / 2, ang));
+    stone.push(box(0.22, 0.1, len, (x0 + x1) / 2, railY + 0.25, (z0 + z1) / 2, ang));
   }
   // pavilion stone platform + column bases
   const fy = terraceTop;
@@ -270,19 +273,34 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
     const g = new THREE.CylinderGeometry(0.25, 0.28, 4.0 - 0.3 + 0.05, 16);
     g.translate(cx + x, base + (3.75) / 2, cz + z);
     red.push(g);
-    colliders.push({ x: cx + x, z: cz + z, r: 0.42 });
   }
-  // low railing between perimeter columns (skip the front centre bay = entrance)
-  const railSeg = (x0, z0, x1, z1) => {
-    const len = Math.hypot(x1 - x0, z1 - z0); const ang = Math.atan2(x1 - x0, z1 - z0);
-    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-    red.push(box(0.12, 0.1, len, cx + mx, base + 0.75, cz + mz, ang));
-    red.push(box(0.1, 0.08, len, cx + mx, base + 0.2, cz + mz, ang));
-    const n = Math.round(len / 0.5);
-    for (let i = 1; i < n; i++) red.push(box(0.05, 0.55, 0.05, cx + x0 + ((x1 - x0) * i) / n, base + 0.47, cz + z0 + ((z1 - z0) * i) / n));
-  };
-  for (let i = 0; i < 4; i++) { if (i !== 1 && i !== 2) railSeg(-8 + i * 4, 4, -4 + i * 4, 4); railSeg(-8 + i * 4, -4, -4 + i * 4, -4); }
-  for (const x of [-8, 8]) { railSeg(x, -4, x, 0); railSeg(x, 0, x, 4); }
+  // 창살: 분합문 lattice doors in every perimeter bay except the two open entrance bays at the front centre,
+  // 완자살 transoms all round; the back room is lamp-lit, so its paper glows through the open front
+  if (lattice) {
+    const y0 = fy + PAVILION.floorH, y1 = base + 3.24;
+    const sides = [
+      { o: [cx, cz + 4], rot: 0, pts: [-8, -4, 0, 4, 8].map((x) => [cx + x, cz + 4]), kind: (i) => (i === 1 || i === 2 ? 'open' : 'tti') },
+      { o: [cx, cz - 4], rot: Math.PI, pts: [-8, -4, 0, 4, 8].map((x) => [cx + x, cz - 4]), kind: () => 'tti' },
+      { o: [cx + 8, cz], rot: Math.PI / 2, pts: [-4, 0, 4].map((z) => [cx + 8, cz + z]), kind: () => 'bit' },
+      { o: [cx - 8, cz], rot: -Math.PI / 2, pts: [-4, 0, 4].map((z) => [cx - 8, cz + z]), kind: () => 'bit' },
+    ];
+    const mq = new THREE.Quaternion();
+    for (const sd of sides) {
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(sd.o[0], 0, sd.o[1]), mq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sd.rot), new THREE.Vector3(1, 1, 1));
+      const ax = [Math.cos(sd.rot), -Math.sin(sd.rot)];
+      for (let i = 0; i < sd.pts.length - 1; i++) {
+        const la = (sd.pts[i][0] - sd.o[0]) * ax[0] + (sd.pts[i][1] - sd.o[1]) * ax[1];
+        const lb = (sd.pts[i + 1][0] - sd.o[0]) * ax[0] + (sd.pts[i + 1][1] - sd.o[1]) * ax[1];
+        const k = sd.kind(i);
+        const back = sd.rot === Math.PI;
+        latticeBay(lattice, red, m, {
+          x0: Math.min(la, lb) + 0.25, x1: Math.max(la, lb) - 0.25, y0, y1, sill: 0.44,
+          open: k === 'open', pat: k === 'bit' ? LAT.BIT : LAT.TTI, tpat: LAT.WANJA,
+          glow: back ? (i === 1 || i === 2 ? 0.9 : 0.5) : k === 'bit' ? 0.35 : 0.6, tglow: back ? 0.6 : 0.4, bar: 0x4a1c14,
+        });
+      }
+    }
+  }
   const roof = buildRoof();
   const roofY = base - 0.3; // roof coordinates are relative to the floor surface
   for (const g of roof.gables) { const c = g.clone(); c.translate(cx, roofY, cz); red.push(c); }
@@ -351,13 +369,17 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
   endMesh.computeBoundingSphere(); rafMesh.computeBoundingSphere();
   T.add(endMesh, rafMesh);
 
-  // terrace-edge colliders (front edge except the steps, sides, back) so the player cannot walk through it
-  const edgeCol = (x0, z0, x1, z1) => { const len = Math.hypot(x1 - x0, z1 - z0); const n = Math.ceil(len / 1.0); for (let i = 0; i <= n; i++) colliders.push({ x: x0 + ((x1 - x0) * i) / n, z: z0 + ((z1 - z0) * i) / n, r: 0.6 }); };
-  edgeCol(TERRACE.x0, TERRACE.z1, STEPS.x0 - 0.5, TERRACE.z1);
-  edgeCol(STEPS.x1 + 0.5, TERRACE.z1, TERRACE.x1, TERRACE.z1);
-  edgeCol(TERRACE.x0, TERRACE.z0, TERRACE.x0, TERRACE.z1);
-  edgeCol(TERRACE.x1, TERRACE.z0, TERRACE.x1, TERRACE.z1);
-  edgeCol(TERRACE.x0, TERRACE.z0, TERRACE.x1, TERRACE.z0);
+  // colliders (exact footprints): terrace edges as thin boxes from the outer face to the balustrade's inner
+  // face (open at the steps), the step stringers, and the pavilion's stone platform
+  const EDGE = 0.41; // terrace face -> inner face of the 0.22 m balustrade at 0.3 m inset
+  const edgeBox = (x0, z0, x1, z1) => colliders.push({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: Math.abs(x1 - x0) / 2, hz: Math.abs(z1 - z0) / 2, yaw: 0 });
+  edgeBox(TERRACE.x0, TERRACE.z1 - EDGE, STEPS.x0 - 0.5, TERRACE.z1);
+  edgeBox(STEPS.x1 + 0.5, TERRACE.z1 - EDGE, TERRACE.x1, TERRACE.z1);
+  edgeBox(TERRACE.x0, TERRACE.z0, TERRACE.x0 + EDGE, TERRACE.z1 - EDGE);
+  edgeBox(TERRACE.x1 - EDGE, TERRACE.z0, TERRACE.x1, TERRACE.z1 - EDGE);
+  edgeBox(TERRACE.x0 + EDGE, TERRACE.z0, TERRACE.x1 - EDGE, TERRACE.z0 + EDGE);
+  for (const sx of [STEPS.x0 - 0.25, STEPS.x1 + 0.25]) colliders.push({ type: 'box', x: sx, z: (STEPS.z0 + STEPS.z1) / 2, hx: 0.25, hz: (STEPS.z1 - STEPS.z0 + 0.2) / 2, yaw: 0 });
+  colliders.push({ type: 'box', x: cx, z: cz, hx: 9.0, hz: 5.0, yaw: 0 });
 
   scene.add(T);
   return { group: T, roofTop: roofY + H };

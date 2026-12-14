@@ -15,6 +15,7 @@ import { createRidges } from './ridges.js';
 import { createParticles } from './particles.js';
 import { createForest } from './forest.js';
 import { createStructures } from './structures.js';
+import { createLattice } from './lattice.js';
 import { graniteTexture, ashlarTexture, rubbleTexture, tileTexture, dancheongTexture, barkTexture, woodTexture } from './textures.js';
 
 function makeMaterials() {
@@ -61,17 +62,19 @@ export async function createWorld(ctx) {
   const mats = makeMaterials();
   mats.pineCard = makePineCardMaterial(needleTexture(ctx.rand.fork ? ctx.rand.fork(11) : ctx.rand), new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.5));
   const colliders = [];
+  const lattice = createLattice();
 
   createPath(ctx, { heightAt, terrainHeight, mats });
   const lanterns = createLanterns(ctx, { heightAt, stoneMat: mats.lantern, colliders });
   createPavilion(ctx, {
-    heightAt, terrainHeight, colliders, plazaH: terrain.plazaH, terraceTop: terrain.terraceTop,
+    heightAt, terrainHeight, colliders, plazaH: terrain.plazaH, terraceTop: terrain.terraceTop, lattice,
     stoneMat: { terrace: mats.terrace, red: mats.red, dancheong: mats.dancheong, tile: mats.tile, soffit: mats.soffit, ridge: mats.roofRidge, rafter: mats.rafter },
   });
   createWalls(ctx, { heightAt, mats, colliders });
   createRocks(ctx, { heightAt, maskAt, mats, colliders });
   createPines(ctx, { heightAt, maskAt, mats, colliders });
-  const structures = createStructures(ctx, { heightAt, terrainHeight, mats, colliders });
+  const structures = createStructures(ctx, { heightAt, terrainHeight, mats, colliders, lattice });
+  lattice.build(scene);
   const forest = createForest(ctx, { terrain, colliders, extra: structures.shrubs, sunColor: new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.5) });
   const ridges = createRidges(ctx, { mats });
   const barley = createBarley(ctx, terrain);

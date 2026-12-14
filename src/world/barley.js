@@ -297,7 +297,7 @@ if (uSight.w > 0.0) {
   float t = clamp(dot(d, ax), 0.0, uSight.w);
   vec2 perp = d - ax * t;
   float r = length(perp);
-  float k = (1.0 - smoothstep(0.25, 1.05, r)) * (1.0 - 0.55 * t / uSight.w) * step(0.0, dot(d, ax));
+  float k = (1.0 - smoothstep(0.22, 0.95, r)) * (1.0 - 0.55 * t / uSight.w) * step(0.0, dot(d, ax));
   bend += perp / max(r, 0.05) * k * 1.25;
   vPush = max(vPush, k * 0.7);
 }
@@ -418,8 +418,7 @@ export function createBarley(ctx, terrain) {
   // AO toward the base (lifted on trampled stalks so the parting reads as pale straw, not a dark crater)
   diffuseColor.rgb *= mix(mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH)), 1.0, max(dFar * 0.8, vPush * 0.7));
   // bases slightly cooler/darker than the sunlit heads; a touch less saturation overall
-  diffuseColor.rgb *= mix(vec3(0.82, 0.86, 0.95), vec3(1.0), smoothstep(0.0, 0.75, vH));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), 0.12);
+  diffuseColor.rgb *= mix(vec3(0.88, 0.9, 0.97), vec3(1.0), smoothstep(0.0, 0.75, vH));
   {
     // far stalks converge on the field's carpet albedo so the distant field reads as one continuous crop
     vec2 fp = vBWPos.xz;
@@ -439,13 +438,20 @@ export function createBarley(ctx, terrain) {
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
         .replace('#include <opaque_fragment>', `
   {
+    float sMask = 1.0;
+    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    {
+      DirectionalLightShadow dls0 = directionalLightShadows[ 0 ];
+      sMask = getShadow( directionalShadowMap[ 0 ], dls0.shadowMapSize, dls0.shadowIntensity, dls0.shadowBias, dls0.shadowRadius, vDirectionalShadowCoord[ 0 ] );
+    }
+    #endif
     vec3 V = normalize(vBWPos - cameraPosition);
     float fs = pow(max(dot(V, SUN_DIR), 0.0), 3.0);
     float tip = smoothstep(0.35, 1.0, vH);
-    outgoingLight += uSunColor * diffuseColor.rgb * (fs * 1.1 + 0.05) * tip * (0.6 + 0.8 * vGust) * mix(0.3, 1.0, vCloud);
+    outgoingLight += uSunColor * diffuseColor.rgb * (fs * 1.1 + 0.05) * tip * (0.6 + 0.8 * vGust) * mix(0.3, 1.0, vCloud) * sMask;
     // match the ground carpet's canopy glow so far stalks melt into it instead of reading as cards
     float dF = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
-    outgoingLight += diffuseColor.rgb * uSunColor * 2.2 * (0.3 * max(-dot(V, SUN_DIR), 0.0) + 0.06) * dF * uGlow;
+    outgoingLight += diffuseColor.rgb * uSunColor * 2.2 * (0.3 * max(-dot(V, SUN_DIR), 0.0) + 0.06) * dF * uGlow * mix(0.35, 1.0, sMask);
   }
   #include <opaque_fragment>`);
     };
@@ -495,7 +501,7 @@ export function createBarley(ctx, terrain) {
           // stalks spring back over ~5 s; the newest step is the body itself (handled by uPush)
           if (!st || i === 0) { trail[i].w = 0; continue; }
           const age = t - st.t;
-          trail[i].set(st.x, st.z, 1.15, Math.max(0, 1.25 * (1 - age / 5)));
+          trail[i].set(st.x, st.z, 1.0, Math.max(0, 1.2 * (1 - age / 5)));
         }
         const cx = camera.position.x - focus.x, cz = camera.position.z - focus.z;
         const cl = Math.hypot(cx, cz);

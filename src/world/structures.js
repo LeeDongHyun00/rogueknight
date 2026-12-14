@@ -3,11 +3,17 @@
 // 기와 / 초가 (tiled / thatched) houses inside a 돌담 wall on the rise, and low field walls (밭담).
 // Everything is merged per material: one draw per material for the near group, one for the far group.
 import * as THREE from 'three';
-import { prep, merge, box, cyl, planarUV } from './geom.js';
+import { prep, merge, box, cyl as cylBase, planarUV } from './geom.js';
 import { buildKoreanRoof } from './pavilion.js';
+import { latticeWindow, LAT } from './lattice.js';
 import { SITES, pathX, BOUNDS, SPAWN, PATH_HALF } from './config.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const HS_R = 0.22, IJ_R = 0.38;
+// centred cylinder (geom.cyl takes the base height)
+const cyl = (rt, rb, h, segs, x = 0, y = 0, z = 0) => cylBase(rt, rb, h, segs, x, y - h / 2, z);
+// circle that best fits an n-gon cylinder of circumradius r (error <= r(1-cos(pi/n))/2)
+const polyR = (r, n) => (r * (1 + Math.cos(Math.PI / n))) / 2;
 
 function bucketSet() {
   const b = {};
@@ -33,9 +39,10 @@ const M = (x, y, z, ry = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vect
 // ---- 홍살문: two tall red posts, two cross beams, a row of red arrow shafts, taegeuk + trident at the centre
 function hongsalmun(add, mtx, colliders, wx, wz) {
   for (const sx of [-1, 1]) {
-    add('red', cyl(0.2, 0.25, 8.4, 12, sx * 3.3, 4.2 - 0.2, 0), mtx);
-    add('stone', box(0.95, 0.55, 0.95, sx * 3.3, 0.1, 0), mtx);
-    colliders.push({ x: wx + sx * 3.3, z: wz, r: 0.45 });
+    // plumb, untapered post (exact circle collider); the base stone is set flush with the ground
+    add('red', cyl(HS_R, HS_R, 8.4, 16, sx * 3.3, 4.2 - 0.2, 0), mtx);
+    add('stone', box(0.95, 0.4, 0.95, sx * 3.3, -0.14, 0), mtx);
+    colliders.push({ x: wx + sx * 3.3, z: wz, r: polyR(HS_R, 16) });
   }
   add('red', box(7.7, 0.3, 0.3, 0, 6.15, 0), mtx);
   add('red', box(8.1, 0.34, 0.34, 0, 7.35, 0), mtx);
@@ -63,15 +70,10 @@ function hongsalmun(add, mtx, colliders, wx, wz) {
 // ---- 일주문: two massive pillars under a heavy bracketed 팔작 roof
 function iljumun(add, mtx, colliders, wx, wz, res) {
   for (const sx of [-1, 1]) {
-    add('red', cyl(0.36, 0.4, 4.6, 14, sx * 2.7, 2.3, 0), mtx);
-    add('stone', cyl(0.6, 0.7, 0.45, 8, sx * 2.7, 0.1, 0), mtx);
-    // stabilising struts (front/back), typical of single-row gates
-    for (const sz of [-1, 1]) {
-      const s = new THREE.CylinderGeometry(0.07, 0.07, 2.4, 5);
-      s.rotateX(sz * 0.55); s.translate(sx * 2.7, 1.1, sz * 0.65);
-      add('red', s, mtx);
-    }
-    colliders.push({ x: wx + sx * 2.7, z: wz, r: 0.55 });
+    add('red', cyl(IJ_R, IJ_R, 4.6, 16, sx * 2.7, 2.3, 0), mtx);
+    // round 주초석 set flush (its top 6 cm above the ground)
+    add('stone', cyl(0.6, 0.66, 0.3, 16, sx * 2.7, -0.09, 0), mtx);
+    colliders.push({ x: wx + sx * 2.7, z: wz, r: polyR(IJ_R, 16) });
   }
   // beams + dense bracket clusters (다포)
   add('dc', box(6.6, 0.45, 0.42, 0, 4.15, 0), mtx, 0.9);
@@ -88,7 +90,7 @@ function iljumun(add, mtx, colliders, wx, wz, res) {
 // ---- 정자: raised floor on red columns, railing, painted beams, 팔작 roof, stone base and steps
 function jeongja(add, mtx, colliders, wx, wz, rot, res) {
   add('stone', box(7.8, 1.2, 6.8, 0, -0.1, 0), mtx);
-  add('stone', box(2.0, 0.3, 1.0, 0, 0.1, 3.9), mtx);
+  add('stone', box(2.0, 0.85, 1.0, 0, -0.2, 3.9), mtx);
   const xs = [-2.8, 0, 2.8], zs = [-2.2, 2.2];
   const cols = [];
   for (const x of xs) for (const z of zs) cols.push([x, z]);
@@ -97,8 +99,10 @@ function jeongja(add, mtx, colliders, wx, wz, rot, res) {
   for (const [x, z] of cols) {
     add('stone', cyl(0.3, 0.36, 0.35, 8, x, 0.65, z), mtx);
     add('red', cyl(0.17, 0.19, 4.0, 12, x, 0.8 + 2.0, z), mtx);
-    colliders.push({ x: wx + x * c + z * s, z: wz - x * s + z * c, r: 0.35 });
   }
+  // the stone base (7.8 x 6.8) and the front step are the solid footprint
+  colliders.push({ type: 'box', x: wx, z: wz, hx: 3.9, hz: 3.4, yaw: rot });
+  colliders.push({ type: 'box', x: wx + 3.9 * s, z: wz + 3.9 * c, hx: 1.0, hz: 0.5, yaw: rot });
   // raised wooden floor + railing (gap at the front centre)
   add('wood', box(6.0, 0.18, 4.8, 0, 1.7, 0), mtx, 0.6);
   const rail = (x0, z0, x1, z1) => {
@@ -118,8 +122,17 @@ function jeongja(add, mtx, colliders, wx, wz, rot, res) {
 }
 
 // ---- village houses
-function house(add, mtx, kind, rand, res) {
+function house(add, mtx, kind, rand, res, lattice) {
   const L = 6.5 + rand() * 2.5, D = 3.6 + rand() * 0.8;
+  // 창살 on the front: a two-leaf 띠살 door and a 정자살 / 완자살 window; about half the rooms lamp-lit
+  if (lattice) {
+    const frames = [];
+    const fm = mtx.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, D / 2 + 0.005));
+    const lit = rand() < 0.55 ? 0.6 + rand() * 0.5 : 0;
+    latticeWindow(lattice, frames, fm, { x: -L / 4 - 0.6, y: 0.36, w: 1.2, h: 1.75, pat: LAT.TTI, glow: lit, leaves: 2, bar: 0x2e2118 });
+    latticeWindow(lattice, frames, fm, { x: L / 4 - 0.55, y: 1.15, w: 1.1, h: 0.8, pat: kind === 'tile' ? LAT.WANJA : LAT.GRID, glow: lit * (rand() < 0.7 ? 1 : 0), leaves: 2, bar: 0x2e2118 });
+    for (const g of frames) add('wood', g, null, 0.6);
+  }
   add('stone', box(L + 0.7, 1.6, D + 0.7, 0, -0.5, 0), mtx);
   add('plaster', box(L, 2.3, D, 0, 1.45, 0), mtx, 0.8);
   for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) add('wood', box(0.2, 2.35, 0.2, sx * (L / 2 - 0.05), 1.45, sz * (D / 2 + 0.03)), mtx, 0.6);
@@ -155,16 +168,11 @@ function lowWall(add, colliders, heightAt, x0, z0, x1, z1, cap, inBounds = true)
       add('wallTile', c, mtx, 0.5);
     }
   }
-  if (inBounds) {
-    const nc = Math.ceil(len / 0.9);
-    for (let i = 0; i <= nc; i++) {
-      const x = x0 + ((x1 - x0) * i) / nc, z = z0 + ((z1 - z0) * i) / nc;
-      if (x > BOUNDS.minX && x < BOUNDS.maxX && z > BOUNDS.minZ && z < BOUNDS.maxZ) colliders.push({ x, z, r: 0.45 });
-    }
-  }
+  // one exact box per wall line (segment boxes are 0.62 wide, long axis = local z, rotated by ang)
+  if (inBounds) colliders.push({ type: 'box', x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: 0.31, hz: len / 2 + 0.015, yaw: ang });
 }
 
-export function createStructures(ctx, { heightAt, terrainHeight, mats, colliders }) {
+export function createStructures(ctx, { heightAt, terrainHeight, mats, colliders, lattice }) {
   const { scene, rand, quality } = ctx;
   const hi = quality.tier === 'high';
   const near = bucketSet(), far = bucketSet();
@@ -202,7 +210,7 @@ export function createStructures(ctx, { heightAt, terrainHeight, mats, colliders
       const gx = terrainHeight(sp.x + 2, sp.z) - terrainHeight(sp.x - 2, sp.z), gz = terrainHeight(sp.x, sp.z + 2) - terrainHeight(sp.x, sp.z - 2);
       const ang = Math.atan2(gx, gz) + Math.PI / 2 + (rand() - 0.5) * 0.3;
       const y = Math.min(heightAt(sp.x - 2, sp.z), heightAt(sp.x + 2, sp.z), heightAt(sp.x, sp.z - 2), heightAt(sp.x, sp.z + 2)) + 0.25;
-      house(far.add, M(sp.x, y, sp.z, ang), rand() < 0.55 ? 'tile' : 'thatch', rand, hi ? 0.32 : 0.22);
+      house(far.add, M(sp.x, y, sp.z, ang), rand() < 0.55 ? 'tile' : 'thatch', rand, hi ? 0.32 : 0.22, lattice);
       for (let k = 0; k < 2; k++) shrubs.push({ x: sp.x + (rand() - 0.5) * 12, z: sp.z + (rand() - 0.5) * 12, h: 2 + rand() * 3, slot: [4, 5, 6][Math.floor(rand() * 3)] });
     }
     // village wall (돌담 with tile caps), broken by a gap facing the valley

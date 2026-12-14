@@ -36,7 +36,7 @@ float windGust(vec2 p, float t){
 float fieldPatch(vec2 p){
   float n = wNoise(p * 0.022 + 3.7) * 0.6 + wNoise(p * 0.061 - 1.3) * 0.4;
   float fur = 0.5 + 0.5 * sin(dot(p, vec2(0.83, 0.55)) * 1.9 + wNoise(p * 0.04) * 4.0);
-  return mix(0.68, 1.06, smoothstep(0.28, 0.72, n)) * (0.9 + 0.1 * fur);
+  return mix(0.74, 1.14, smoothstep(0.28, 0.72, n)) * (0.95 + 0.1 * fur); // mean ~1: value variation, not a darken
 }
 // Slowly drifting cloud shadows on the ground (0 = shadowed, 1 = sunlit).
 float cloudShadow(vec2 p, float t){

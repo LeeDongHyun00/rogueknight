@@ -169,6 +169,8 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] }) 
     const f = forestAt(x, z);
     if (f < 0.04 || rand() > f) continue;
     if (maskAt(x, z) > 0.2) continue;
+    // impostor cards are not solid geometry: keep full trees outside the playable area
+    if (x > BOUNDS.minX - 3 && x < BOUNDS.maxX + 3 && z > BOUNDS.minZ - 3 && z < BOUNDS.maxZ + 3) continue;
     // species: pines dominate, autumn broadleaves in patches, dark oaks in hollows
     const pick = rand();
     const autumn = Math.sin(x * 0.021 + 1.3) * Math.sin(z * 0.017 - 0.4) > 0.25;
@@ -181,7 +183,6 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] }) 
     const y = heightAt(x, z) - 0.4;
     offs.push(x, y, z, hgt);
     infos.push(slot, ratio[slot] * (0.9 + rand() * 0.25), 0.85 + rand() * 0.45, rand());
-    if (x > BOUNDS.minX - 3 && x < BOUNDS.maxX + 3 && z > BOUNDS.minZ - 3 && z < BOUNDS.maxZ + 3) colliders.push({ x, z, r: 0.5 });
   }
   // shrubs / small trees around structures and walls, plus scattered bushes along the field margins
   const bushes = [...extra];
