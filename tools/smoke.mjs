@@ -21,10 +21,13 @@ try {
     const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error' || m.text().includes('[fallback]')) errors.push(m.text().slice(0, 300)); });
+    page.on('console', (m) => { if (m.type() === 'error' || m.text().includes('[fallback]') || m.text().includes('not loaded')) errors.push(m.text().slice(0, 300)); });
     await page.goto(`${server.url}?capture=1&shot=${shot}&q=med`);
     await page.waitForFunction(() => window.__game?.ready, null, { timeout: 600000 });
     const r = await fn(page);
+    const fb = await page.evaluate(() => ({ fallbacks: window.__game.fallbacks || [], game: !!window.__game.game }));
+    if (fb.fallbacks.length) errors.push('fallbacks: ' + fb.fallbacks.join(','));
+    if (!fb.game) errors.push('game layer not loaded (__game.game is null)');
     ok(`${shot}: no console errors / fallbacks`, errors.length === 0, errors.slice(0, 5).join(' | '));
     await page.close();
     return r;
