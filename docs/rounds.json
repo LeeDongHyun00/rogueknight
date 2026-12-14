@@ -12,7 +12,7 @@
    "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
    "best": "ENV r1 (54d83a3)",
    "rounds": 1,
-   "status": "r3 building: hero readability, far-field depth, 창살 lattice, 2 cm colliders (box)"
+   "status": "r3 accepted (11-7-1; collision 80/90); r4 building: mid-ground architecture scale, fog bands, horizon, trample"
   },
   {
    "id": "MOVE",
@@ -277,6 +277,17 @@
    "smoke": "56/56",
    "accepted": false,
    "gap": "REJECTED on functional regression despite 6-4: knight's cape and plume vanish during attacks (combat, combat_heavy, combo_strip, boss_fight) — confirmed by lead in captures; struck wraiths flash to opaque flat grey (reads as untextured placeholder). Wins: victory panel, HUD layout, boss intro/fight framing, lantern beam. Perfect-dodge turns whole knight solid jade (lead check)."
+  },
+  {
+   "id": "R24",
+   "track": "ENV",
+   "candidate": "ENV r3 (bb8d454): hero readability restored (trample/wake/shadowed sheen), 창살 lattice (띠살/빗살/완자살, lit hanji), mesh-fitted circle+box colliders, raised floors in heightAt, cam-near blade fade",
+   "against": "main 00c8bae",
+   "verdict": "blind pairs: candidate 11, best 7, tie 1 (medium)",
+   "smoke": "47/47 (56/56 with GAME r4 controller)",
+   "qa": "collide_qa (with collide.js controller): 80/90 colliders pass, 97.9% approaches within ±2 cm, 0 ghosts, 0 phantoms (baseline 1/455)",
+   "accepted": true,
+   "gap": "Largest gap: mid-ground is a thin strip of toy-scale silhouettes; pale stippled horizon impostor band with sunk building bases; cotton-ball forest; no fog layering. Trample reads as criss-crossed bright stalk cards. Lead patched controller to use resolveCircle so boxes block on main."
   }
  ],
  "open": [
