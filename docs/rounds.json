@@ -40,7 +40,7 @@
    "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
    "best": "GAME r2 (b087a14)",
    "rounds": 3,
-   "status": "r3 accepted (11-2-3); r4 building: finisher, combo/dodge, hit impact, HUD overlap fix, collide.js"
+   "status": "r4 rejected (regression: cape/plume vanish in attacks); r5 fix building"
   },
   {
    "id": "QA",
@@ -267,6 +267,16 @@
    "smoke": "47/47",
    "accepted": false,
    "gap": "Rejected: screen-space rim draws a 1–2 px cream/white outline around the whole knight (reads as a selection/mask-dilation bug, bleaches the crimson cape in side views). Won only boss_intro/boss_fight (boss grade mask works → keep it). r6: keep boss mask + cloth clamp, drop the screen-space outline; any rim must be a soft physically lit backlight. Also: specular sparkle aliasing on armor edges."
+  },
+  {
+   "id": "R23",
+   "track": "GAME",
+   "candidate": "GAME r4 (240ca66): finisher 처단, perfect dodge 간파, crescent trail, hitstop, victory panel, HUD overlap fixes, controller→collide.js",
+   "against": "main 00c8bae (game shots)",
+   "verdict": "blind pairs: candidate 6, best 4, tie 4 (medium)",
+   "smoke": "56/56",
+   "accepted": false,
+   "gap": "REJECTED on functional regression despite 6-4: knight's cape and plume vanish during attacks (combat, combat_heavy, combo_strip, boss_fight) — confirmed by lead in captures; struck wraiths flash to opaque flat grey (reads as untextured placeholder). Wins: victory panel, HUD layout, boss intro/fight framing, lantern beam. Perfect-dodge turns whole knight solid jade (lead check)."
   }
  ],
  "open": [
