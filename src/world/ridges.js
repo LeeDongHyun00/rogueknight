@@ -62,10 +62,11 @@ export function createRidges(ctx, { mats }) {
   const geos = layers.map((l) => l.geo);
   // merge into one draw (all share the ridge material)
   let n = 0; geos.forEach((g) => (n += g.attributes.position.count));
-  const pos = new Float32Array(n * 3), colA = new Float32Array(n * 3), nrm = new Float32Array(n * 3);
+  const pos = new Float32Array(n * 3), colA = new Float32Array(n * 3), nrm = new Float32Array(n * 3), lay = new Float32Array(n);
   const idx = [];
   let o = 0;
-  geos.forEach((g) => {
+  geos.forEach((g, li) => {
+    lay.fill(li, o, o + g.attributes.position.count);
     pos.set(g.attributes.position.array, o * 3);
     colA.set(g.attributes.color.array, o * 3);
     nrm.set(g.attributes.normal.array, o * 3);
@@ -76,8 +77,32 @@ export function createRidges(ctx, { mats }) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colA, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('aLayer', new THREE.BufferAttribute(lay, 1));
   geo.setIndex(idx);
   geo.computeBoundingSphere();
+  // stepped aerial perspective: each ring a step lighter/cooler, with mist pooling at its foot so the
+  // layers separate; wooded texture (canopy mottling, darker hollows) instead of flat paper strips
+  const rmat = mats.ridge;
+  rmat.defines = { ...(rmat.defines || {}), FOG_EXTRA: 'vFogExtra' };
+  rmat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aLayer;\nvarying float vFogExtra;\nvarying vec3 vRW;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vRW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+vFogExtra = 0.1 * aLayer + 0.3 * (1.0 - smoothstep(-12.0, 30.0 + 12.0 * aLayer, vRW.y)) - 0.06;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFogExtra;\nvarying vec3 vRW;\n' + GLSL_ATMOS)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    float az = atan(vRW.x, -vRW.z) * 260.0;
+    vec2 q = vec2(az, vRW.y * 1.4);
+    float c1 = wNoise(q * 0.09), c2 = wNoise(q * 0.31 + 4.0);
+    float canopy = smoothstep(0.3, 0.75, c1 * 0.65 + c2 * 0.35);
+    diffuseColor.rgb *= mix(0.55, 1.25, canopy);
+    diffuseColor.rgb *= mix(vec3(0.85, 1.0, 0.82), vec3(1.0), smoothstep(0.0, 1.0, c2));
+  }`);
+  };
+  rmat.customProgramCacheKey = () => 'ridge-v2';
   const mesh = new THREE.Mesh(geo, mats.ridge);
   mesh.name = 'ridges';
   mesh.frustumCulled = false;

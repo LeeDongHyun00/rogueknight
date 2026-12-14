@@ -2,13 +2,13 @@
 // up-turned lotus, firebox with four glowing openings, octagonal roof with lifted corners, jewel finial.
 // One instanced stone draw + one instanced glow draw; up to 4 real point lights follow the nearest lit lanterns.
 import * as THREE from 'three';
-import { lathe } from './geom.js';
+import { lathe, prep, merge } from './geom.js';
 import { LANTERN_ZS, LANTERN_OFFSET, PLAZA, pathX } from './config.js';
 
 export function lanternGeometry(segs = 32) {
   const profile = [
-    [0.0, 0.0], [0.8, 0.0], [0.8, 0.14], [0.74, 0.18], // 지대석 base slab
-    [0.64, 0.18], [0.64, 0.28], [0.62, 0.31], [0.56, 0.37], [0.46, 0.44], [0.32, 0.5], [0.22, 0.54], // 하대석 + 복련
+    [0.0, 0.2], // (square 지대석 ground slab is a separate box, see below)
+    [0.64, 0.2], [0.64, 0.28], [0.62, 0.31], [0.56, 0.37], [0.46, 0.44], [0.32, 0.5], [0.22, 0.54], // 하대석 + 복련
     [0.2, 0.58], [0.155, 0.6], [0.145, 1.38], [0.19, 1.41], // 간주석 pillar
     [0.24, 1.44], [0.36, 1.5], [0.47, 1.57], [0.53, 1.63], [0.53, 1.67], [0.44, 1.69], // 상대석 + 앙련
     [0.31, 1.69], [0.31, 2.14], [0.37, 2.15], // 화사석 firebox
@@ -28,8 +28,12 @@ export function lanternGeometry(segs = 32) {
     p.setXYZ(i, x * k, y, z * k);
   }
   geo.computeVertexNormals();
-  return geo;
+  // square ground slab (지대석): exact box footprint for the collider
+  const slab = new THREE.BoxGeometry(SLAB * 2, 0.32, SLAB * 2, 2, 1, 2);
+  slab.translate(0, 0.1, 0);
+  return merge([prep(geo), prep(slab)]);
 }
+export const SLAB = 0.74; // half-size of the square base slab (m, before per-lantern scale)
 
 function windowGeometry() {
   const parts = [];
@@ -76,7 +80,8 @@ export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
   spots.forEach((s, i) => {
     const y = heightAt(s.x, s.z) - 0.05;
     const k = 0.95 + rand() * 0.12;
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw + (rand() - 0.5) * 0.1);
+    const yaw = s.yaw + (rand() - 0.5) * 0.1;
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     sc.set(k, k, k);
     m.compose(new THREE.Vector3(s.x, y, s.z), q, sc);
     body.setMatrixAt(i, m);
@@ -84,7 +89,7 @@ export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
     const on = !unlit.has(i);
     glow.setColorAt(i, on ? new THREE.Color(2.6, 1.05, 0.3) : new THREE.Color(0.035, 0.03, 0.025));
     if (on) lit.push(new THREE.Vector3(s.x, y + 1.92 * k, s.z));
-    colliders.push({ x: s.x, z: s.z, r: 0.62 });
+    colliders.push({ type: 'box', x: s.x, z: s.z, hx: SLAB * k, hz: SLAB * k, yaw: yaw });
   });
   body.computeBoundingSphere(); glow.computeBoundingSphere();
   scene.add(body, glow);

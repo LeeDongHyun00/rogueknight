@@ -16,7 +16,7 @@ const TIERS = {
       ao: true, aoSamples: 16, aoHalfRes: true,
       godRays: true, raySamples: 16, rayDiv: 2,
       aa: 'smaa', motionBlur: true, mbSamples: 8,
-      grain: true, chromatic: true, vignette: true, dof: false,
+      grain: true, chromatic: true, vignette: true, dof: false, integrate: true,
     },
   },
   med: {
@@ -26,7 +26,7 @@ const TIERS = {
       ao: false, aoSamples: 8, aoHalfRes: true,
       godRays: true, raySamples: 10, rayDiv: 4,
       aa: 'fxaa', motionBlur: false, mbSamples: 6,
-      grain: true, chromatic: false, vignette: true, dof: false,
+      grain: true, chromatic: false, vignette: true, dof: false, integrate: true,
     },
   },
   low: {
@@ -36,7 +36,7 @@ const TIERS = {
       ao: false, aoSamples: 8, aoHalfRes: true,
       godRays: true, raySamples: 8, rayDiv: 4,
       aa: 'fxaa', motionBlur: false, mbSamples: 6,
-      grain: false, chromatic: false, vignette: true, dof: false,
+      grain: false, chromatic: false, vignette: true, dof: false, integrate: true,
     },
   },
 };

@@ -10,8 +10,27 @@ export async function runSelfTest(game) {
   const { player, input, ctx } = game;
   const step = (n) => G.step(n);
   const stepUntil = async (fn, maxFrames, chunk = 10) => { for (let i = 0; i < maxFrames; i += chunk) { if (fn()) return true; step(chunk); await null; } return !!fn(); };
+  // world-space extent of the skinned cape (M_Cloth) and plume (M_Plume) meshes, from sampled vertices
+  const THREE = ctx.THREE, cv = new THREE.Vector3(), cbox = new THREE.Box3(), csz = new THREE.Vector3();
+  const clothMeshes = [];
+  G.character.root.traverse((o) => { if (o.isSkinnedMesh && o.material && /Cloth|Plume/.test(o.material.name)) clothMeshes.push(o); });
+  const clothCheck = () => {
+    const bad = [];
+    if (clothMeshes.length < 2) bad.push(`cape/plume meshes found: ${clothMeshes.length}`);
+    G.character.root.updateMatrixWorld(true);
+    for (const m of clothMeshes) {
+      let vis = true; for (let o = m; o; o = o.parent) if (!o.visible) vis = false;
+      const pos = m.geometry.attributes.position, stepN = Math.max(1, Math.floor(pos.count / 160));
+      cbox.makeEmpty();
+      for (let i = 0; i < pos.count; i += stepN) { m.getVertexPosition(i, cv); cv.applyMatrix4(m.matrixWorld); cbox.expandByPoint(cv); }
+      cbox.getSize(csz);
+      const ext = Math.max(csz.x, csz.y, csz.z);
+      if (!vis || !Number.isFinite(csz.x + csz.y + csz.z) || ext < 0.15 || ext > 4) bad.push(`${m.material.name} vis=${vis} size=${csz.x.toFixed(2)},${csz.y.toFixed(2)},${csz.z.toFixed(2)}`);
+    }
+    return bad;
+  };
   const evs = {};
-  const names = ['enemy:killed', 'shard:collected', 'level:up', 'upgrade:chosen', 'lantern:lit', 'boss:spawned', 'boss:died', 'player:damaged', 'player:died', 'game:state', 'hitstop'];
+  const names = ['enemy:killed', 'shard:collected', 'level:up', 'upgrade:chosen', 'lantern:lit', 'boss:spawned', 'boss:died', 'player:damaged', 'player:died', 'game:state', 'hitstop', 'player:finisher', 'player:execute', 'player:perfectDodge'];
   const offs = names.map((n) => game.events.on(n, (d) => { (evs[n] = evs[n] || []).push(d); }));
   const wasVisible = game.visible;
   const prevDirector = game.directorOn;
@@ -39,8 +58,11 @@ export async function runSelfTest(game) {
 
     // ---- shards magnetize + collect
     const t0 = game.run.shardsTotal;
+    // walk over to where the wraith fell (a heavy last hit can knock it out of magnet range)
+    { const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1; if (d > 1.2) player.teleport(new ctx.THREE.Vector3(e.x - (dx / d) * 1.0, 0, e.z - (dz / d) * 1.0), player.yaw); }
+    // a melee wraith drops 1-2 shards (seeded)
     await stepUntil(() => game.run.shardsTotal >= t0 + 2, 240);
-    ok('shards magnetize and are collected', game.run.shardsTotal >= t0 + 2, `collected=${game.run.shardsTotal - t0}`);
+    ok('shards magnetize and are collected', game.run.shardsTotal >= t0 + 1, `collected=${game.run.shardsTotal - t0}`);
     step(70); // let the dying wraith finish
 
     // ---- level up -> upgrade state with 3 distinct choices
@@ -70,6 +92,91 @@ export async function runSelfTest(game) {
     game.hurtPlayer(10, p.x + 1, p.z);
     ok('enemy hits damage the knight', game.combat.st.hp < hp1 && (evs['player:damaged'] || []).length > 0, `${hp1} -> ${game.combat.st.hp}`);
     step(50);
+
+    // ---- finisher: the 4th input after a landed full combo
+    const C = game.combat, cst = C.st;
+    const placeFoe = (d, hpMul = 1) => {
+      const q = player.position, yx = Math.sin(player.yaw), yz = Math.cos(player.yaw);
+      const w = game.enemies.spawn(0, q.x + yx * d, q.z + yz * d, 1);
+      Object.assign(w, { state: 'circle', t: 0, rise: 1, dissolve: 0, attackCd: 99 });
+      w.maxHp = Math.round(w.maxHp * hpMul); w.hp = w.maxHp;
+      return w;
+    };
+    step(30);
+    const tank = placeFoe(1.9, 40);
+    const finN0 = (evs['player:finisher'] || []).length;
+    input.setScript((t) => ({ attack: Math.floor(t * 8) % 2 === 0 }));
+    // cape + plume must stay visible and simulated through every swing, hit-stop and slow-mo
+    const clothBad = new Set(), clothSeen = new Set();
+    const sampleCloth = () => { const b = clothCheck(); if (cst.atk >= 0) clothSeen.add(cst.atk + (cst.hitstop > 0 ? 'h' : '')); for (const x of b) clothBad.add(`atk${cst.atk}${cst.hitstop > 0 ? '(hitstop)' : ''}: ${x}`); };
+    await stepUntil(() => { sampleCloth(); return (evs['player:finisher'] || []).length > finN0 && cst.atk < 0; }, 420, 2);
+    input.setScript(() => ({}));
+    const finEv = (evs['player:finisher'] || [])[finN0];
+    ok('full combo -> 4th input finisher lands', finEv && finEv.kind === 'combo' && cst.finLanded, `kind=${finEv && finEv.kind} landed=${cst.finLanded} clip=${C.finisherClip} hp=${tank.hp.toFixed(0)}/${tank.maxHp}`);
+    const bigStop = (evs.hitstop || []).some((h) => h.seconds >= 0.1);
+    ok('finisher hit-stop + slow-mo', bigStop, `hitstops=${(evs.hitstop || []).map((h) => h.seconds).join(',')}`);
+    const stagesSeen = [0, 1, 2, 3].every((k) => clothSeen.has(k) || clothSeen.has(k + 'h'));
+    ok('cape + plume visible and non-degenerate through Attack1-3, finisher and hit-stop', stagesSeen && clothBad.size === 0 && [...clothSeen].some((k) => String(k).endsWith('h')),
+      `seen=${[...clothSeen].join(',')} ${[...clothBad].slice(0, 3).join(' | ')}`);
+    tank.hp = 1; game.enemies.damage(tank, 5, player.position.x, player.position.z, 0);
+    step(90);
+
+    // ---- finisher: execution of a staggered low-HP wraith
+    const ex = placeFoe(2.0, 1);
+    Object.assign(ex, { state: 'stagger', t: 0, staggerDur: 9 });
+    ex.hp = Math.floor(ex.maxHp * 0.3);
+    step(2);
+    const readyExec = C.finisherReady && C.finisherKind === 'execute';
+    const exN0 = (evs['player:execute'] || []).length;
+    input.setScript((t) => ({ attack: t < 0.05 }));
+    await stepUntil(() => !ex.alive || ex.state === 'dying', 120, 2);
+    input.setScript(() => ({}));
+    ok('finisher executes a staggered low-HP wraith', readyExec && (evs['player:execute'] || []).length > exN0, `ready=${readyExec} state=${ex.state}`);
+    step(90);
+
+    // ---- dodge follows the stick (camera-relative), not the facing
+    player.faceYaw(0, Infinity); step(4);
+    const d0 = player.position.clone();
+    const hd = game.cam.yaw + Math.PI;
+    const wantYaw = Math.atan2(-Math.cos(hd), Math.sin(hd)); // stick right (x=1, y=0)
+    input.setScript((t) => ({ move: { x: 1, y: 0 }, dodge: t > 0.02 && t < 0.08 }));
+    step(30);
+    input.setScript(() => ({}));
+    const mv = player.position.clone().sub(d0);
+    const mvYaw = Math.atan2(mv.x, mv.z), err = Math.abs(Math.atan2(Math.sin(mvYaw - wantYaw), Math.cos(mvYaw - wantYaw)));
+    ok('dodge rolls along the input direction', Math.hypot(mv.x, mv.z) > 1.5 && err < 0.4, `dist=${Math.hypot(mv.x, mv.z).toFixed(2)} err=${err.toFixed(2)}`);
+    step(60);
+
+    // ---- perfect dodge: slow-mo + counter finisher window
+    input.setScript((t) => ({ dodge: t < 0.05 }));
+    step(3);
+    const pd0 = (evs['player:perfectDodge'] || []).length;
+    const hpPd = cst.hp;
+    const absorbed = !game.hurtPlayer(10, player.position.x + 1, player.position.z);
+    step(1);
+    { const b = []; for (let i = 0; i < 12; i++) { step(2); b.push(...clothCheck()); }
+      ok('cape + plume intact through dodge + perfect-dodge slow-mo', b.length === 0, b.slice(0, 2).join(' | ')); }
+    ok('perfect dodge: slow-mo + counter finisher window', absorbed && cst.hp === hpPd && (evs['player:perfectDodge'] || []).length > pd0 && game.timeScale < 0.9 && C.finisherKind === 'counter',
+      `absorbed=${absorbed} ts=${game.timeScale.toFixed(2)} kind=${C.finisherKind} perfectT=${cst.perfectT.toFixed(2)}`);
+    input.setScript(() => ({}));
+    step(140);
+    ok('counter window expires', !C.finisherReady, `kind=${C.finisherKind}`);
+    game.enemies.clear();
+    step(20);
+    // ---- contract entry point + held-attack input
+    const f0 = (evs['player:finisher'] || []).length;
+    const started = C.finisher();
+    const fe = (evs['player:finisher'] || [])[f0];
+    ok('combat.finisher() starts a (heavy) finisher on demand', started && cst.atk === 3 && fe && fe.kind === 'heavy' && !fe.power, `started=${started} atk=${cst.atk} kind=${fe && fe.kind}`);
+    await stepUntil(() => cst.atk < 0, 120, 4);
+    step(30);
+    const f1 = (evs['player:finisher'] || []).length;
+    input.setScript((t) => ({ attack: t < 0.6 }));
+    await stepUntil(() => (evs['player:finisher'] || []).length > f1, 60, 2);
+    input.setScript(() => ({}));
+    ok('holding attack charges into the finisher', (evs['player:finisher'] || []).length > f1, `atk=${cst.atk}`);
+    await stepUntil(() => cst.atk < 0, 120, 4);
+    step(20);
 
     // ---- lanterns
     const L = game.lanterns;
@@ -113,6 +220,21 @@ export async function runSelfTest(game) {
     await stepUntil(() => B.hp < bossHp0, 240, 6);
     ok('sword damages the boss', B.hp < bossHp0, `${bossHp0} -> ${B.hp}`);
     input.setScript(() => ({}));
+    // ---- boss stagger window -> finisher
+    step(40);
+    for (let i = 0; i < 12 && B.state !== 'stagger' && B.alive !== false; i++) { try { B.takeDamage(B.maxHp * 0.05, player.position); } catch {} step(2); }
+    step(2);
+    const bossReady = C.finisherReady && C.finisherKind === 'boss';
+    const hpS = B.hp;
+    const bf0 = (evs['player:finisher'] || []).length;
+    const hs2 = B.hurtSpheres()[0];
+    const toB2 = Math.atan2(hs2.center.x - player.position.x, hs2.center.z - player.position.z);
+    player.faceYaw(toB2, Infinity);
+    input.setScript((t) => ({ attack: t < 0.05 }));
+    await stepUntil(() => cst.atk < 0 && (evs['player:finisher'] || []).length > bf0, 160, 4);
+    input.setScript(() => ({}));
+    const bfe = (evs['player:finisher'] || [])[bf0];
+    ok('boss stagger window -> finisher deals big damage', bossReady && bfe && bfe.kind === 'boss' && hpS - B.hp >= 60, `state=${B.state} ready=${bossReady} kind=${bfe && bfe.kind} dmg=${(hpS - B.hp).toFixed(0)}`);
     for (let i = 0; i < 120 && B.alive !== false && game.state === 'boss'; i++) { try { B.takeDamage(B.maxHp * 0.12, player.position); } catch {} step(12); }
     await stepUntil(() => game.state === 'victory', 400, 10);
     ok('boss death -> victory', game.state === 'victory', `${game.state} hp=${B.hp} alive=${B.alive}`);

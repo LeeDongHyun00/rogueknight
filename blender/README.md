@@ -61,7 +61,7 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
   - `M_Visor`: emissive jade. The runtime boosts its emissive intensity so it blooms.
 - **Bones:**
   - Humanoid set: `root`, `hips`, `spine_01-03`, `neck`, `head`, `shoulder/upperarm/forearm/hand_L/R`, `thigh/shin/foot/toe_L/R`.
-  - Spring chains: `cape_{L,M,R}_01-05`, `plume_01-06`, `skirt_{FL,FR,L,R,BL,BR,B}_01-02`, `tassel_01-02`. Every chain ends in an `_end` bone.
+  - Spring chains: `cape_{LL,L,R,RR}_01-05`, `plume_01-06`, `skirt_{FL,FR,L,R,BL,BR,B}_01-02`, `tassel_01-02`. Every chain ends in an `_end` bone.
   - Weapon bones:
     - `weapon` is parented to `root`. It is the sword itself, origin at the guard, and it is keyed with location and rotation in every action. Combat clips move it between the scabbard and the right hand.
     - `grip_R` is a non-deform child of `hand_R`. Its rest pose equals the sword held in the hand, and the runtime snaps `weapon` to it while the sword is drawn.
@@ -84,17 +84,22 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
     - `Hit`: 0.35 s.
     - `Die`: 1.6 s. The runtime holds its last frame.
   - `Sheathe` (0.8 s) is played by the runtime as a right-arm-only layer. Its frame 0 is the low-ready carry pose, and the sword is home at 0.48 s.
+- **Cape:**
+  - The outer cloth has geometric folds (`cape_fold`) and a back slit from `CAPE_SLIT_V` to the hem. Two vertex copies run along the slit: the left flap is skinned to the L columns, the right flap to R.
+  - An inner lining layer sits 9 mm inside the outer cloth. The vertex colour attribute `Col` darkens it to 0.34, and the same attribute adds fold occlusion on the outer face.
+  - `M_Cloth` multiplies its base colour by `Col`. Every other part carries a white `Col`, so the attribute is exported as `COLOR_0`.
+  - Emblem: metallic gold satin-stitch with a dark couching outline.
 - **Spring bones:** the chains carry only a light authored motion in the clips. Cape, plume, skirt and tassel motion comes from the spring simulation in `src/player/character.js` (`CHAIN_DEFS`, `COLLIDERS`).
 
 ## Budgets (current export)
 
 | Item | Value |
 | --- | --- |
-| Triangles | 43.8k |
+| Triangles | 47.3k |
 | Materials | 5 |
 | Textures | 7 (largest 1024²) |
 | Actions | 12 |
-| GLB size | about 6.1 MB |
+| GLB size | about 6.9 MB |
 
 # Boss source: 일식의 수호자 (Guardian of the Eclipse)
 

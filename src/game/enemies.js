@@ -223,7 +223,9 @@ export function createEnemies(game, maxAlive) {
         case 'stagger': {
           turn = 0;
           const k = 1 - clamp(e.t / e.staggerDur, 0, 1);
-          tlean = -0.45 * k; tra = -0.35 + 0.9 * k; tla = -0.28 + 0.6 * k; ttw = 0.25 * k * (e.seed > 0.5 ? 1 : -1);
+          // recoil: snap back hard, arms thrown, then settle
+          const kk = k * k * (3 - 2 * k);
+          tlean = -0.8 * kk; tra = -0.35 + 1.2 * kk; tla = -0.28 + 0.9 * kk; ttw = 0.4 * kk * (e.seed > 0.5 ? 1 : -1);
           if (e.t > e.staggerDur) { e.state = 'circle'; e.t = 0; e.attackCd = Math.max(e.attackCd, 0.5); }
           break;
         }
@@ -244,7 +246,7 @@ export function createEnemies(game, maxAlive) {
       }
       const pr = e.state === 'strike' ? 34 : e.state === 'windup' ? 11 : 13;
       e.ra = damp(e.ra, tra, pr, dt); e.rw = damp(e.rw, trw, pr, dt); e.la = damp(e.la, tla, 12, dt);
-      e.lean = damp(e.lean, tlean, 10, dt); e.twist = damp(e.twist, ttw, pr, dt);
+      e.lean = damp(e.lean, tlean, e.state === 'stagger' ? 24 : 10, dt); e.twist = damp(e.twist, ttw, pr, dt);
       // facing
       if (turn > 0) e.yaw += clamp(wrap(toYaw - e.yaw), -turn * dt, turn * dt);
       // knockback (decays fast)
@@ -286,7 +288,7 @@ export function createEnemies(game, maxAlive) {
       }
       e.pos.set(e.x, e.y, e.z);
       grass.push(e.pos);
-      e.flash = Math.max(0, e.flash - dt * 9);
+      e.flash = Math.max(0, e.flash - dt * 13);  // ~0.08 s rim flash
       e.glint = damp(e.glint, 0, 10, dt);
       const tgt = e.state === 'windup' ? clamp(e.t / e.def.windup, 0, 1) : e.state === 'strike' && e.variant !== V_ARCHER ? 1 - clamp(e.t / 0.2, 0, 1) : 0;
       e.glint = Math.max(e.glint, tgt);
@@ -300,6 +302,19 @@ export function createEnemies(game, maxAlive) {
       aPose.array[n * 4] = e.ra; aPose.array[n * 4 + 1] = e.rw; aPose.array[n * 4 + 2] = e.la; aPose.array[n * 4 + 3] = e.lean;
       n++;
       if (deco && e.state !== 'dying') deco.add(e.x, g + 0.05, e.z, 0.85 * e.rise, 0, 0, 0, 0, 0.55 * e.rise);
+      // wind-up ground cue: a red danger disc where the blow will land (raised a little so the
+      // parted barley does not swallow it); archers get a red ring at their feet
+      if (deco && e.state === 'windup') {
+        const k = clamp(e.t / e.def.windup, 0, 1), sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
+        const ty = g + 0.08;
+        if (e.variant === V_MELEE) deco.add(e.x + sy * 1.35, ty, e.z + cy * 1.35, 1.25, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13);
+        else if (e.variant === V_LUNGE) { deco.add(e.x + sy * 1.6, ty, e.z + cy * 1.6, 1.05, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13); deco.add(e.x + sy * 3.3, ty, e.z + cy * 3.3, 1.2, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13); }
+        else {
+          // archers: a red ring at the feet and a dotted aim line along the shot
+          deco.add(e.x, g + 0.34, e.z, 0.9 + 0.3 * k, 1, 2.6, 0.18, 0.05, 0.6 + 0.4 * k, 0, 0.1);
+          for (let j = 1; j <= 3; j++) { const dd = 0.4 + j * 1.55 * (0.5 + 0.5 * k); deco.add(e.x + sy * dd, ty, e.z + cy * dd, 0.42, 3, 3.2, 0.22, 0.05, (0.45 + 0.55 * k) * (1.1 - j * 0.2), k, 0.2); }
+        }
+      }
       // trailing smoke from the hem, sparks from the eye during wind-up
       e.smokeT -= dt;
       if (e.smokeT <= 0 && e.state !== 'dying') {

@@ -39,6 +39,7 @@ ctx = {
 **Collision accuracy (acceptance, phase 3):** each collider must match its visual mesh footprint
 (at 0.1–1.8 m above ground) within **2 cm**: circles for round posts/lantern shafts, `box` for square
 bases, walls, steps, building plinths. No rows of overlapping circles standing in for straight edges.
+`heightAt(x,z)` must include walkable raised floors (pavilion platform, steps, plinths) — the player stands ON them, never inside.
 Player and camera resolve collisions only through `resolveCircle` / `clearance` from `src/core/collide.js`.
 Measured by `tools/qa/collide_qa.mjs` (player pushed into every collider from 16 directions; gap between
 player capsule and nearest real triangle must be within ±2 cm).
@@ -99,6 +100,7 @@ UI under `src/ui/`. Phase 1 does not need it (main.js skips it if missing).
 ## Capture mode (deterministic)
 `?capture=1&shot=<name>` disables the RAF loop. `window.__game.step(frames)` advances the
 simulation at fixed dt=1/60 and renders once at the end. Scenarios live in `src/dev/scenarios.js`.
+`window.__game.onFrame(fn(dt,t))` registers a hook called at the end of every simulate() step (QA tools use it; returns an unsubscribe).
 `window.__game.ready` becomes true when loaded. Use `ctx.time`, never wall-clock, for animation.
 
 ---
@@ -132,3 +134,9 @@ length `sockets.weaponLength`). `setDead(bool)`, `flash(color, seconds)` for hit
   reset() }
 ```
 Boss emits `cam:shake`, `boss:phase`, `boss:died`. Telegraphs every attack ≥ 0.45 s before it lands.
+
+
+## Finisher (phase 3)
+GAME exposes `game.combat.finisher()` (attempt a finisher now; returns true if it started) and an input action `finisher`
+(desktop: heavy/held attack; mobile: glowing attack button). `character.play('Finisher')` is the clip (CHAR); fallback Attack3.
+`tools/qa/anim_qa.mjs` drives it automatically when present.
