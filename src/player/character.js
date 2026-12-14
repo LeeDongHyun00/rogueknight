@@ -33,7 +33,7 @@ const CHAIN_DEFS = [
   ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.35, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
   // horsehair tail: softer than the cloth so it lags and streams behind, whips on turns and swings;
   // the bend between links is limited relative to the authored arc (no folding back on itself / flips)
-  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 19, drag: 1.3, grav: 0.85, wind: 0.9, maxAngle: 1.05, damping: 0.97, maxBendRel: 0.6 },
+  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 19, drag: 1.3, grav: 0.85, wind: 0.9, maxAngle: 1.0, damping: 0.97, maxBendRel: 0.6, follow: 0.55 },
   ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 42, drag: 0.8, grav: 0.5, wind: 0.25, maxAngle: 0.55, damping: 0.955 })),
   { id: 'tassel', group: 'tassel', names: seq('tassel_', 2, 'tassel_end'), stiff: 30, drag: 1.0, grav: 1.0, wind: 0.4, maxAngle: 1.3, damping: 0.97 },
 ];
@@ -238,30 +238,42 @@ export async function createCharacter(ctx) {
   }
 
   function resetSprings() {
+    for (const c of chains) c.aP = null;
     for (const c of chains) for (let i = 0; i < c.n; i++) { c.pos[i].copy(c.anim[i]); c.prev[i].copy(c.anim[i]); c.fo[i].set(0, 0, 0); c.fv[i].set(0, 0, 0); }
   }
   // Display filter: the drawn chain follows the simulated one through a critically damped
   // second-order filter on its offset from the animated chain, so constraint projections and
   // collisions (instant velocity changes in the solver) never show up as single-frame pops.
-  const FILTER_OMEGA = { cape: 30, plume: 34, skirt: 32, tassel: 34 };
+  const FILTER_OMEGA = { cape: 30, plume: 22, skirt: 32, tassel: 34 };
+  // The offsets are filtered in the frame of the bone the chain hangs from (head, spine, hips), so a
+  // fast body turn rotates them rigidly instead of leaving a lagging world-space offset behind (which
+  // folded the plume tip over in 180-degree turns).
+  const _aq = new THREE.Quaternion(), _aqi = new THREE.Quaternion(), _fdq = new THREE.Quaternion(), _fv = new THREE.Vector3(), _fw = new THREE.Vector3();
+  function linkOffset(c, i, out) {
+    // per-link direction offset (simulated minus animated unit direction), in the anchor frame
+    _fw.subVectors(c.pos[i], c.pos[i - 1]).normalize();
+    _fv.subVectors(c.anim[i], c.anim[i - 1]).normalize();
+    return out.subVectors(_fw, _fv).applyQuaternion(_aqi);
+  }
   function filterSprings(dt) {
     for (const c of chains) {
       const om = FILTER_OMEGA[c.group] || 32;
+      c.bones[0].parent.getWorldQuaternion(_aq);
+      _aqi.copy(_aq).invert();
       c.disp[0].copy(c.anim[0]);
       for (let i = 1; i < c.n; i++) {
-        _t.subVectors(c.pos[i], c.anim[i]); // target offset
+        linkOffset(c, i, _t);
         const fo = c.fo[i], fv = c.fv[i];
         // semi-implicit critically damped spring (stable for om*dt < 1)
         _w.subVectors(_t, fo).multiplyScalar(om * om).addScaledVector(fv, -2 * om);
         fv.addScaledVector(_w, dt);
         fo.addScaledVector(fv, dt);
-        c.disp[i].copy(c.anim[i]).add(fo);
-      }
-      // keep the drawn links at their rest lengths
-      for (let i = 1; i < c.n; i++) {
-        _d.subVectors(c.disp[i], c.disp[i - 1]);
+        // drawn link = animated direction + filtered offset, chained at rest length (the offset stays
+        // well inside the angular limit, so the direction never degenerates or flips)
+        _d.subVectors(c.anim[i], c.anim[i - 1]).normalize().add(_w.copy(fo).applyQuaternion(_aq));
         const L = _d.length();
-        if (L > 1e-6) c.disp[i].copy(c.disp[i - 1]).addScaledVector(_d, c.len[i] / L);
+        if (L < 0.2) _d.subVectors(c.anim[i], c.anim[i - 1]);
+        c.disp[i].copy(c.disp[i - 1]).addScaledVector(_d.normalize(), c.len[i]);
       }
     }
   }
@@ -742,14 +754,16 @@ export async function createCharacter(ctx) {
   // drawn position of an animated world point p of the foot: ankle target + yaw-rotated offset
   const drawn = (l, Aanim, p, psi, Tgt, out) => out.subVectors(p, Aanim).applyAxisAngle(_Y, psi).add(Tgt);
   const STEP = { maxO: 0.12, maxPsi: 0.45, dur: 0.22, lift: 0.075 };
-  function release(l, step) {
+  function release(l, step, launch = false) {
     // let go of the pinned spot; a foot that is far from its animated place lifts on the way (a step),
-    // so it never drags along the ground
+    // so it never drags along the ground. launch: the body is thrown forward (roll push-off), so the
+    // foot snaps up off the ground at once instead of being carried along it by the root
     l.mode = 'free'; l.fadeO.copy(l.O); l.fadePsi = l.psi; l.fadeT = 0;
     const big = l.O.length() > 0.025 || Math.abs(l.psi) > 0.08;
     l.step = step || big;
     l.fadeDur = l.step ? clamp(0.2 + 0.4 * l.O.length() + 0.08 * Math.abs(l.psi), 0.2, 0.36) : 0.16;
-    l.lift = step ? STEP.lift : 0.05;
+    l.lift = launch ? 0.07 : step ? STEP.lift : 0.05;
+    l.rise = launch ? 0.07 : 0.22;
   }
   function updateFootIK(dt) {
     if (!legs.length) return;
@@ -822,12 +836,12 @@ export async function createCharacter(ctx) {
         const u = l.fadeT;
         const k = 1 - (l.step ? smooth01((u - 0.22) / 0.56) : smooth01(u));
         l.O.copy(l.fadeO).multiplyScalar(k); l.psi = l.fadePsi * k;
-        l.stepH = l.step ? l.lift * smooth01(u / 0.22) * smooth01((1 - u) / 0.22) : 0;
+        l.stepH = l.step ? l.lift * smooth01(u / (l.rise || 0.22)) * smooth01((1 - u) / 0.22) : 0;
         if (l.fadeT >= 1) { l.step = false; l.stepH = 0; }
       }
       _T.copy(_A).add(l.O);
       if (l.mode === 'locked') {
-        if (!down) release(l, false);
+        if (!down) release(l, free >= 0.5, free >= 0.5);
         else {
           const psiNeed = wrapAngle(l.lockYaw - animYaw);
           const psi = clamp(psiNeed, -1.0, 1.0);
@@ -849,7 +863,7 @@ export async function createCharacter(ctx) {
           const yields = other && other.mode === 'locked' && other.far && other.O.length() > l.O.length() && !other.step;
           // must go: beyond the twist limit, far beyond the stretch limit, or rolling away
           const must = Math.abs(psiNeed) > 0.85 || l.O.length() > (otherOk ? 0.3 : 0.45) || free >= 0.5;
-          if ((far && otherOk && !yields) || must) release(l, true);
+          if ((far && otherOk && !yields) || must) release(l, true, free >= 0.5);
         }
       } else if (down && !l.step && (!gateH || vc < 2.5) && (!gateV || vcy < 0.4)) {
         // touch-down: pin where the foot is drawn right now (continuous with any fading offset)
@@ -896,7 +910,29 @@ export async function createCharacter(ctx) {
       resetSprings();
       springInit = true;
       for (let i = 0; i < 90; i++) stepSprings(FIXED_H, ctx.time); // settle
-      for (const c of chains) for (let i = 0; i < c.n; i++) { c.fo[i].subVectors(c.pos[i], c.anim[i]); c.fv[i].set(0, 0, 0); }
+      for (const c of chains) {
+        c.bones[0].parent.getWorldQuaternion(_aq); _aqi.copy(_aq).invert();
+        c.fo[0].set(0, 0, 0); c.fv[0].set(0, 0, 0);
+        for (let i = 1; i < c.n; i++) { linkOffset(c, i, c.fo[i]); c.fv[i].set(0, 0, 0); }
+      }
+    }
+    // inertia scaling: chains with `follow` are carried that fraction of the way along with their anchor
+    // bone's rigid motion (position + rotation) before simulating, so a 180-degree turn at full run or a
+    // hard stop swings the hair instead of flinging it around the head
+    for (const c of chains) {
+      if (!c.follow) continue;
+      const a = c.bones[0].parent;
+      a.getWorldPosition(_fv); a.getWorldQuaternion(_aq);
+      if (c.aP) {
+        _fdq.copy(c.aQ).invert().premultiply(_aq);
+        for (const arr of [c.pos, c.prev]) {
+          for (let i = 1; i < c.n; i++) {
+            _fw.subVectors(arr[i], c.aP).applyQuaternion(_fdq).add(_fv);
+            arr[i].lerp(_fw, c.follow);
+          }
+        }
+      } else { c.aP = new THREE.Vector3(); c.aQ = new THREE.Quaternion(); }
+      c.aP.copy(_fv); c.aQ.copy(_aq);
     }
     const n = Math.max(1, Math.ceil(dt / FIXED_H - 1e-6));
     const h = dt / n;

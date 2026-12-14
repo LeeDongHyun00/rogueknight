@@ -113,8 +113,8 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 
 | Item | Value |
 | --- | --- |
-| Triangles | 47.3k |
+| Triangles | 49.1k |
 | Materials | 5 |
-| Textures | 7 (largest 1024²) |
-| Actions | 12 |
-| GLB size | about 6.9 MB |
+| Textures | 15 embedded WEBP (largest 2048²) |
+| Actions | 13 |
+| GLB size | about 5.3 MB (meshopt + quantized) |
