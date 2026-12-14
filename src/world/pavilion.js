@@ -262,7 +262,8 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
     }
     const ang = Math.atan2(x1 - x0, z1 - z0);
     stone.push(box(0.22, 0.12, len, (x0 + x1) / 2, railY + 0.7, (z0 + z1) / 2, ang));
-    stone.push(box(0.22, 0.1, len, (x0 + x1) / 2, railY + 0.25, (z0 + z1) / 2, ang));
+    // solid 하인방 base rail from the floor up (the edge reads as one continuous kerb at foot height)
+    stone.push(box(0.22, 0.3, len, (x0 + x1) / 2, railY + 0.15, (z0 + z1) / 2, ang));
   }
   // pavilion stone platform + column bases
   const fy = terraceTop;

@@ -3,7 +3,8 @@
 // forest-density mask so the hills read as wooded in every direction, receding into the layered haze.
 import * as THREE from 'three';
 import { GLSL_ATMOS } from './atmosphere.js';
-import { BOUNDS, SPAWN, pathX, PATH_Z0, PATH_Z1 } from './config.js';
+import { BOUNDS, SPAWN, SITES, pathX, PATH_Z0, PATH_Z1 } from './config.js';
+import { inCompound } from './compound.js';
 const pathXf = (z) => pathX(Math.max(Math.min(z, PATH_Z0), PATH_Z1));
 
 const SLOTS = 9; // 256x512 each (8 = low shrub)
@@ -29,39 +30,73 @@ function paintAtlas(rand) {
     }
     return [x, y];
   };
-  // a needle pad: dense dark core with lighter upper strokes
+  // irregular, noisy-edged polygon (no round blobs): flat-bottomed, lumpy-topped
+  const blob = (cx, cy, rx, ry, col, rough = 0.35, n = 22, flatBottom = 0.55) => {
+    g.fillStyle = rgb(...col);
+    g.beginPath();
+    const ph = rand() * 6.28;
+    for (let k = 0; k <= n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const nr = 1 + rough * (Math.sin(a * 3 + ph) * 0.35 + Math.sin(a * 7 + ph * 2) * 0.25 + (rand() - 0.5) * 0.8);
+      let y = Math.sin(a) * ry * nr;
+      if (y > 0) y *= flatBottom; // canvas y down: the underside stays flatter
+      const x = cx + Math.cos(a) * rx * nr;
+      if (k === 0) g.moveTo(x, cy + y); else g.lineTo(x, cy + y);
+    }
+    g.closePath(); g.fill();
+  };
+  // a needle pad: a flat, ragged tier (dark underside, lit upper needles, needle tufts breaking the edge)
   const pad = (cx, cy, rx, ry, dark, light, dens = 1) => {
-    g.fillStyle = rgb(...dark);
-    g.beginPath(); g.ellipse(cx, cy + ry * 0.2, rx * 0.62, ry * 0.5, 0, 0, Math.PI * 2); g.fill();
-    const n = Math.round(rx * ry * 0.3 * dens);
+    blob(cx, cy + ry * 0.15, rx * 0.8, ry * 0.55, dark, 0.45, 26, 0.45);
+    const n = Math.round(rx * ry * 0.34 * dens);
     for (let i = 0; i < n; i++) {
-      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * 1.08;
-      const x = cx + Math.cos(a) * rx * r, y = cy + Math.sin(a) * ry * r;
+      const a = rand() * Math.PI * 2, r = Math.pow(rand(), 0.7) * 1.05;
+      const x = cx + Math.cos(a) * rx * r, y = cy + Math.sin(a) * ry * r * 0.8;
       const top = 1 - (y - (cy - ry)) / (2 * ry);
-      const c = lerpC(dark, light, Math.min(1, Math.max(0, top * 0.9 + (rand() - 0.5) * 0.5)));
+      const c = lerpC(dark, light, Math.min(1, Math.max(0, top * 0.95 - 0.1 + (rand() - 0.5) * 0.45)));
       g.strokeStyle = rgb(...c);
-      g.lineWidth = 1.6 + rand() * 1.6;
-      const ang = -Math.PI / 2 + (rand() - 0.5) * 2.4, L = 5 + rand() * 9;
+      g.lineWidth = 1.3 + rand() * 1.5;
+      // tufts splay sideways and up at the rim, so the tier edge is needle-ragged, not a smooth outline
+      const edge = Math.min(1, r);
+      const ang = -Math.PI / 2 + (rand() - 0.5) * 1.6 + Math.sign(Math.cos(a)) * edge * 0.9;
+      const L = 5 + rand() * 9 + edge * 6;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); g.stroke();
     }
   };
-  // leafy blob crown (dabs)
+  // broadleaf crown: an irregular rounded mass built from overlapping lobes (bigger, lit lobes on top, a
+  // ragged rim and a flatter, shaded underside) with sky gaps, not stacked discs
   const leafy = (cx, cy, R, cols, nBlobs) => {
-    const blobs = [];
+    const cl = [];
+    const lobes = 3 + Math.floor(rand() * 3);
+    for (let l = 0; l < lobes; l++) {
+      const la = -Math.PI * (0.1 + 0.8 * (l + rand() * 0.6) / lobes);
+      const lx = cx + Math.cos(la) * R * 0.55, ly = cy + Math.sin(la) * R * 0.45;
+      const n = Math.max(3, Math.round(nBlobs / lobes + 1));
+      for (let i = 0; i < n; i++) {
+        const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * R * 0.38;
+        cl.push([lx + Math.cos(a) * r, ly + Math.sin(a) * r * 0.75, R * (0.16 + rand() * 0.14)]);
+      }
+    }
     for (let i = 0; i < nBlobs; i++) {
-      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * R * 0.62;
-      blobs.push([cx + Math.cos(a) * r * 1.1, cy + Math.sin(a) * r * 0.8, R * (0.3 + rand() * 0.22)]);
+      const a = rand() * Math.PI * 2, r = Math.sqrt(rand());
+      cl.push([cx + Math.cos(a) * r * R * 0.75, cy + Math.sin(a) * r * R * 0.42 + R * 0.08, R * (0.15 + rand() * 0.12)]);
     }
-    for (const [bx, by, br] of blobs) { g.fillStyle = rgb(...cols[0]); g.beginPath(); g.arc(bx, by + br * 0.1, br, 0, Math.PI * 2); g.fill(); }
-    for (let i = 0; i < R * R * 0.5; i++) {
-      const [bx, by, br] = blobs[Math.floor(rand() * blobs.length)];
-      const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * br;
-      const x = bx + Math.cos(a) * r, y = by + Math.sin(a) * r;
-      const lit = Math.min(1, Math.max(0, 0.65 - (y - by) / br * 0.5 + (rand() - 0.5) * 0.6));
-      const c = lit < 0.5 ? lerpC(cols[0], cols[1], lit * 2) : lerpC(cols[1], cols[2], (lit - 0.5) * 2);
-      g.fillStyle = rgb(...c);
-      g.beginPath(); g.arc(x, y, 2.5 + rand() * 4, 0, Math.PI * 2); g.fill();
+    cl.sort((a, b) => b[1] - a[1]);
+    for (const [bx, by, br] of cl) blob(bx, by, br * 1.35, br * 0.85, cols[0], 0.5, 18, 0.6);
+    for (const [bx, by, br] of cl) {
+      for (let i = 0; i < br * br * 0.55; i++) {
+        const a = rand() * Math.PI * 2, r = Math.sqrt(rand());
+        const x = bx + Math.cos(a) * r * br * 1.25, y = by + Math.sin(a) * r * br * 0.75;
+        const lit = Math.min(1, Math.max(0, 0.7 - (y - by) / br * 0.8 + (rand() - 0.5) * 0.5));
+        const c = lit < 0.5 ? lerpC(cols[0], cols[1], lit * 2) : lerpC(cols[1], cols[2], (lit - 0.5) * 2);
+        g.fillStyle = rgb(...c);
+        g.fillRect(x, y, 2 + rand() * 3.5, 1.5 + rand() * 2.5);
+      }
     }
+    // punch a few sky holes through the crown
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 5; i++) blob(cx + (rand() * 2 - 1) * R * 0.6, cy + (rand() - 0.5) * R * 0.8, R * (0.05 + rand() * 0.06), R * (0.03 + rand() * 0.04), [0, 0, 0], 0.5, 12, 1);
+    g.restore();
   };
 
   const PINE_D = [34, 46, 28], PINE_L = [128, 146, 76];
@@ -80,7 +115,7 @@ function paintAtlas(rand) {
         const y = ty + 20 + t * (SH * (0.38 + rand() * 0.12)) * (0.4 + 0.6 * t);
         const side = i === 0 ? 0 : (rand() < 0.5 ? -1 : 1);
         const x = tx + side * (20 + rand() * 50) * (0.5 + t);
-        const rx = (i === 0 ? 95 : 40 + rand() * 45) * (1 - 0.25 * t), ry = rx * (0.32 + rand() * 0.12);
+        const rx = (i === 0 ? 95 : 40 + rand() * 45) * (1 - 0.25 * t), ry = rx * (0.2 + rand() * 0.1); // flat tiers
         pads.push([Math.min(Math.max(x, rx * 0.6 + 4), SW - rx * 0.6 - 4), y, rx, ry]);
         // branch to the pad
         g.strokeStyle = '#4a2e22'; g.lineWidth = 3.5;
@@ -92,7 +127,7 @@ function paintAtlas(rand) {
       // autumn broadleaf: maple (crimson/orange) or oak/ginkgo (amber)
       const maple = s === 4;
       trunk(ox, 128, 260, 14, (rand() - 0.5) * 0.6, '#3a2c22');
-      const cols = maple ? [[70, 20, 14], [150, 48, 24], [215, 110, 46]] : [[78, 52, 18], [160, 112, 34], [222, 176, 70]];
+      const cols = maple ? [[58, 18, 12], [124, 40, 22], [184, 88, 40]] : [[70, 48, 18], [140, 98, 32], [200, 156, 62]];
       leafy(ox + 128, 200, 112, cols, 11);
     } else if (s === 6) {
       // dark rounded evergreen oak
@@ -192,6 +227,7 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] }) 
     if (fm > 0.55 || fm < 0.02 && fo < 0.05 && rand() < 0.7) continue;
     if (Math.abs(x - pathXf(z)) < 4 || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 8) continue;
     if (x > -33 && x < 33 && z > -113 && z < -37) continue; // walled precinct
+    if (inCompound([SITES.hallA, SITES.hallB], x, z, 1.5)) continue;
     bushes.push({ x, z, h: 1.0 + rand() * 1.6, slot: 8 });
   }
   for (const b of bushes) {

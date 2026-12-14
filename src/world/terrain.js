@@ -2,6 +2,7 @@
 // interpolation, so it matches the rendered surface exactly. Also builds the GPU height texture
 // (exact same interpolation in the barley vertex shader) and the field mask (barley / path / plaza).
 import * as THREE from 'three';
+import { compoundRect } from './compound.js';
 import { TERRAIN_SIZE, SPAWN, SITES, PLAZA, TERRACE, STEPS, PAVILION, PATH_Z0, PATH_Z1, PATH_HALF, pathX, PAL, lin, glslVec3 } from './config.js';
 import { fbm, ridged, smoothstep, lerp } from './noise.js';
 import { GLSL_ATMOS } from './atmosphere.js';
@@ -20,6 +21,12 @@ function rawHeight(x, z) {
   const J = SITES.jeongja;
   const dj = Math.hypot(x - J.x, z - J.z);
   if (dj < J.r + 12) h = lerp(h, rawHeight0(J.x, J.z) + 0.3, 1 - smoothstep(J.r, J.r + 12, dj));
+  // level pads under the walled compounds (flat well past the walls, so coarse terrain tiers stay flat too)
+  for (const S of [SITES.hallA, SITES.hallB]) {
+    const r = compoundRect(S);
+    const d = Math.hypot(Math.max(Math.abs(x - r.x) - r.hx, 0), Math.max(Math.abs(z - r.z) - r.hz, 0));
+    if (d < 24) h = lerp(h, rawHeight0(S.x, S.z) + 0.15, 1 - smoothstep(8, 24, d));
+  }
   return h;
 }
 
@@ -117,8 +124,8 @@ export function createTerrain(ctx) {
     const hs = Math.abs(terrainHeight(x + 2, z) - terrainHeight(x - 2, z)) + Math.abs(terrainHeight(x, z + 2) - terrainHeight(x, z - 2));
     const nA = fbm(x * 0.03, z * 0.03, 2), nB = fbm(x * 0.011 + 5.0, z * 0.011 - 2.0, 3);
     // barley covers the whole valley floor (every direction), fading out as the ground climbs into the hills
-    let field = 1 - smoothstep(4.5, 10.5, h0 + (nA - 0.5) * 7 + (nB - 0.5) * 5);
-    field *= 1 - smoothstep(1.4, 3.2, hs);
+    let field = 1 - smoothstep(6.0, 13.0, h0 + (nA - 0.5) * 7 + (nB - 0.5) * 5);
+    field *= 1 - smoothstep(1.8, 3.8, hs);
     field *= 1 - smoothstep(255, 300, Math.max(Math.abs(x), Math.abs(z)));
     // walled precinct (plaza, terrace, pavilion) and the hill behind it stay clear of crops
     const px = Math.max(-31 - x, 0, x - 31), pz = Math.max(-111 - z, 0, z + 39);
@@ -135,6 +142,7 @@ export function createTerrain(ctx) {
     let meadow = (1 - smoothstep(0.25, 0.6, fieldRaw)) * (1 - smoothstep(2.6, 4.4, hs)) * (0.45 + 0.55 * smoothstep(0.3, 0.5, fbm(x * 0.045 + 9.0, z * 0.045, 3) * 0.7 + nB * 0.5));
     meadow *= (1 - precinct * 0.85) * pathEdge * plazaClear;
     meadow *= 1 - smoothstep(285, 315, Math.max(Math.abs(x), Math.abs(z)));
+    meadow = 0; // r4: no pale silver-grass band; the crop itself runs on up the slopes into the haze
     // woods: pine/oak groves cloaking the hills (clumpy, thinning on cliffs, never in the crops or the precinct)
     const hill = smoothstep(6, 20, h0);
     let forest = smoothstep(0.45, 0.66, fbm(x * 0.017 + 2.0, z * 0.017 - 7.0, 4) * 0.75 + hill * 0.42 + (nA - 0.5) * 0.12);
@@ -146,7 +154,13 @@ export function createTerrain(ctx) {
     const clrV = 1 - smoothstep(Vl.r - 6, Vl.r + 8, Math.hypot(x - Vl.x, z - Vl.z));
     const clrG = (1 - smoothstep(4, 9, Math.abs(z - SITES.hongsal.z))) * (1 - smoothstep(4, 7, Math.abs(x - pathX(SITES.hongsal.z))))
       + (1 - smoothstep(4, 9, Math.abs(z - SITES.iljumun.z))) * (1 - smoothstep(5, 8, Math.abs(x - pathX(SITES.iljumun.z))));
-    const clr = Math.min(1, Math.max(clrJ, clrV, clrG));
+    let clrC = 0;
+    for (const S of [SITES.hallA, SITES.hallB]) {
+      const r = compoundRect(S);
+      const d = Math.hypot(Math.max(Math.abs(x - r.x) - r.hx, 0), Math.max(Math.abs(z - r.z) - r.hz, 0));
+      clrC = Math.max(clrC, 1 - smoothstep(2.5, 6 + nA * 3, d));
+    }
+    const clr = Math.min(1, Math.max(clrJ, clrV, clrG, clrC));
     forest *= 1 - clr;
     meadow *= 1 - 0.7 * forest;
     meadow *= 1 - 0.6 * clrJ - 0.5 * clrV;
@@ -226,7 +240,8 @@ vec3 groundColor(vec3 wp, vec3 wn){
   vec3 carpet = mix(nearB, farB, smoothstep(10.0, 55.0, dC));
   // trampled straw under the hero: pale flattened stalks instead of a dark hole
   float dF = distance(p, uFocus.xz);
-  carpet = mix(carpet, ${glslVec3(lin(0x8c7444))} * (0.8 + 0.3 * n3), (1.0 - smoothstep(0.4, 1.6, dF)) * 0.75);
+  carpet = mix(carpet, ${glslVec3(lin(0x66532f))} * (0.85 + 0.25 * n3), (1.0 - smoothstep(0.5, 2.4, dF)) * 0.5);
+  carpet *= farFieldDim(wp, cameraPosition);
   col = mix(col, carpet, m.r);
   // silver-grass meadow: tawny with pale plume sheen further out
   vec3 meadowC = mix(${glslVec3(lin(0x3e3c22))}, ${glslVec3(lin(0x6a5e3a))}, 0.35 + 0.4 * n1 + 0.25 * n2) * (0.8 + 0.4 * g);
@@ -248,7 +263,7 @@ vec3 groundColor(vec3 wp, vec3 wn){
   vec3 V = normalize(wp - cameraPosition);
   float front = max(-dot(V, SUN_DIR), 0.0);
   float back = pow(max(dot(V, SUN_DIR), 0.0), 3.0);
-  gCarpetGlow = m.r * smoothstep(12.0, 45.0, dC) * farB * uSunCol * (0.36 * front + 0.4 * back + 0.06);
+  gCarpetGlow = m.r * smoothstep(12.0, 45.0, dC) * farB * uSunCol * (0.06 * front + 0.4 * back + 0.06);
   // plaza flagstones (running bond granite slabs)
   if (m.b > 0.001) {
     vec2 q = p * vec2(0.85, 1.15);
