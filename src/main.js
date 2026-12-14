@@ -78,6 +78,13 @@ async function boot() {
   const hud = await make('perfHud', createPerfHud, stubs.createPerfHud, ctx);
   if (hud.el && params.get('perf') === '1') document.body.appendChild(hud.el);
 
+  // Optional hero-lighting rig (render track).
+  let heroLight = null;
+  try {
+    const m = await import('./render/heroLight.js');
+    if (m.createHeroLight) heroLight = await m.createHeroLight(ctx, { world, character, camera });
+  } catch (e) { console.warn('[fallback] heroLight', e); fallbacks.push('create:heroLight'); }
+
   // Phase 2 game layer is optional until it exists.
   let game = null;
   try {
@@ -104,6 +111,7 @@ async function boot() {
     if (game) game.update(dt);
     world.update(dt, ctx.time, player.position);
     cam.update(dt);
+    if (heroLight) heroLight.update(dt);
     input.endFrame();
   }
 

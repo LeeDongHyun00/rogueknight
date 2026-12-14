@@ -12,21 +12,21 @@
       "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
       "best": "ENV r1 (54d83a3)",
       "rounds": 1,
-      "status": "accepted r1"
+      "status": "r2 building (reverse angles / background depth)"
     },
     {
       "id": "MOVE",
       "goal": "Input (kb/mouse/pad/touch), locomotion, AAA follow camera",
       "best": "MOVE r1 (0e41f13)",
       "rounds": 1,
-      "status": "accepted r1"
+      "status": "r2 building (camera occlusion, framing)"
     },
     {
       "id": "RENDER",
       "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res",
-      "best": "direct render",
-      "rounds": 0,
-      "status": "built (ec33f45); judging deferred until ENV lands (needs real sky)"
+      "best": "RENDER r1 (ec33f45)",
+      "rounds": 1,
+      "status": "r2 building (hero lighting)"
     },
     {
       "id": "BOSS",
@@ -96,6 +96,16 @@
       "smoke": "18/18",
       "accepted": true,
       "gap": "Knight reads as a near-black cut-out against bright barley (cape maroon-brown, plume grey-blue, no armor specular) — needs warm rim/key from the eclipse direction + camera-side fill + exposure match. Secondary: paper-cut-out background (lollipop pine cards, uniform lavender haze); barley uniform saturated yellow, no root darkening/gust value patterns, flattened 'crop circle' at feet; lanterns low-poly with flat white windows; visor white not jade. Red flag: camera ends up behind/inside a stone lantern at run start."
+    },
+    {
+      "id": "R7",
+      "track": "RENDER",
+      "candidate": "ENV r1 + RENDER r1",
+      "against": "ENV r1 (raw render)",
+      "verdict": "blind pairs: candidate 12, best 0 (medium)",
+      "smoke": "18/18",
+      "accepted": true,
+      "gap": "Knight is a near-black silhouette in every follow view (both R6 and R7 critics independently): needs character-only warm rim from the eclipse + cool camera-side fill, exposure match, visor emissive staying jade (currently clips white), plume soft strands. Secondary: reverse angles empty (barley hard edge, bald hills, lollipop pines); camera inside stone lantern at run start; cape planks out stiffly in turn."
     }
   ],
   "open": [
