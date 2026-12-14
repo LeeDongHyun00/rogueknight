@@ -887,10 +887,7 @@ def build_parts():
             pp['geo'].xf(T(0.25, 0, 0))
 
     # ---------------- legs (left; mirrored) ----------------
-    def thigh_w(co):   # top of the thigh tube (buried in the pelvis) follows the hips a little: no poke-through in deep squats
-        t = min(1.0, max(0.0, (co.z - 3.0) / 0.45))
-        return [('thigh_L', 1.0 - 0.4 * t), ('hips', 0.4 * t)] if t > 0 else [('thigh_L', 1.0)]
-    part('Thigh_L', tube(spl([(0.9, 0.05, 3.4), (1.0, 0.04, 3.0), (1.12, 0.02, 2.4), (1.2, 0.0, 1.95)], 2), [q[0] for q in spl([(0.68,), (0.8,), (0.74,), (0.6,)], 2)], 24, p=0.8), 'armor', thigh_w, mirror=True)
+    part('Thigh_L', tube(spl([(0.9, 0.05, 3.4), (1.0, 0.04, 3.0), (1.12, 0.02, 2.4), (1.2, 0.0, 1.95)], 2), [q[0] for q in spl([(0.68,), (0.8,), (0.74,), (0.6,)], 2)], 24, p=0.8), 'armor', 'thigh_L', mirror=True)   # rigid, as in r6 (pose parity)
     TH = T(1.05, 0.03, 2.75) @ zframe((0.2, -0.02, 1.0), (1, 0, 0))
     part('Cuisse_L', lathe(spl([(0.88, -0.65), (0.9, 0.0), (0.84, 0.6)], 3), 22, p=0.85, sy=1.05, arc=(-170, -10), caps=False).xf(TH)
          .add(lathe([(0.82, -0.65), (0.78, 0.6)], 22, p=0.85, sy=1.05, arc=(-10, -170), caps=False).xf(TH).mark(fw=0.35)), 'armor', 'thigh_L', mirror=True,
@@ -1237,8 +1234,14 @@ def mirror_lp(obL, coll):
     me.update()
     ob = bpy.data.objects.new(name, me)
     coll.objects.link(ob)
-    for vg in obL.vertex_groups:
-        ob.vertex_groups.new(name=flipname(vg.name))
+    # vertex-group names live on the mesh (copied with it): rename them in place, never add new groups,
+    # or the copied weights keep pointing at the L bones (and 'hips' would become an unbound 'hips.001')
+    names = [vg.name for vg in ob.vertex_groups]
+    assert names == [vg.name for vg in obL.vertex_groups], name
+    for vg in ob.vertex_groups:
+        vg.name = '__tmp_%d' % vg.index
+    for vg, n in zip(ob.vertex_groups, names):
+        vg.name = flipname(n)
     for k in ('mat', 'explicit'):
         ob[k] = obL[k]
     ob['part'] = name; ob['side'] = 'R'

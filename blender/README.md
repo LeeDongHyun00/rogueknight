@@ -163,6 +163,13 @@ Cost: the bake runs on CPU with 3 threads. It peaks at about 7.7 GB RAM and take
   - The armature and actions are added, and textures are written as WEBP.
   - Then `npx @gltf-transform/cli meshopt` runs with `--level medium --quantize-texcoord 14`.
 
+Pose parity: `node blender/boss_parity.mjs --ref <reference.glb>` (for example `git show <rev>:public/assets/boss.glb > /tmp/ref.glb`) compares every clip of a reference build at 9 times:
+- Bone world transforms.
+- Skinned motion of vertices paired on the same surface at rest.
+- Front, side and top silhouette masks.
+
+It fails when bones differ, when the paired skin motion p99 exceeds 5 cm, or when a silhouette XOR exceeds the rest-pose XOR by 5 %. Run it after any change to parts, weights or `mirror_lp`. R twins are mirrored copies of the finished L mesh, and their vertex groups (stored on the mesh) are renamed in place to the R bones.
+
 To edit: change a low-poly part or the script, then re-run both stages. To hand-edit the high-poly, enable `Boss_HighPoly`, adjust its modifiers or add detail objects (set the custom props `mat`, `side`, `lp`, `hp_level` like the existing ones), then run `bake_boss.py`.
 
 ## Boss budgets (current export)
