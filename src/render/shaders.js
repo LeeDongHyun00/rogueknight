@@ -185,6 +185,7 @@ uniform float raysAirDist;
 uniform float cameraNear;
 uniform float cameraFar;
 uniform float exposure;
+uniform float hueProtect;
 uniform vec3 whiteBalance;
 uniform vec3 lift;
 uniform vec3 gammaAdj;
@@ -285,11 +286,20 @@ void main() {
 
   col *= exposure * whiteBalance;
 
+  // Hue-preserving path for bright cool-saturated light (jade visor, jade pendant): per-channel
+  // ACES bleaches them to white; blend toward a max-RGB tonemap that keeps the hue. Warm
+  // highlights (barley, fire, corona) keep the usual per-channel look.
+  float hpMax = max(col.r, max(col.g, col.b));
+  float hpCool = clamp((max(col.g, col.b) - col.r) / max(hpMax, 1e-4), 0.0, 1.0);
+  float hpW = hueProtect * smoothstep(0.35, 0.75, hpCool) * smoothstep(0.6, 1.6, hpMax);
 #if TONEMAP == 1
-  col = agx(col);
+  vec3 tmPC = agx(col);
+  vec3 tmHP = col * (agx(vec3(hpMax)).g / max(hpMax, 1e-4));
 #else
-  col = acesFilmic(col);
+  vec3 tmPC = acesFilmic(col);
+  vec3 tmHP = col * (acesFilmic(vec3(hpMax)).g / max(hpMax, 1e-4));
 #endif
+  col = mix(tmPC, tmHP, hpW);
 
   // ---- grade in display space (sRGB-encoded) ----
   col = srgbEncode(col);
@@ -299,7 +309,9 @@ void main() {
   // split tone: cool shadows, warm highlights
   float L = luma(col);
   float sw = 1.0 - smoothstep(0.05, 0.5, L);
-  float hw = smoothstep(0.45, 0.95, L);
+  // cool emissives (jade visor) stay out of the amber highlight tint
+  float cool = clamp((col.g + col.b) * 0.5 - col.r, 0.0, 1.0);
+  float hw = smoothstep(0.45, 0.95, L) * (1.0 - smoothstep(0.05, 0.25, cool));
   col *= mix(vec3(1.0), shadowTint, sw * splitStrength);
   col *= mix(vec3(1.0), highlightTint, hw * splitStrength);
   // saturation (rolled off in highlights so the sky glow does not neon)
