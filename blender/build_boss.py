@@ -176,15 +176,18 @@ def build_textures():
     T['gold_normal'] = save_img('gold_normal', normal_from_height(h, 2.6), True)
 
     # ARMOR: hammered blue-black steel with sparse gold filigree inlay.
-    inl = motif_field(N, 46, 21, 50, 120, 1.4, p_spiral=0.7, p_sun=0.22)
-    base = C(0.07, 0.095, 0.16) * (0.75 + 0.5 * big[..., None]) * (0.9 + 0.2 * mid[..., None])
-    alb = lerp(base, C(0.80, 0.62, 0.30), inl * 0.85)
+    # ARMOR: polished slate-blue plate steel; a few sparse engraved suns (grooves, not wallpaper)
+    inl = motif_field(N, 9, 21, 70, 120, 1.3, p_spiral=0.3, p_sun=0.7)
+    yy = np.arange(N)[:, None] / N
+    brush = blur(tile_noise(N, 2, 31), 0.6)
+    base = C(0.21, 0.25, 0.35) * (0.9 + 0.2 * big[..., None]) * (0.96 + 0.08 * brush[..., None])
+    alb = lerp(base, C(0.09, 0.11, 0.15), inl * 0.55)
     T['armor_albedo'] = save_img('armor_albedo', alb)
-    rough = 0.34 + 0.16 * big + 0.1 * mid - 0.12 * inl
-    metal = 0.8 + 0.2 * inl
+    rough = 0.26 + 0.1 * big + 0.05 * brush + 0.22 * inl
+    metal = 0.92 - 0.2 * inl
     T['armor_orm'] = save_img('armor_orm', np.stack([np.ones_like(inl), rough, metal], -1), True)
     ham = blur(tile_noise(N, 5, 22), 1.0)
-    h = (ham - 0.5) * 2.0 + blur(inl, 0.7) * 0.6 + (big - .5) * 3.0
+    h = (ham - 0.5) * 0.5 - blur(inl, 0.7) * 0.9 + (big - .5) * 0.8 + (brush - 0.5) * 0.15
     T['armor_normal'] = save_img('armor_normal', normal_from_height(h, 2.0), True)
 
     # FEATHER: u = across blade, v = along blade. Gold edges + rib, dark engraved centre.
@@ -241,7 +244,7 @@ def build_textures():
 
     # GLOW palette: 8 swatches (black void, eye, corona, red rim, ember gold, ...)
     pal = np.zeros((64, 64, 3), np.float32)
-    sw = [C(0, 0, 0), C(1.0, 0.95, 0.80), C(1.0, 0.8, 0.45), C(1.0, 0.10, 0.04), C(1.0, 0.78, 0.32),
+    sw = [C(0, 0, 0), C(0.75, 0.7, 0.6), C(1.0, 0.8, 0.45), C(1.0, 0.10, 0.04), C(1.0, 0.78, 0.32),
           C(0.54, 0.45, 0.29), C(0.55, 0.06, 0.025), C(0, 0, 0)]   # 5: thin corona line, 6: chest red rim (kept low so bloom can't flood the voids)
     for i, c in enumerate(sw):
         pal[:, i * 8:(i + 1) * 8] = c
@@ -627,7 +630,7 @@ def build_parts():
     ab = Geo(); abt = Geo()
     for (z0, z1, rr) in [(4.0, 4.38, 1.08), (4.28, 4.66, 1.14), (4.55, 4.95, 1.2)]:
         ab.add(lathe([(rr * 0.92, z0), (rr, z0 + 0.07), (rr, z1 - 0.03), (rr * 0.94, z1)], 28, p=0.75, sx=1.24, sy=1.14, caps=False).xf(T(0, -0.06, 0)))
-        abt.add(band(rr - 0.005, rr + 0.03, z0 + 0.05, z0 + 0.1, 28, p=0.75, sx=1.24, sy=1.14).xf(T(0, -0.06, 0)))
+        abt.add(lathe([(rr * 0.92 - 0.01, z0 - 0.02), (rr * 0.92 + 0.06, z0 - 0.01), (rr * 0.92 + 0.07, z0 + 0.05), (rr * 0.96 - 0.01, z0 + 0.07)], 28, p=0.75, sx=1.24, sy=1.14, closed=True).xf(T(0, -0.06, 0)))
     part('Abdomen', ab, 'armor', 'spine')
     part('AbdomenTrim', abt, 'gold', 'spine')
     # chest barrel + breastplate
@@ -644,6 +647,11 @@ def build_parts():
     part('Pectorals', pec, 'armor', 'chest')
     part('PecTrim', pect, 'gold', 'chest')
     part('BreastTrim', torus(1.05, 0.06, 36, 6, sx=1.3, sy=1.02, z=0.04).xf(BP), 'gold', 'chest')
+    keel = tube([(0, -2.0, 5.95), (0, -1.88, 6.25), (0, -1.6, 6.45)], [0.07, 0.06, 0.04], 6)
+    part('BreastKeel', keel, 'gold', 'chest')
+    PK = T(0, -1.62, 4.9) @ R(90)
+    part('Plackart', lathe([(1.12, -0.05), (1.14, 0.12), (1.02, 0.3)], 24, p=0.9, sx=1.22, sy=0.6, arc=(200, 340), caps=False).xf(PK), 'armor', 'chest', solid=0.05)
+    part('PlackartTrim', torus(1.15, 0.05, 30, 6, sx=1.22, sy=0.6, z=0.0, arc=(200, 340)).xf(PK), 'gold', 'chest')
     # back plate ridge + gold spine studs
     part('BackPlate', lathe([(1.0, -0.05), (1.04, 0.03), (0.9, 0.16), (0.5, 0.26), (0.0, 0.29)], 24, p=0.85, sx=1.1, sy=0.95).xf(T(0, 1.3, 5.45) @ R(-90)), 'armor', 'chest')
     # eclipse ensemble on chest
@@ -699,11 +707,12 @@ def build_parts():
     # ---------------- halo ----------------
     H = T(0, 0.6, 9.95) @ R(90)
     # black-sun void: a shallow drum (dished black faces) inside a deep gold rim band, thin corona lines on both faces
-    void = lathe([(0.0, -0.1), (0.6, -0.12), (1.0, -0.17), (1.0, 0.17), (0.6, 0.12), (0.0, 0.1)], 40)
+    void = lathe([(0.0, -0.1), (0.6, -0.12), (1.0, -0.17), (1.036, -0.2), (1.036, 0.2), (1.0, 0.17), (0.6, 0.12), (0.0, 0.1)], 40)  # black inner wall hides the band's inside at grazing angles
     part('HaloDisc', glow(void.xf(H), SW_BLACK), 'glow', 'halo')
     part('HaloRim', glow(torus(0.985, 0.026, 56, 6, z=0.19).add(torus(0.985, 0.026, 56, 6, z=-0.19)).xf(H), SW_RIM), 'glow', 'halo')
     hs = torus(1.15, 0.045, 48, 6)
-    hs.add(lathe([(1.03, -0.22), (1.1, -0.24), (1.14, -0.12), (1.15, 0.0), (1.14, 0.12), (1.1, 0.24), (1.03, 0.22)], 48, closed=True))
+    # drum band in dark steel: a bright gold band right at the void's edge would bloom into it
+    part('HaloBand', lathe([(1.03, -0.22), (1.1, -0.24), (1.14, -0.12), (1.15, 0.0), (1.14, 0.12), (1.1, 0.24), (1.03, 0.22)], 48, closed=True).xf(H), 'armor', 'halo')
     for k in range(16):
         a = rad(90 + 22.5 * k)
         d = Vector((math.cos(a), math.sin(a), 0))
@@ -715,12 +724,21 @@ def build_parts():
 
     # ---------------- arms (left; mirrored) ----------------
     PD = T(2.4, 0.0, 6.0) @ R(0, 30, 0) @ S(1.3, 1.3, 0.9)
-    part('Pauldron_L', lathe([(0.98, 0.0), (1.0, 0.12), (0.93, 0.42), (0.74, 0.68), (0.44, 0.85), (0.0, 0.9)], 24, p=0.85, sx=1.0, sy=1.1).xf(PD), 'armor', 'shoulder_L', mirror=True)
-    pg = torus(1.0, 0.075, 36, 6, sy=1.1, z=0.07).xf(PD)
+    PL = [  # (profile top->bottom as (r, z)) for cap + 3 lames; each tucks under the one above
+        [(0.0, 0.97), (0.36, 0.93), (0.58, 0.8), (0.7, 0.62)],
+        [(0.6, 0.7), (0.78, 0.55), (0.86, 0.4)],
+        [(0.78, 0.47), (0.92, 0.3), (0.98, 0.15)],
+        [(0.9, 0.23), (1.03, 0.05), (1.08, -0.1)],
+    ]
+    pl = Geo(); pg = Geo()
+    for prof in PL:
+        pl.add(lathe(list(reversed(prof)), 24, p=0.85, sy=1.1, caps=False).xf(PD))
+        r0, z0 = prof[-1]
+        pg.add(torus(r0 + 0.01, 0.05, 36, 6, sy=1.1, z=z0).xf(PD))
+    part('Pauldron_L', pl, 'armor', 'shoulder_L', mirror=True, solid=0.05)
     md = cyl(0.3, 0, 0.06, 20).add(star(T(0, 0, 0.03), 8, 0.28, 0.24, 0.14, 0.1, 0.08, 0.03))
-    dirm = Vector((math.sin(rad(55)), 0, math.cos(rad(55))))
-    pg.add(md.xf(PD @ T(*(dirm * 0.86)) @ zframe(dirm, (0, 1, 0))))
-    pg.add(torus(0.62, 0.035, 30, 6, sy=1.1, z=0.58).xf(PD))
+    dirm = Vector((math.sin(rad(50)), 0, math.cos(rad(50))))
+    pg.add(md.xf(PD @ T(*(dirm * 0.97)) @ zframe(dirm, (0, 1, 0))))
     part('PauldronGold_L', pg, 'gold', 'shoulder_L', mirror=True)
     lam = Geo(); lamt = Geo()
     for i, z in enumerate([-0.12, -0.38, -0.62]):
@@ -733,15 +751,18 @@ def build_parts():
     part('LamesTrim_L', lamt, 'gold', 'shoulder_L', mirror=True)
     part('UpperArm_L', tube([(2.15, 0.05, 5.75), (2.24, 0.03, 5.4), (2.36, 0.0, 4.95), (2.45, -0.05, 4.6)], [0.52, 0.6, 0.58, 0.52], 14, p=0.85), 'armor', 'upperarm_L', mirror=True)
     ua_g = Geo()
-    ua_g.add(tube([(2.31, 0.01, 5.13), (2.33, 0.005, 5.05)], [0.62, 0.62], 14, p=0.85))
+    ua_g.add(spike(0.3, 0.18, 0.06).xf(T(2.85, 0.0, 5.0) @ frame((1, 0, 0.1), (0, 0, 1))))
     part('UpperArmGold_L', ua_g, 'gold', 'upperarm_L', mirror=True)
     part('Elbow_L', lathe([(0.0, -0.05), (0.4, 0.0), (0.38, 0.18), (0.2, 0.34), (0.0, 0.38)], 14).xf(T(2.52, 0.05, 4.55) @ zframe((0.5, 0.75, 0.0), (0, 0, 1))), 'armor', 'forearm_L', mirror=True)
     part('ElbowSpike_L', spike(0.55, 0.22, 0.07).xf(T(2.62, 0.3, 4.6) @ frame((0.45, 0.85, -0.1), (0, 0, 1))), 'gold', 'forearm_L', mirror=True)
     fa_path = [(2.45, -0.05, 4.62), (2.5, -0.08, 4.3), (2.56, -0.1, 3.95), (2.6, -0.12, 3.62)]
-    part('Vambrace_L', tube(fa_path, [0.54, 0.64, 0.73, 0.78], 16, p=0.8), 'armor', 'forearm_L', mirror=True)
-    vg = Geo()
-    vg.add(tube([(2.49, -0.07, 4.42), (2.5, -0.075, 4.36)], [0.66, 0.66], 16, p=0.8))
-    vg.add(tube([(2.585, -0.115, 3.74), (2.6, -0.12, 3.64)], [0.81, 0.81], 16, p=0.8))
+    vb = Geo(); vg = Geo()
+    def fa_at(t):
+        a = Vector(fa_path[0]); b = Vector(fa_path[-1]); return a + (b - a) * t
+    for (t0, t1, r0, r1) in [(0.0, 0.4, 0.52, 0.64), (0.33, 0.72, 0.6, 0.72), (0.65, 1.0, 0.68, 0.8)]:
+        vb.add(tube([fa_at(t0), fa_at((t0 + t1) / 2), fa_at(t1)], [r0, (r0 + r1) / 2 + 0.01, r1], 16, p=0.8))
+        vg.add(tube([fa_at(t1 - 0.025), fa_at(t1 + 0.01)], [r1 + 0.04, r1 + 0.04], 16, p=0.8))
+    part('Vambrace_L', vb, 'armor', 'forearm_L', mirror=True)
     sd = cyl(0.26, 0, 0.05, 18).add(star(T(0, 0, 0.025), 12, 0.25, 0.2, 0.12, 0.08, 0.06, 0.03))
     vg.add(sd.xf(T(3.3, -0.12, 4.05) @ zframe((1, -0.05, 0.08), (0, 0, 1))))
     part('VambraceGold_L', vg, 'gold', 'forearm_L', mirror=True)
@@ -774,8 +795,12 @@ def build_parts():
     part('Knee_L', lathe([(0.0, -0.05), (0.52, 0.0), (0.47, 0.22), (0.27, 0.37), (0.0, 0.41)], 16).xf(T(1.2, -0.4, 1.88) @ R(90)), 'armor', 'shin_L', mirror=True)
     kn = star(Matrix(), 8, 0.1, 0.42, 0.22, 0.2, 0.14, 0.06).add(cyl(0.14, 0, 0.06, 16))
     part('KneeStar_L', kn.xf(T(1.2, -0.82, 1.9) @ R(90)), 'gold', 'shin_L', mirror=True)
-    part('Greave_L', tube([(1.2, 0.0, 1.95), (1.25, 0.0, 1.5), (1.3, 0.02, 1.0), (1.34, 0.04, 0.62), (1.35, 0.05, 0.48)], [0.57, 0.64, 0.57, 0.64, 0.7], 16, p=0.8), 'armor', 'shin_L', mirror=True)
-    gg = tube([(1.345, 0.045, 0.6), (1.35, 0.05, 0.52)], [0.73, 0.73], 16, p=0.8)
+    gv = Geo(); gg = Geo()
+    for (z0, z1, r0, r1) in [(1.98, 1.42, 0.56, 0.66), (1.5, 0.98, 0.55, 0.64), (1.06, 0.48, 0.56, 0.72)]:
+        x0 = 1.2 + (1.98 - z0) * 0.09; x1 = 1.2 + (1.98 - z1) * 0.09
+        gv.add(tube([(x0, 0.0, z0), ((x0 + x1) / 2, 0.02, (z0 + z1) / 2), (x1, 0.04, z1)], [r0, (r0 + r1) / 2 + 0.02, r1], 16, p=0.8))
+        gg.add(tube([(x1, 0.04, z1 + 0.04), (x1, 0.04, z1 - 0.02)], [r1 + 0.045, r1 + 0.045], 16, p=0.8))
+    part('Greave_L', gv, 'armor', 'shin_L', mirror=True)
     gg.add(tube([(1.22, -0.63, 1.6), (1.28, -0.6, 1.1), (1.33, -0.66, 0.65)], [0.05, 0.05, 0.04], 6))
     part('GreaveGold_L', gg, 'gold', 'shin_L', mirror=True)
     part('Sabaton_L', lathe([(0.0, 0.0), (0.55, 0.02), (0.6, 0.25), (0.5, 0.58), (0.0, 0.64)], 18, p=0.6, sx=0.75, sy=1.2).xf(T(1.35, -0.25, 0)), 'armor', 'foot_L', mirror=True)
@@ -816,8 +841,21 @@ def build_parts():
             t = min(1, max(0, (p.z - bot) / (top - bot)))
             return [(b1, t), (b2, 1 - t)] if 0 < t < 1 else ([(b1, 1.0)] if t >= 1 else [(b2, 1.0)])
         return w
-    part('TabardFront', panel(11, 14, 3.98, 1.2, 0.85, 1.0, -1.29, 0.25, -1, 3, 0.55), 'cloth', tab_w(3.4, 0, 1.9, 'tabardF', 'tabardF2'), solid=0.035)
-    part('TabardBack', panel(11, 14, 3.98, 0.9, 0.95, 1.1, 1.24, 0.3, 1, 7, 0.6), 'cloth', tab_w(3.4, 0, 1.9, 'tabardB', 'tabardB2'), solid=0.035)
+    def tab_w2(b1, b2):
+        inner = tab_w(3.4, 0, 1.9, b1, b2)
+        def w(p):
+            if p.z >= 3.85: return [('hips', 1.0)]
+            if p.z > 3.55:
+                t = (p.z - 3.55) / 0.3; return [('hips', t), (b1, 1 - t)]
+            return inner(p)
+        return w
+    part('TabardFront', panel(11, 14, 3.98, 1.2, 0.85, 1.0, -1.29, 0.25, -1, 3, 0.55), 'cloth', tab_w2('tabardF', 'tabardF2'), solid=0.035)
+    part('TabardBack', panel(11, 14, 3.98, 0.9, 0.95, 1.1, 1.24, 0.3, 1, 7, 0.6), 'cloth', tab_w2('tabardB', 'tabardB2'), solid=0.035)
+    clasp = Geo()
+    for sg, yc, w in ((-1, -1.29, 0.85), (1, 1.24, 0.95)):
+        pts = [(x, yc + sg * 0.06 * math.cos(math.pi * (x / (2 * w))) + sg * 0.03, 3.98) for x in [w * (k / 6.0 - 1) * 1.04 for k in range(13)]]
+        clasp.add(tube(pts, [0.08] * len(pts), 8))
+    part('TabardClasp', clasp, 'gold', 'hips')
     # side strips
     strips = Geo()
     for k, (x, y, w, bot) in enumerate([(1.5, -0.55, 0.22, 2.15), (1.55, 0.45, 0.26, 1.85)]):
@@ -1161,7 +1199,7 @@ def clips():
         'upperarm_L': (-64, -8, 0), 'forearm_L': (-6, 0, 0), 'hand_L': (5, 0, 0),
         'thigh_L': (-60, -8, 0), 'shin_L': (100, 0, 0), 'foot_L': (-38, 0, 0),
         'wing_L': (-42, 8, -4), 'fan0_L': (0, -14, 0), 'fan1_L': (0, -5, 0), 'fan2_L': (0, 6, 0), 'fan3_L': (0, 14, 0),
-        'tabardF': (-20, 0, 0), 'tabardF2': (-10, 0, 0), 'tabardB': (12, 0, 0),
+        'tabardF': (-58, 0, 0), 'tabardF2': (30, 0, 0), 'tabardB': (12, 0, 0),
     }
     C['Slam'] = dict(keys=[(0, N), (8, expand(lerp_pose(expand(raise_), {}, 0.45))), (17, expand(raise_)), (20, expand(pre)),
                            (23, expand(smash)), (32, expand(lerp_pose(expand(smash), {}, 0.08))), (40, expand(lerp_pose(expand(smash), {}, 0.55))), (48, N)])
