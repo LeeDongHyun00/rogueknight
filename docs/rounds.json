@@ -5,7 +5,7 @@
    "goal": "Knight model/rig/anims matching the turnaround sheet; Blender source",
    "best": "CHAR r2 (0797c79)",
    "rounds": 2,
-   "status": "r3 finishing (cape) → r4: hi→lo bake, attack secondary motion, Finisher clip, foot lock/IK, no faceting, glb opt"
+   "status": "r3 accepted (15-2-2); r4 building: bake, attack motion, Finisher, foot lock/IK, plume bundle"
   },
   {
    "id": "ENV",
@@ -26,7 +26,7 @@
    "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res",
    "best": "RENDER r2 (61e06a3)",
    "rounds": 2,
-   "status": "r4 building: eclipse light & darkness, field grade, contact shadow, fog"
+   "status": "r4 accepted (17-2); r5: mask boss from grade, cloth rim clamp"
   },
   {
    "id": "BOSS",
@@ -227,6 +227,26 @@
    "smoke": "47/47",
    "accepted": true,
    "gap": "Largest gap: hit impact still weak vs ref — needs thick additive crescent trail on attack plane, 60 ms hitstop + white flash + sparks every hit, consistent red wind-up on every wraith attack. Red flags (must-fix r4): 1.3x HUD makes player bars collide with boss bar; grey damage-trail bar stays ~70% after death/boss kill (pre-existing); victory reuses defeat panel ('Retry'); boss intro name card duplicates boss bar title; lit-lantern beam is a hard rectangle; crop-circle trample ring."
+  },
+  {
+   "id": "R19",
+   "track": "RENDER",
+   "candidate": "RENDER r4 (16ff18b): eclipse light & darkness — hero-masked grade, barley desat/mid-tone compression, contact shadows, depth haze, gold-white rim",
+   "against": "main 014e9b1 (RENDER r3 + GAME r3)",
+   "verdict": "blind pairs: candidate 17, best 2, tie 0 (medium)",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Losses: boss_intro, boss_fight — the gold boss goes muddy brown under the orange/gold grade (needs masking like the hero). Critic top gap: rear-view knight reads as 'red rectangle + white wig' — plume mop hides helmet, armor lacks metal response/gold trim edges (CHAR r3/r4). Red flags: lantern fills frame in run (MOVE r2 pending), hero tiny/clipped at bottom in boss shots (setFraming now in MOVE r2), duplicate boss name card (GAME r4), cape flag in turn (CHAR r3 pending)."
+  },
+  {
+   "id": "R20",
+   "track": "CHAR",
+   "candidate": "CHAR r3 (6d923ab): cape folds/lining/slit, ragged hem, satin-stitch emblem, pinned & damped cloth, narrow plume tail",
+   "against": "main 014e9b1 (same base)",
+   "verdict": "blind pairs: candidate 15, best 2, tie 2 (medium)",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Largest gap: plume is a thin flat ribbon that goes grey/blue-grey backlit and bends into a stiff hook in combat; needs a bright white strand bundle from a gold collar at helmet apex, cascading to shoulder blades, spring motion. Secondary: cape weave reads as Scottish tartan (want coarse slubby crimson), armor low-detail (hammered lamellar, engraved gold cloud motifs, specular breakup), scarf reads as stacked rings."
   }
  ],
  "open": [

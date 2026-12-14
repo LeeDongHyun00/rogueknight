@@ -199,6 +199,20 @@ uniform float highlightSat;
 uniform mat4 reproj;       // prevViewProj * inverse(curViewProj)
 uniform float mbAmount;
 uniform float mbMax;
+// scene integration (field grade, contact shadows, depth haze)
+uniform mat4 invViewProj;
+uniform vec4 casters[MAX_CASTERS];   // xyz = foot position (world), w = radius (0 = unused)
+uniform vec2 casterOffset;           // unit xz direction away from the sun (shadow direction)
+uniform float contactStrength;
+uniform float fieldDesat;
+uniform float fieldDarken;
+uniform float fieldHi;
+uniform vec3 hazeColor;
+uniform float hazeAmount;
+uniform vec2 hazeRange;
+uniform float heroLift;
+uniform float nightDarken;
+uniform float nightKnee;
 varying vec2 vUv;
 ${common}
 
@@ -270,6 +284,56 @@ void main() {
 #if USE_AO
   float ao = texture2D(tAO, vUv).r;
   col *= mix(1.0, ao, aoStrength);
+#endif
+#if SCENE_INTEGRATION
+  {
+    // hero mask: the knight's materials write alpha 0 into the scene target (see heroLight.js)
+    float hero = 1.0 - clamp(texture2D(tScene, vUv).a, 0.0, 1.0);
+    float sd = texture2D(tDepth, vUv).r;
+    float sky = step(0.99999, sd);
+    float dist = viewDist(sd, cameraNear, cameraFar);
+    vec4 wp4 = invViewProj * vec4(vUv * 2.0 - 1.0, sd * 2.0 - 1.0, 1.0);
+    vec3 wp = wp4.xyz / wp4.w;
+    // contact shadows: soft blobs on whatever is around the characters' feet (barley bases, ground)
+    float cs = 1.0;
+    for (int i = 0; i < MAX_CASTERS; i++) {
+      vec4 c = casters[i];
+      if (c.w <= 0.0) continue;
+      // ellipse stretched away from the low sun (a short cast shadow) + round contact core
+      vec2 dxz = wp.xz - c.xz;
+      float along = dot(dxz, casterOffset);
+      float across = dot(dxz, vec2(-casterOffset.y, casterOffset.x));
+      float de = length(vec2(across, (along - 1.2 * c.w) / 2.8));
+      float h = wp.y - c.y;
+      float vert = (1.0 - smoothstep(0.3 * c.w, 2.2 * c.w, h)) * step(-0.6, h);
+      float blob = max(1.0 - smoothstep(0.1 * c.w, c.w, de), 0.8 * (1.0 - smoothstep(0.2 * c.w, 0.9 * c.w, length(dxz)))) * vert;
+      cs *= 1.0 - contactStrength * blob;
+    }
+    col *= mix(cs, 1.0, hero * 0.85 + sky);
+    // field grade: hot orange/gold surfaces (the barley wall) are desaturated and their mid values
+    // compressed, while bright sheen (blades facing the corona) is kept. Crimson, steel, stone, sky
+    // and the knight are untouched, so the hero becomes the high-contrast subject.
+    float mx = max(col.r, max(col.g, col.b)), mn = min(col.r, min(col.g, col.b));
+    float sat = (mx - mn) / max(mx, 1e-4);
+    float orange = smoothstep(0.12, 0.45, (col.g - col.b) / max(mx, 1e-4)) * smoothstep(0.3, 0.6, (col.r - col.b) / max(mx, 1e-4));
+    float w = (1.0 - hero) * (1.0 - sky) * orange * smoothstep(0.25, 0.6, sat);
+    float L = luma(col);
+    col = mix(col, vec3(L), fieldDesat * w);
+    float keep = smoothstep(fieldHi * 0.6, fieldHi * 1.6, L);
+    col *= mix(1.0, fieldDarken, w * (1.0 - keep));
+    // depth haze: mid-ground props and field recede into a cool slate haze
+    float hz = hazeAmount * smoothstep(hazeRange.x, hazeRange.y, dist) * (1.0 - sky) * (1.0 - hero);
+    col = mix(col, hazeColor * max(luma(col), 0.25 * luma(hazeColor) + 0.02) / max(luma(hazeColor), 1e-4), hz * 0.5);
+    col = mix(col, hazeColor, hz * 0.5);
+    // night: whatever the corona / lanterns do not light sinks toward deep shadow
+    col *= mix(1.0, mix(nightDarken, 1.0, smoothstep(0.0, nightKnee, luma(col))), (1.0 - hero) * (1.0 - sky));
+    col *= 1.0 + heroLift * hero;
+  }
+#endif
+#if DEBUG_VIEW == 4
+  gl_FragColor = vec4(vec3(1.0 - clamp(texture2D(tScene, vUv).a, 0.0, 1.0)), 1.0); return;
+#elif DEBUG_VIEW == 5
+  gl_FragColor = vec4(vec3(luma(col) / 4.0), 1.0); return;
 #endif
 #if USE_BLOOM
   col += texture2D(tBloom, vUv).rgb * bloomStrength;
