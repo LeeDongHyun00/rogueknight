@@ -2,7 +2,7 @@
 // interpolation, so it matches the rendered surface exactly. Also builds the GPU height texture
 // (exact same interpolation in the barley vertex shader) and the field mask (barley / path / plaza).
 import * as THREE from 'three';
-import { TERRAIN_SIZE, PLAZA, TERRACE, STEPS, PATH_Z0, PATH_Z1, PATH_HALF, pathX, PAL, lin, glslVec3 } from './config.js';
+import { TERRAIN_SIZE, SPAWN, SITES, PLAZA, TERRACE, STEPS, PATH_Z0, PATH_Z1, PATH_HALF, pathX, PAL, lin, glslVec3 } from './config.js';
 import { fbm, ridged, smoothstep, lerp } from './noise.js';
 import { GLSL_ATMOS } from './atmosphere.js';
 
@@ -15,6 +15,15 @@ function distToPath(x, z) {
 }
 
 function rawHeight(x, z) {
+  let h = rawHeight0(x, z);
+  // level pad for the hillside 정자
+  const J = SITES.jeongja;
+  const dj = Math.hypot(x - J.x, z - J.z);
+  if (dj < J.r + 12) h = lerp(h, rawHeight0(J.x, J.z) + 0.3, 1 - smoothstep(J.r, J.r + 12, dj));
+  return h;
+}
+
+function rawHeight0(x, z) {
   const side = Math.abs(x - pathX(Math.max(Math.min(z, PATH_Z0), PATH_Z1)) * 0.6);
   // gentle valley rolls (kept small near the path)
   const valley = 0.35 + 0.65 * smoothstep(12, 70, side);
@@ -97,26 +106,55 @@ export function createTerrain(ctx) {
 
   const MS = 512;
   const mask = new Uint8Array(MS * MS * 4);
+  const forestA = new Uint8Array(MS * MS);
   for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
     const x = -half + ((i + 0.5) / MS) * TERRAIN_SIZE, z = -half + ((j + 0.5) / MS) * TERRAIN_SIZE;
-    const side = Math.abs(x - pathX(Math.max(Math.min(z, PATH_Z0), PATH_Z1)) * 0.6);
-    let field = 1 - smoothstep(70, 125, side + (fbm(x * 0.03, z * 0.03, 2) - 0.5) * 40);
-    field *= smoothstep(-58, -40, z + (fbm(x * 0.05, 3.0, 2) - 0.5) * 10) * (1 - smoothstep(150, 200, z));
+    const h0 = terrainHeight(x, z);
+    const hs = Math.abs(terrainHeight(x + 2, z) - terrainHeight(x - 2, z)) + Math.abs(terrainHeight(x, z + 2) - terrainHeight(x, z - 2));
+    const nA = fbm(x * 0.03, z * 0.03, 2), nB = fbm(x * 0.011 + 5.0, z * 0.011 - 2.0, 3);
+    // barley covers the whole valley floor (every direction), fading out as the ground climbs into the hills
+    let field = 1 - smoothstep(4.5, 10.5, h0 + (nA - 0.5) * 7 + (nB - 0.5) * 5);
+    field *= 1 - smoothstep(1.4, 3.2, hs);
+    field *= 1 - smoothstep(255, 300, Math.max(Math.abs(x), Math.abs(z)));
+    // walled precinct (plaza, terrace, pavilion) and the hill behind it stay clear of crops
+    const px = Math.max(-31 - x, 0, x - 31), pz = Math.max(-111 - z, 0, z + 39);
+    const precinct = 1 - smoothstep(0, 9 + nA * 6, Math.hypot(px, pz));
+    field *= 1 - precinct;
+    field *= smoothstep(-122, -112, z + (nA - 0.5) * 14) + smoothstep(45, 60, Math.abs(x)) * (1 - smoothstep(-122, -112, z));
     const dpath = distToPath(x, z);
     const pathEdge = smoothstep(PATH_HALF + 0.35, PATH_HALF + 1.6 + fbm(x * 0.4, z * 0.4, 2) * 0.8, dpath);
-    field *= pathEdge;
     const dp = Math.hypot(x - PLAZA.x, z - PLAZA.z);
-    field *= smoothstep(PLAZA.paveR + 1.5, PLAZA.paveR + 7, dp);
-    // thin out on slopes
-    const hs = Math.abs(terrainHeight(x + 2, z) - terrainHeight(x - 2, z)) + Math.abs(terrainHeight(x, z + 2) - terrainHeight(x, z - 2));
-    field *= 1 - smoothstep(1.0, 2.6, hs);
+    const plazaClear = smoothstep(PLAZA.paveR + 1.5, PLAZA.paveR + 7, dp);
+    const fieldRaw = field;
+    field *= pathEdge * plazaClear;
+    // wild silver grass (억새) / meadow on the slopes around the field, patchy, never on bare rock
+    let meadow = (1 - smoothstep(0.25, 0.6, fieldRaw)) * (1 - smoothstep(2.6, 4.4, hs)) * (0.45 + 0.55 * smoothstep(0.3, 0.5, fbm(x * 0.045 + 9.0, z * 0.045, 3) * 0.7 + nB * 0.5));
+    meadow *= (1 - precinct * 0.85) * pathEdge * plazaClear;
+    meadow *= 1 - smoothstep(285, 315, Math.max(Math.abs(x), Math.abs(z)));
+    // woods: pine/oak groves cloaking the hills (clumpy, thinning on cliffs, never in the crops or the precinct)
+    const hill = smoothstep(6, 20, h0);
+    let forest = smoothstep(0.45, 0.66, fbm(x * 0.017 + 2.0, z * 0.017 - 7.0, 4) * 0.75 + hill * 0.42 + (nA - 0.5) * 0.12);
+    forest *= (1 - smoothstep(4.5, 7.5, hs)) * (1 - smoothstep(0.05, 0.45, field)) * (1 - precinct) * pathEdge;
+    forest *= 1 - (1 - smoothstep(16, 40, Math.hypot(x - SPAWN.x, z - SPAWN.z)));
+    // clearings around the secondary structures (gates on the path, hillside 정자, hamlet)
+    const J = SITES.jeongja, Vl = SITES.village;
+    const clrJ = 1 - smoothstep(J.r - 1, J.r + 5, Math.hypot(x - J.x, z - J.z));
+    const clrV = 1 - smoothstep(Vl.r - 6, Vl.r + 8, Math.hypot(x - Vl.x, z - Vl.z));
+    const clrG = (1 - smoothstep(4, 9, Math.abs(z - SITES.hongsal.z))) * (1 - smoothstep(4, 7, Math.abs(x - pathX(SITES.hongsal.z))))
+      + (1 - smoothstep(4, 9, Math.abs(z - SITES.iljumun.z))) * (1 - smoothstep(5, 8, Math.abs(x - pathX(SITES.iljumun.z))));
+    const clr = Math.min(1, Math.max(clrJ, clrV, clrG));
+    forest *= 1 - clr;
+    meadow *= 1 - 0.7 * forest;
+    meadow *= 1 - 0.6 * clrJ - 0.5 * clrV;
+    field *= 1 - clr;
+    forestA[j * MS + i] = Math.round(Math.max(0, Math.min(1, forest)) * 255);
     const pathM = 1 - smoothstep(PATH_HALF - 0.2, PATH_HALF + 1.2, dpath); // dirt band
     const plazaM = 1 - smoothstep(PLAZA.paveR - 0.3, PLAZA.paveR + 0.3, dp);
     const k = (j * MS + i) * 4;
     mask[k] = Math.round(Math.max(0, Math.min(1, field)) * 255);
     mask[k + 1] = Math.round(pathM * 255);
     mask[k + 2] = Math.round(plazaM * 255);
-    mask[k + 3] = 255;
+    mask[k + 3] = Math.round(Math.max(0, Math.min(1, meadow)) * 255);
   }
   const maskTex = new THREE.DataTexture(mask, MS, MS, THREE.RGBAFormat, THREE.UnsignedByteType);
   maskTex.minFilter = maskTex.magFilter = THREE.LinearFilter;
@@ -126,9 +164,22 @@ export function createTerrain(ctx) {
     const j = Math.min(MS - 1, Math.max(0, Math.floor(((z + half) / TERRAIN_SIZE) * MS)));
     return mask[(j * MS + i) * 4] / 255;
   };
+  const forestTex = new THREE.DataTexture(forestA, MS, MS, THREE.RedFormat, THREE.UnsignedByteType);
+  forestTex.minFilter = forestTex.magFilter = THREE.LinearFilter;
+  forestTex.needsUpdate = true;
+  const forestAt = (x, z) => {
+    const i = Math.min(MS - 1, Math.max(0, Math.floor(((x + half) / TERRAIN_SIZE) * MS)));
+    const j = Math.min(MS - 1, Math.max(0, Math.floor(((z + half) / TERRAIN_SIZE) * MS)));
+    return forestA[j * MS + i] / 255;
+  };
+  const meadowAt = (x, z) => {
+    const i = Math.min(MS - 1, Math.max(0, Math.floor(((x + half) / TERRAIN_SIZE) * MS)));
+    const j = Math.min(MS - 1, Math.max(0, Math.floor(((z + half) / TERRAIN_SIZE) * MS)));
+    return mask[(j * MS + i) * 4 + 3] / 255;
+  };
 
   // ---------- material: procedural ground (dry grass, dirt path, plaza flagstones, barley carpet with gust sheen)
-  const shared = { uTime: { value: 0 }, uMask: { value: maskTex }, uHalf: { value: half }, uSunCol: { value: new THREE.Color(1, 0.8, 0.55) } };
+  const shared = { uTime: { value: 0 }, uMask: { value: maskTex }, uForest: { value: forestTex }, uHalf: { value: half }, uSunCol: { value: new THREE.Color(1, 0.8, 0.55) } };
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared);
@@ -141,6 +192,7 @@ varying vec3 vWPos;
 varying vec3 vWNrm;
 uniform float uTime;
 uniform sampler2D uMask;
+uniform sampler2D uForest;
 uniform float uHalf;
 uniform vec3 uSunCol;
 vec3 gCarpetGlow = vec3(0.0);
@@ -163,16 +215,31 @@ vec3 groundColor(vec3 wp, vec3 wn){
   col = mix(col, dirt, m.g);
   // barley carpet: dark straw under the near stalks, matching the field's colour further out
   float g = windGust(p, uTime);
-  vec3 farB = mix(${glslVec3(lin(PAL.barleyShadow))}, ${glslVec3(lin(PAL.barleyRipe))}, 0.45 + 0.35 * n1 + 0.2 * n2) * (0.72 + 0.75 * g);
+  vec3 farB = mix(${glslVec3(lin(PAL.barleyShadow))}, ${glslVec3(lin(PAL.barleyRipe))}, 0.6 + 0.25 * n1 + 0.15 * n2) * (0.72 + 0.75 * g);
   vec3 nearB = mix(${glslVec3(lin(0x2c2617))}, ${glslVec3(lin(0x4a3d22))}, n2 * 0.6 + n3 * 0.4);
   vec3 carpet = mix(nearB, farB, smoothstep(10.0, 55.0, dC));
   col = mix(col, carpet, m.r);
+  // silver-grass meadow: tawny with pale plume sheen further out
+  vec3 meadowC = mix(${glslVec3(lin(0x3e3c22))}, ${glslVec3(lin(0x6a5e3a))}, 0.35 + 0.4 * n1 + 0.25 * n2) * (0.8 + 0.4 * g);
+  meadowC = mix(meadowC, ${glslVec3(lin(0x6a3e26))}, smoothstep(0.6, 0.85, n2) * 0.5);
+  col = mix(col, meadowC, m.a * (1.0 - m.r) * 0.85);
+  // woods seen from afar: mottled canopy (dark pine greens, rusty/amber autumn oaks) over a dark floor
+  float fo = texture2D(uForest, (p + uHalf) / (2.0 * uHalf)).r;
+  if (fo > 0.003) {
+    float cn = wNoise(p * 0.21) * 0.6 + wNoise(p * 0.6 + 7.0) * 0.4;
+    float au = smoothstep(0.55, 0.75, wNoise(p * 0.035 + 11.0));
+    vec3 canopy = mix(${glslVec3(lin(0x1c2416))}, ${glslVec3(lin(0x34402a))}, smoothstep(0.35, 0.75, cn));
+    canopy = mix(canopy, mix(${glslVec3(lin(0x5a2a18))}, ${glslVec3(lin(0x8a6326))}, cn), au * 0.7);
+    canopy *= 0.55 + 0.6 * smoothstep(0.25, 0.7, cn);
+    float cover = smoothstep(0.0, 0.6, fo) * smoothstep(25.0, 90.0, dC);
+    col = mix(col, mix(${glslVec3(lin(0x2a2618))}, canopy, cover), smoothstep(0.0, 0.35, fo));
+  }
   col *= mix(0.62, 1.0, cloudShadow(p, uTime));
   // the lit/backlit barley canopy brightness the flat ground cannot get from its up-facing normal
   vec3 V = normalize(wp - cameraPosition);
   float front = max(-dot(V, SUN_DIR), 0.0);
   float back = pow(max(dot(V, SUN_DIR), 0.0), 3.0);
-  gCarpetGlow = m.r * smoothstep(12.0, 45.0, dC) * farB * uSunCol * (0.32 * front + 0.4 * back + 0.05);
+  gCarpetGlow = m.r * smoothstep(12.0, 45.0, dC) * farB * uSunCol * (0.36 * front + 0.4 * back + 0.06);
   // plaza flagstones (running bond granite slabs)
   if (m.b > 0.001) {
     vec2 q = p * vec2(0.85, 1.15);
@@ -197,7 +264,7 @@ vec3 groundColor(vec3 wp, vec3 wn){
   scene.add(mesh);
 
   return {
-    mesh, heightAt, terrainHeight, maskAt, heightTex, maskTex, cells, half, step, N,
+    mesh, heightAt, terrainHeight, maskAt, meadowAt, forestAt, forestTex, heightTex, maskTex, cells, half, step, N,
     plazaH: PLAZA_H, terraceTop,
     setSunColor(c) { shared.uSunCol.value.copy(c); },
     update(t) { shared.uTime.value = t; },

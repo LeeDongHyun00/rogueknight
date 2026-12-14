@@ -66,3 +66,11 @@ export function lin(hex, mul = 1) {
 export function glslVec3(a) {
   return `vec3(${a.map((v) => v.toFixed(5)).join(', ')})`;
 }
+
+// Secondary structures that keep every view direction inhabited (see structures.js).
+export const SITES = {
+  hongsal: { z: 58 }, // 홍살문 red arrow gate across the path behind the spawn
+  iljumun: { z: 90 }, // 일주문 roofed gate where the path begins
+  jeongja: { x: 46, z: 116, r: 7, rot: -0.55 }, // 정자 small pavilion on the knoll behind the spawn (right)
+  village: { x: -62, z: 182, r: 34 }, // hamlet of tiled and thatched roofs on the rise (left)
+};

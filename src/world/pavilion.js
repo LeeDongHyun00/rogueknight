@@ -6,7 +6,9 @@ import { prep, merge, box, cyl, planarUV } from './geom.js';
 import { TERRACE, STEPS, PAVILION } from './config.js';
 
 // ---- roof surface definition (local coords: y up from the pavilion floor, z>0 = front/plaza side)
-const A = 10.6, B = 6.7, OUT = 0.65, YE = 4.7, LIFT = 0.95, H = 9.3, XG = 5.6, VB = 0.5;
+const PAV_ROOF = { A: 10.6, B: 6.7, OUT: 0.65, YE: 4.7, LIFT: 0.95, H: 9.3, XG: 5.6, VB: 0.5 };
+let A = 10.6, B = 6.7, OUT = 0.65, YE = 4.7, LIFT = 0.95, H = 9.3, XG = 5.6, VB = 0.5, RES = 1;
+const rs = (n) => Math.max(2, Math.round(n * RES));
 const prof = (v) => 0.28 * v + 0.72 * v * v; // concave: shallow at the eaves, steep near the ridge
 
 function frontPt(t, v, out = new THREE.Vector3()) {
@@ -89,19 +91,20 @@ function sweepRect(pts, w, h) {
 
 function buildRoof() {
   const tileW = 2.4, slopeL = 2.0;
-  const front = gridSurface((u, v, p) => frontPt(u * 2 - 1, v, p), 28, 14, (u, v, p) => [p.x / tileW, v * 7.5 / slopeL]);
-  const side = gridSurface((u, v, p) => sidePt(u * 2 - 1, v * VB, p), 18, 8, (u, v, p) => [p.z / tileW, v * VB * 7.5 / slopeL], true);
+  const front = gridSurface((u, v, p) => frontPt(u * 2 - 1, v, p), rs(28), rs(14), (u, v, p) => [p.x / tileW, v * 7.5 / slopeL]);
+  const side = gridSurface((u, v, p) => sidePt(u * 2 - 1, v * VB, p), rs(18), rs(8), (u, v, p) => [p.z / tileW, v * VB * 7.5 / slopeL], true);
   const top = [front, mirrored(front, 'z'), side, mirrored(side, 'x')];
   // underside (painted soffit), offset down and flipped
-  const T = 0.3;
-  const frontU = gridSurface((u, v, p) => { frontPt(u * 2 - 1, v, p); p.y -= T; }, 28, 10, () => [0, 0], true);
-  const sideU = gridSurface((u, v, p) => { sidePt(u * 2 - 1, v * VB, p); p.y -= T; }, 18, 6, () => [0, 0]);
+  const T = 0.3 * Math.min(1, A / 8);
+  const frontU = gridSurface((u, v, p) => { frontPt(u * 2 - 1, v, p); p.y -= T; }, rs(28), rs(10), () => [0, 0], true);
+  const sideU = gridSurface((u, v, p) => { sidePt(u * 2 - 1, v * VB, p); p.y -= T; }, rs(18), rs(6), () => [0, 0]);
   const under = [frontU, mirrored(frontU, 'z'), sideU, mirrored(sideU, 'x')];
   // fascia strip along the eave
   const eave = [];
   const q = new THREE.Vector3();
-  for (let i = 0; i <= 40; i++) eave.push(frontPt(i / 20 - 1, 0, q).clone());
-  for (let i = 1; i <= 24; i++) { const s = 1 - i / 12; eave.push(sidePt(s, 0, q).clone()); }
+  const ne1 = rs(20), ne2 = rs(12);
+  for (let i = 0; i <= 2 * ne1; i++) eave.push(frontPt(i / ne1 - 1, 0, q).clone());
+  for (let i = 1; i <= 2 * ne2; i++) { const s = 1 - i / ne2; eave.push(sidePt(s, 0, q).clone()); }
   const fpos = [], fidx = [];
   const ring = [...eave, ...eave.map((p) => new THREE.Vector3(-p.x, p.y, -p.z)).slice(1)];
   ring.forEach((p, i) => { fpos.push(p.x, p.y, p.z, p.x, p.y - T - 0.02, p.z); if (i) { const a = (i - 1) * 2; fidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } });
@@ -137,25 +140,34 @@ function buildRoof() {
   const ridges = [];
   const main = [];
   for (let i = 0; i <= 16; i++) { const x = -XG - 0.5 + ((2 * XG + 1) * i) / 16; const k = Math.abs(x) / (XG + 0.5); main.push(new THREE.Vector3(x, H - 0.05 + 0.32 * k ** 5, 0)); }
-  ridges.push(sweepRect(main, 0.5, 0.62));
+  const rk = A >= 10 ? 1 : 0.45 + A / 20;
+  ridges.push(sweepRect(main, 0.5 * rk, 0.62 * rk));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const hip = [];
     for (let i = 0; i <= 12; i++) { const v = VB * (1 - i / 12); const p = frontPt(sx, v, new THREE.Vector3()); p.z *= sz; hip.push(p.add(new THREE.Vector3(0, -0.02, 0))); }
     // upturned end beyond the corner
     const c = hip[hip.length - 1], d = hip[hip.length - 2];
     const dir = c.clone().sub(d).normalize();
-    hip.push(c.clone().addScaledVector(dir, 0.45).add(new THREE.Vector3(0, 0.22, 0)));
-    ridges.push(sweepRect(hip, 0.32, 0.36));
+    hip.push(c.clone().addScaledVector(dir, 0.45 * rk).add(new THREE.Vector3(0, 0.22 * rk, 0)));
+    ridges.push(sweepRect(hip, 0.32 * rk, 0.36 * rk));
     const vg = verge.map((p) => new THREE.Vector3(sx * (XG + 0.05), p.y - 0.02, p.z * sz));
-    ridges.push(sweepRect(vg.reverse(), 0.26, 0.3));
+    ridges.push(sweepRect(vg.reverse(), 0.26 * rk, 0.3 * rk));
   }
   // ridge-end ornaments (취두)
   for (const sx of [-1, 1]) {
-    const g = new THREE.BoxGeometry(0.55, 1.0, 0.62);
-    g.translate(sx * (XG + 0.55), H + 0.75, 0);
+    const g = new THREE.BoxGeometry(0.55 * rk, 1.0 * rk, 0.62 * rk);
+    g.translate(sx * (XG + 0.55 * rk), H + 0.75 * rk, 0);
     ridges.push(g);
   }
   return { top, under, gables, ridges };
+}
+
+// Build a 팔작 roof with other proportions (gates, small pavilions, village houses). res scales tessellation.
+export function buildKoreanRoof(params, res = 1) {
+  const keep = { A, B, OUT, YE, LIFT, H, XG, VB, RES };
+  ({ A, B, OUT, YE, LIFT, H, XG, VB } = { ...PAV_ROOF, ...params });
+  RES = res;
+  try { return buildRoof(); } finally { ({ A, B, OUT, YE, LIFT, H, XG, VB, RES } = keep); }
 }
 
 function bracketsAndBeams() {

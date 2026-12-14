@@ -158,6 +158,7 @@ export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
   for (let i = 0; i < 90; i++) {
     const side = rand() < 0.5 ? -1 : 1;
     const x = side * (75 + rand() * 170), z = -230 + rand() * 430;
+    if (rand() < 0.55) continue; // fewer lone boulders on the open slopes
     hills[i % 3].push({ x, z, s: 1.5 + rand() * 4.5, ry: rand() * 6.28, sink: 0.35 });
   }
   for (let v = 0; v < 6; v++) {
@@ -222,6 +223,7 @@ function pineVariant(rand, seed, detail = 1) {
     const buv = bt.attributes.uv; for (let i = 0; i < buv.count; i++) buv.setXY(i, buv.getX(i), 3.2 + buv.getY(i) * 0.5);
     trunk.push(bt);
     foliage.push({ c: end.clone().add(new THREE.Vector3(0, 0.25, 0)), r: 1.4 + len * 0.35 });
+    if (detail && len > 2.6) foliage.push({ c: bc.getPoint(0.6).add(new THREE.Vector3(0, 0.35, 0)), r: 0.9 + len * 0.2 });
   }
   const top = curve.getPointAt(1);
   foliage.push({ c: top.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 2.3 + rand() * 0.8 });
@@ -237,7 +239,7 @@ function pineVariant(rand, seed, detail = 1) {
       if (v.y < 0) v.y *= 0.5;
       p.setXYZ(i, v.x, v.y, v.z);
     }
-    g.scale(f.r * 0.55, f.r * 0.3, f.r * 0.55);
+    g.scale(f.r * 0.42, f.r * 0.22, f.r * 0.42);
     g.translate(f.c.x, f.c.y, f.c.z);
     g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); g.computeVertexNormals();
     fg.push(g);
@@ -245,10 +247,13 @@ function pineVariant(rand, seed, detail = 1) {
   // needle-clump billboards: positions hold the pad centre, aCorner the view-space corner offset
   const cpos = [], ccor = [], cuv = [], ccol = [], cidx = [];
   for (const f of foliage) {
-    const n = detail ? 3 : 2;
+    const n = detail ? 6 : 3;
     for (let k = 0; k < n; k++) {
-      const cx = f.c.x + (rand() - 0.5) * f.r * 0.7, cy = f.c.y + (rand() - 0.4) * f.r * 0.25, cz = f.c.z + (rand() - 0.5) * f.r * 0.7;
-      const w = f.r * (2.0 + rand() * 0.6), h = f.r * (1.05 + rand() * 0.3);
+      // irregular clump of needle tufts: bigger ones in the middle, smaller drooping/raised ones around it
+      const big = k < 2;
+      const sp = big ? 0.45 : 1.05;
+      const cx = f.c.x + (rand() - 0.5) * f.r * sp, cy = f.c.y + (rand() - 0.5) * f.r * (big ? 0.2 : 0.55), cz = f.c.z + (rand() - 0.5) * f.r * sp;
+      const w = f.r * (big ? 1.7 + rand() * 0.5 : 0.8 + rand() * 0.6), h = w * (0.5 + rand() * 0.2);
       const rot = (rand() - 0.5) * 0.25;
       const vu = rand() < 0.5 ? 0 : 0.5;
       const tint = 0.8 + rand() * 0.35;
@@ -356,10 +361,10 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
   const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-20, -28, 0.9]].map(([x, z, s]) => ({ x, z, s }));
   // hills: groves receding into fog (low detail, no shadow casting)
   const far = [];
-  const nHill = ctx.quality.tier === 'high' ? 420 : ctx.quality.tier === 'med' ? 110 : 70;
+  const nHill = ctx.quality.tier === 'high' ? 140 : ctx.quality.tier === 'med' ? 50 : 30;
   for (let i = 0; i < nHill; i++) {
     const side = rand() < 0.5 ? -1 : 1;
-    const x = side * (68 + Math.pow(rand(), 0.8) * 200);
+    const x = side * (68 + Math.pow(rand(), 1.6) * 150);
     const z = -270 + rand() * 500;
     if (maskAt(x, z) > 0.3) continue;
     far.push({ x, z, s: 0.8 + rand() * 0.7 });

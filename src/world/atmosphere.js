@@ -4,13 +4,13 @@ import { SUN_DIR, WIND_DIR, GUST_SPEED, PAL, lin, glslVec3 } from './config.js';
 import { GLSL_NOISE } from './noise.js';
 
 export const FOG = {
-  cool: lin(0x46506a, 0.85), // away from the sun: slate lavender
+  cool: lin(0x5c6584, 1.0), // away from the sun: slate lavender
   warm: lin(0xc98f5e, 0.62), // toward the sun: apricot
   hot: lin(PAL.horizonHot, 0.75), // inscatter right around the sun
-  density: 0.0012, // aerial perspective (per metre)
-  heightDensity: 0.0026, // extra low-lying valley haze
+  density: 0.0017, // aerial perspective (per metre)
+  heightDensity: 0.0032, // extra low-lying valley haze
   heightBase: 2.0,
-  heightFalloff: 0.06,
+  heightFalloff: 0.035,
   maxAmount: 0.985,
 };
 
@@ -94,9 +94,12 @@ float worldFogAmount(vec3 wp){
   // phase: haze reads strongest looking into the sun, thinner with the sun behind the viewer
   vec2 hz = normalize(r.xz + vec2(1e-5));
   float ph = 0.5 + 0.5 * dot(hz, normalize(SUN_DIR.xz));
-  amt *= mix(0.6, 1.0, ph * ph);
+  amt *= mix(0.85, 1.0, ph * ph);
   #ifdef FOG_SCALE
   amt *= FOG_SCALE;
+  #endif
+  #ifdef FOG_EXTRA
+  amt = clamp(amt + FOG_EXTRA, 0.0, ${FOG.maxAmount.toFixed(3)});
   #endif
   return amt;
 }

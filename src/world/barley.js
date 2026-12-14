@@ -4,14 +4,14 @@
 // and a per-layer distance fade (rank-based thinning). Wind: travelling gust field (shared with the
 // ground carpet so far waves match) + per-stalk flutter + bending away from the player/enemies.
 import * as THREE from 'three';
-import { PAL } from './config.js';
+import { PAL, lin, glslVec3 } from './config.js';
 import { GLSL_ATMOS } from './atmosphere.js';
 
-// ---------------------------------------------------------------- texture (2 variants, 512x1024 each)
+// ---------------------------------------------------------------- texture (2 barley variants + 1 silver grass (억새), 512x1024 each)
 function makeBarleyTexture(rand) {
   const W = 512, H = 1024;
   const cv = document.createElement('canvas');
-  cv.width = W * 2; cv.height = H;
+  cv.width = W * 3; cv.height = H;
   const g = cv.getContext('2d');
   const hex = (c) => '#' + c.toString(16).padStart(6, '0');
   const mixc = (a, b, t) => {
@@ -20,6 +20,7 @@ function makeBarleyTexture(rand) {
   };
   for (let v = 0; v < 2; v++) {
     const ox = v * W;
+    g.save(); g.beginPath(); g.rect(ox + 4, 0, W - 8, H); g.clip();
     // leaves: long narrow blades, dry green-ochre, lower part of the card
     for (let k = 0; k < 4; k++) {
       const x0 = ox + W * (0.12 + 0.76 * rand());
@@ -83,20 +84,68 @@ function makeBarleyTexture(rand) {
         }
       }
     }
+    g.restore();
+  }
+  // variant 3: wild silver grass (억새) — arching blades and drooping feathery plumes
+  {
+    const ox = 2 * W;
+    g.save(); g.beginPath(); g.rect(ox + 4, 0, W - 8, H); g.clip();
+    for (let k = 0; k < 11; k++) {
+      const x0 = ox + W * (0.2 + 0.6 * rand());
+      const len = H * (0.35 + 0.35 * rand());
+      const dir = (rand() - 0.5) * 2.2;
+      const w0 = 6 + rand() * 5;
+      const tipX = x0 + dir * W * 0.42, tipY = H - len + len * 0.25 * Math.abs(dir);
+      const cx = x0 + dir * W * 0.1, cy = H - len * 0.95;
+      g.beginPath();
+      g.moveTo(x0 - w0 / 2, H);
+      g.quadraticCurveTo(cx - w0 * 0.4, cy, tipX, tipY);
+      g.quadraticCurveTo(cx + w0 * 0.4, cy, x0 + w0 / 2, H);
+      g.closePath();
+      const grd = g.createLinearGradient(0, H, 0, H - len);
+      grd.addColorStop(0, hex(0x3a3f24)); grd.addColorStop(0.55, mixc(0x6b6634, 0x8a6a3a, rand())); grd.addColorStop(1, mixc(0xa08850, 0xb07a52, rand()));
+      g.fillStyle = grd; g.fill();
+    }
+    for (let s = 0; s < 4; s++) {
+      const x0 = ox + W * (0.18 + 0.64 * (s + 0.5 * rand()) / 4);
+      const topY = H * (0.04 + 0.14 * rand());
+      const lean = (rand() - 0.5) * 0.5 + (x0 - ox - W / 2) / W * 0.6;
+      const hx = x0 + Math.sin(lean) * (H - topY) * 0.3;
+      g.strokeStyle = hex(0x8a7a4a); g.lineWidth = 3.2; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x0, H); g.quadraticCurveTo(x0, topY + (H - topY) * 0.45, hx, topY + 40); g.stroke();
+      // plume: drooping rachis with dense silky hairs
+      const droop = rand() < 0.5 ? -1 : 1;
+      const plen = 190 + rand() * 70;
+      let px = hx, py = topY + 40;
+      for (let i = 0; i < 26; i++) {
+        const t = i / 25;
+        const ax = px + droop * (t * t) * 55 + Math.sin(lean) * t * 30, ay = py - t * plen * 0.62 + t * t * plen * 0.35;
+        for (let j = 0; j < 9; j++) {
+          const spread = (rand() - 0.5) * 1.3 + droop * 0.5 * t;
+          const L = (36 + rand() * 46) * (1 - 0.45 * t);
+          const ang = -Math.PI / 2 + spread + droop * 0.6 * t;
+          const c = rand();
+          g.strokeStyle = c < 0.55 ? mixc(0xe9e2d2, 0xfaf6ec, rand()) : c < 0.85 ? mixc(0xd8c4ae, 0xe6d0c0, rand()) : mixc(0xb89a7a, 0xc8ab8a, rand());
+          g.lineWidth = 2.0 + rand() * 1.3;
+          g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(ax + Math.cos(ang) * L * 0.5, ay + Math.sin(ang) * L * 0.5, ax + Math.cos(ang) * L + droop * 8, ay + Math.sin(ang) * L + L * 0.2); g.stroke();
+        }
+      }
+    }
+    g.restore();
   }
   // Pull pixels, flip vertically (v=0 at the bottom), fill transparent texels with straw colour (no dark mip fringes).
-  const src = g.getImageData(0, 0, W * 2, H).data;
-  const out = new Uint8Array(W * 2 * H * 4);
+  const src = g.getImageData(0, 0, W * 3, H).data;
+  const out = new Uint8Array(W * 3 * H * 4);
   for (let y = 0; y < H; y++) {
     const sy = H - 1 - y;
-    for (let x = 0; x < W * 2; x++) {
-      const si = (sy * W * 2 + x) * 4, di = (y * W * 2 + x) * 4;
+    for (let x = 0; x < W * 3; x++) {
+      const si = (sy * W * 3 + x) * 4, di = (y * W * 3 + x) * 4;
       const a = src[si + 3];
       if (a < 8) { out[di] = 150; out[di + 1] = 122; out[di + 2] = 60; out[di + 3] = 0; }
       else { out[di] = src[si]; out[di + 1] = src[si + 1]; out[di + 2] = src[si + 2]; out[di + 3] = a; }
     }
   }
-  const tex = new THREE.DataTexture(out, W * 2, H, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const tex = new THREE.DataTexture(out, W * 3, H, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -142,9 +191,14 @@ uniform float uHalf;
 uniform float uCells;
 uniform float uStep;
 uniform vec4 uPush[4];
+uniform vec4 uPushV[4];
 uniform float uHeightScale;
 uniform float uWidthScale;
 uniform float uBillboard;
+uniform float uFieldBoost;
+uniform float uMeadow;
+uniform float uNormUp;
+varying float vIsG;
 attribute vec4 aInst;
 varying float vH;
 varying float vGust;
@@ -171,9 +225,12 @@ float seed = aInst.w;
 float rank = aInst.z;
 float dC = distance(wxz, cameraPosition.xz);
 float dens = smoothstep(uFade.x, uFade.y, dC) * (1.0 - smoothstep(uFade.z, uFade.w, dC));
-float fm = textureLod(uMask, (wxz + uHalf) / (2.0 * uHalf), 0.0).r;
-float keep = smoothstep(rank, rank + 0.12, dens * fm * 1.12);
-float hs = (0.8 + 0.42 * fract(seed * 7.31)) * uHeightScale * mix(0.72, 1.0, fm) * mix(0.55, 1.0, keep);
+vec4 mk = textureLod(uMask, (wxz + uHalf) / (2.0 * uHalf), 0.0);
+float isG = step(fract(seed * 5.77) * (mk.r + mk.a) + 1e-4, mk.a) * uMeadow; // silver grass where the meadow channel wins
+float fm = mix(mk.r, mk.a * 0.92, isG);
+vIsG = isG;
+float keep = smoothstep(rank, rank + 0.12, dens * min(fm * uFieldBoost, 1.0) * 1.12);
+float hs = (0.8 + 0.42 * fract(seed * 7.31) + uBillboard * (fract(seed * 3.17) - 0.5) * 0.5) * uHeightScale * mix(0.72, 1.0, fm) * mix(0.55, 1.0, keep) * mix(1.0, 1.25, isG);
 float Ht = 1.08 * hs * step(0.001, keep);
 float rot = seed * 6.2831853;
 float cr = cos(rot), sr = sin(rot);
@@ -198,26 +255,34 @@ vec2 bend = WIND_DIR * (0.05 + 0.4 * gust + 0.03 * sin(uTime * 0.8 + seed * 13.0
 for (int i = 0; i < 4; i++) {
   vec4 P = uPush[i];
   if (P.w > 0.0) {
-    vec2 d = wxz + lp * hN - P.xz;
+    // soft directional parting: stalks lean away from the body (more ahead of its motion), never flatten
+    vec2 d = wxz + lp * 0.35 - P.xz;
     float r = length(d);
-    float k = 1.0 - smoothstep(P.w * 0.25, P.w, r);
-    bend += (d / max(r, 0.05)) * k * 1.6;
+    float k = 1.0 - smoothstep(0.0, P.w, r);
+    k *= k * (1.6 - 0.6 * k);
+    vec2 dir = d / max(r, 0.05);
+    vec2 v = uPushV[i].xy;
+    float sp = min(length(v) / 3.0, 1.0);
+    vec2 vd = v / max(length(v), 1e-3);
+    float ahead = dot(dir, vd);
+    bend += dir * k * (0.62 + 0.3 * sp * ahead) + vd * k * 0.22 * sp;
   }
 }
 float bl = length(bend);
-if (bl > 0.92) { bend *= 0.92 / bl; bl = 0.92; }
+if (bl > 0.8) { bend *= 0.8 / bl; bl = 0.8; }
 float curve = hN * hN * (0.6 + 0.4 * hN);
-vec3 bTransformed = vec3(wxz.x + lp.x + bend.x * curve * Ht, terrainH(wxz) + hN * Ht * (1.0 - 0.5 * bl * bl * hN), wxz.y + lp.y + bend.y * curve * Ht);
-vec3 objectNormal = normalize(mix(cn, vec3(0.0, 1.0, 0.0), 0.5) + vec3(bend.x, 0.0, bend.y) * 0.7 * hN);
+vec3 bTransformed = vec3(wxz.x + lp.x + bend.x * curve * Ht, terrainH(wxz) + hN * Ht * (1.0 - 0.38 * bl * bl * hN), wxz.y + lp.y + bend.y * curve * Ht);
+vec3 objectNormal = normalize(mix(cn, vec3(0.0, 1.0, 0.0), uNormUp) + vec3(bend.x, 0.0, bend.y) * 0.7 * hN * (1.0 - uNormUp));
 float tv = fract(seed * 13.37);
 vTint = mix(vec3(1.0), vec3(0.78, 0.92, 0.62), smoothstep(0.75, 1.0, tv)) * (0.82 + 0.3 * fract(seed * 5.13));
 vTint *= mix(vec3(1.0), vec3(1.08, 1.0, 0.86), step(tv, 0.18)); // a few warmer, riper clumps
+vTint = mix(vTint, vec3(0.95 + 0.1 * fract(seed * 9.1)), isG);
 vH = hN;
 vGust = gust;
 vBWPos = bTransformed;
 vCloud = cloudShadow(wxz, uTime);
 #ifdef USE_MAP
-vMapUv.x = vMapUv.x * 0.5 + step(0.5, fract(seed * 2.71)) * 0.5;
+vMapUv.x = (vMapUv.x + mix(step(0.5, fract(seed * 2.71)), 2.0, isG)) / 3.0;
 #endif
 `;
 
@@ -228,6 +293,7 @@ varying float vGust;
 varying vec3 vTint;
 varying vec3 vBWPos;
 varying float vCloud;
+varying float vIsG;
 `;
 
 export function createBarley(ctx, terrain) {
@@ -237,6 +303,7 @@ export function createBarley(ctx, terrain) {
   const texSize = new THREE.Vector2(tex.image.width, tex.image.height);
 
   const push = [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0));
+  const pushV = [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0));
   const shared = {
     uTime: { value: 0 },
     uHeight: { value: terrain.heightTex },
@@ -245,6 +312,7 @@ export function createBarley(ctx, terrain) {
     uCells: { value: terrain.cells },
     uStep: { value: terrain.step },
     uPush: { value: push },
+    uPushV: { value: pushV },
     uSunColor: { value: new THREE.Color(1, 0.8, 0.55) },
   };
 
@@ -252,13 +320,13 @@ export function createBarley(ctx, terrain) {
   const hi = quality.tier === 'high';
   const layers = hi ? [
     { name: 'near', size: 36, perM2: 22, segs: [0, 0.3, 0.55, 0.78, 1], crossed: true, width: 0.55, fade: [-2, -1, 12, 20], ahead: 11, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
-    { name: 'mid', size: 124, perM2: 3.0, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [10, 18, 52, 80], ahead: 50, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55 },
-    { name: 'far', size: 330, perM2: 0.3, segs: [0, 0.6, 1], crossed: false, width: 1.6, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.4, aoMin: 0.75 },
+    { name: 'mid', size: 124, perM2: 3.0, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [10, 18, 52, 80], ahead: 50, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
+    { name: 'far', size: 330, perM2: 0.45, segs: [0, 1], crossed: false, width: 1.05, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.6, aoMin: 0.95, boost: 1.8 },
   ] : [
     // mobile tiers: smaller near ring with fewer segments; mid/far thinned harder (they are cheap to lose)
     { name: 'near', size: 30, perM2: 19, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 9, 15], ahead: 9, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
-    { name: 'mid', size: 120, perM2: 1.5, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55 },
-    { name: 'far', size: 320, perM2: 0.2, segs: [0, 0.6, 1], crossed: false, width: 1.9, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.4, aoMin: 0.75 },
+    { name: 'mid', size: 120, perM2: 1.25, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
+    { name: 'far', size: 320, perM2: 0.24, segs: [0, 1], crossed: false, width: 1.45, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.6, aoMin: 0.95, boost: 1.8 },
   ];
   const meshes = [];
   for (const L of layers) {
@@ -285,6 +353,11 @@ export function createBarley(ctx, terrain) {
       uHeightScale: { value: L.hScale },
       uWidthScale: { value: widthComp },
       uBillboard: { value: L.billboard ? 1 : 0 },
+      uFieldBoost: { value: L.boost || 1 },
+      uMeadow: { value: L.name === 'far' ? 0 : 1 },
+      uConv: { value: L.name === 'far' ? 0.88 : 0.6 },
+      uNormUp: { value: L.name === 'far' ? 0.85 : 0.5 },
+      uGlow: { value: L.name === 'far' ? 0.75 : L.name === 'mid' ? 0.45 : 0 },
       uMipBoost: { value: L.mipBoost },
       uAOMin: { value: L.aoMin },
     };
@@ -297,10 +370,18 @@ export function createBarley(ctx, terrain) {
         .replace('#include <beginnormal_vertex>', VERT_MAIN)
         .replace('#include <begin_vertex>', 'vec3 transformed = bTransformed;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec2 uTexSize;\nuniform float uMipBoost;\nuniform float uAOMin;\n' + FRAG_PARS + GLSL_ATMOS)
+        .replace('#include <common>', '#include <common>\nuniform vec2 uTexSize;\nuniform float uMipBoost;\nuniform float uAOMin;\nuniform float uConv;\nuniform float uGlow;\n' + FRAG_PARS + GLSL_ATMOS)
         .replace('#include <alphatest_fragment>', `
   diffuseColor.rgb *= vTint;
-  diffuseColor.rgb *= mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH));
+  float dFar = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
+  diffuseColor.rgb *= mix(mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH)), 1.0, dFar * 0.8);
+  {
+    // far stalks converge on the field's carpet albedo so the distant field reads as one continuous crop
+    vec2 fp = vBWPos.xz;
+    vec3 farA = mix(${glslVec3(lin(PAL.barleyShadow))}, ${glslVec3(lin(PAL.barleyRipe))}, 0.6 + 0.25 * wNoise(fp * 0.08) + 0.15 * wNoise(fp * 0.55 + 3.0)) * 1.2;
+    farA = mix(farA, ${glslVec3(lin(0x7a6a48))}, vIsG);
+    diffuseColor.rgb = mix(diffuseColor.rgb, farA * mix(vec3(1.0), vTint, 0.4), dFar * uConv);
+  }
   diffuseColor.rgb *= 0.78 + 0.75 * vGust * smoothstep(0.3, 1.0, vH);
   diffuseColor.rgb *= mix(0.6, 1.0, vCloud);
   {
@@ -316,10 +397,13 @@ export function createBarley(ctx, terrain) {
     float fs = pow(max(dot(V, SUN_DIR), 0.0), 3.0);
     float tip = smoothstep(0.35, 1.0, vH);
     outgoingLight += uSunColor * diffuseColor.rgb * (fs * 1.1 + 0.05) * tip * (0.6 + 0.8 * vGust) * mix(0.3, 1.0, vCloud);
+    // match the ground carpet's canopy glow so far stalks melt into it instead of reading as cards
+    float dF = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
+    outgoingLight += diffuseColor.rgb * uSunColor * 2.2 * (0.3 * max(-dot(V, SUN_DIR), 0.0) + 0.06) * dF * uGlow;
   }
   #include <opaque_fragment>`);
     };
-    mat.customProgramCacheKey = () => 'barley-v1';
+    mat.customProgramCacheKey = () => 'barley-v2';
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
@@ -332,6 +416,9 @@ export function createBarley(ctx, terrain) {
   }
 
   const fwd = new THREE.Vector3();
+  const lastFocus = new THREE.Vector4(0, 0, 0, 0);
+  const vel = new THREE.Vector2();
+  let lastT = 0;
   let extra = [];
   return {
     meshes,
@@ -345,8 +432,16 @@ export function createBarley(ctx, terrain) {
       fwd.normalize();
       for (const { L, u } of meshes) u.uCenter.value.set(camera.position.x + fwd.x * L.ahead, camera.position.z + fwd.z * L.ahead);
       let k = 0;
-      if (focus) push[k++].set(focus.x, focus.y, focus.z, 1.5);
-      for (const p of extra) { if (k >= 4) break; if (p) push[k++].set(p.x, p.y, p.z, p.r || 1.3); }
+      const dt = Math.max(1e-3, t - lastT);
+      if (focus) {
+        if (lastFocus.w) { vel.x += ((focus.x - lastFocus.x) / dt - vel.x) * Math.min(1, dt * 8); vel.y += ((focus.z - lastFocus.z) / dt - vel.y) * Math.min(1, dt * 8); }
+        if (vel.length() > 20) vel.set(0, 0);
+        lastFocus.set(focus.x, focus.y, focus.z, 1);
+        pushV[k].set(vel.x, vel.y, 0, 0);
+        push[k++].set(focus.x, focus.y, focus.z, 1.35);
+      }
+      lastT = t;
+      for (const p of extra) { if (k >= 4) break; if (p) { pushV[k].set(p.vx || 0, p.vz || 0, 0, 0); push[k++].set(p.x, p.y, p.z, p.r || 1.3); } }
       for (; k < 4; k++) push[k].w = 0;
     },
   };
