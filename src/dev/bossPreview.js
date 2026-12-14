@@ -151,7 +151,12 @@ async function boot() {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const useBloom = params.get('bloom') !== '0';
-  if (useBloom) composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.12, 1.0));
+  if (useBloom) {
+    // bloom=strong approximates a heavier game bloom (threshold 0.8, wide radius)
+    const strong = params.get('bloom') === 'strong';
+    composer.addPass(strong ? new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 0.8)
+      : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.12, 1.0));
+  }
   composer.addPass(new OutputPass());
 
   const look = new THREE.Vector3();
