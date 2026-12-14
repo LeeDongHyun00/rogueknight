@@ -125,7 +125,7 @@ export function createTrail(ctx, samples = 26, sub = 3) {
   // Additive crescent ribbon: jade-white core, gold outer edge. The inner edge recedes with age so
   // the ribbon reads as a crescent that thins toward its tail.
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uCore: { value: new THREE.Color(0.95, 1.7, 1.35) }, uGold: { value: new THREE.Color(2.6, 1.45, 0.32) }, uJade: { value: new THREE.Color(0.1, 0.85, 0.55) }, uHeavy: { value: 0 }, uFade: { value: 1 } },
+    uniforms: { uCore: { value: new THREE.Color(0.95, 1.7, 1.35) }, uGold: { value: new THREE.Color(3.2, 1.75, 0.36) }, uJade: { value: new THREE.Color(0.1, 0.85, 0.55) }, uHeavy: { value: 0 }, uFade: { value: 1 } },
     vertexShader: /* glsl */ `attribute vec2 aT; varying vec2 vT; void main(){ vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uCore, uGold, uJade; uniform float uHeavy, uFade; varying vec2 vT;
@@ -138,7 +138,7 @@ export function createTrail(ctx, samples = 26, sub = 3) {
         float body = smoothstep(inner, inner + 0.3, side) * (1.0 - smoothstep(0.94, 1.0, side));
         float fillK = smoothstep(inner, 1.0, side);
         float core = exp(-pow((side - mix(0.7, 0.86, age)) / 0.085, 2.0));
-        float edge = exp(-pow((side - 0.91) / 0.045, 2.0));
+        float edge = exp(-pow((side - 0.9) / 0.06, 2.0));
         vec3 c = uJade * (0.12 + 0.3 * fillK * fillK) * body;
         c += uCore * core * (0.45 + 0.55 * life) * 0.8;
         c += uGold * edge * (0.85 + 0.35 * uHeavy);

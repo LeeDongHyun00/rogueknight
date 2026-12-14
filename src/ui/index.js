@@ -136,7 +136,7 @@ export function createUI(game) {
   }
 
   // ---------------- toast / flash / vignette
-  let toastT = 0, flashA = 0, flashDecay = 3, vigA = 0;
+  let toastT = 0, flashA = 0, flashDecay = 3, vigA = 0, callT = -1;
   function toast(ko, en, dur = 2.6, low = false) {
     toastEl.innerHTML = `<span class="ko">${ko}</span>${en ? `<span class="en">${en}</span>` : ''}<div class="rule"></div>`;
     toastEl.classList.toggle('low', !!low);
@@ -145,9 +145,8 @@ export function createUI(game) {
   // short centre callout (perfect dodge / execution): pops in, drifts up, fades (CSS animation)
   function callout(ko, en, kind = '') {
     callEl.innerHTML = `<span class="ko">${ko}</span>${en ? `<span class="en">${en}</span>` : ''}`;
-    callEl.className = 'rk-call';
-    void callEl.offsetWidth;
-    callEl.className = `rk-call on ${kind}`;
+    callEl.className = `rk-call ${kind}`;
+    callT = 0;
   }
   function flash(strength = 0.6, decay = 3, color = '#fff4dc') { flashA = Math.max(flashA, strength); flashDecay = decay; flashEl.style.background = color; }
 
@@ -323,6 +322,19 @@ export function createUI(game) {
 
     // toast, flash, damage vignette
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.classList.add('rk-hide'); }
+    // callout animation on sim time (deterministic in captures): pop in, hold, drift up, fade
+    if (callT >= 0) {
+      callT += dt;
+      const k = callT / 1.05;
+      if (k >= 1) { callT = -1; callEl.style.opacity = '0'; }
+      else {
+        const sc = k < 0.14 ? 1.35 - 0.35 * (k / 0.14) : 1;
+        const op = k < 0.14 ? k / 0.14 : k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+        const ty = k < 0.14 ? -50 : -50 - (k - 0.14) * 35;
+        callEl.style.opacity = op.toFixed(3);
+        callEl.style.transform = `translate(-50%,${ty.toFixed(1)}%) scale(${sc.toFixed(3)})`;
+      }
+    }
     if (flashA > 0.001) { flashA = Math.max(0, flashA - dt * flashDecay); flashEl.style.opacity = flashA.toFixed(3); }
     const lowHp = hpK < 0.3 && st !== 'defeat' && (st === 'playing' || st === 'boss') ? 0.25 + 0.12 * Math.sin(ctx.time * 5) : 0;
     vigA = Math.max(lowHp, vigA - dt * 1.6);
@@ -333,6 +345,7 @@ export function createUI(game) {
   return {
     root,
     setState, update, toast, flash, callout,
+    clearToast() { toastT = 0; toastEl.classList.add('rk-hide'); },
     hurtPulse(k = 0.7) { vigA = Math.max(vigA, k); },
     damageNumber(x, y, z, amount, crit, dot, target = null) {
       const n = nums[numI]; numI = (numI + 1) % nums.length;

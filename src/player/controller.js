@@ -23,8 +23,8 @@ export const TUNING = {
   walkSpeed: 1.7,
   runSpeed: 5.5,
   // Collision radius = the knight's torso/pauldron half-width measured from knight.glb in bind pose
-  // (body vertices 0.25-1.6 m: p90 0.32-0.37 m, pauldrons p98 0.395 m); arms/cape may overhang.
-  radius: 0.38,
+  // (body vertices 0.25-1.6 m: p90 0.32-0.37 m, pauldrons p98 0.395 m, torso p98 0.414 m).
+  radius: 0.4,
   // smooth times (critically damped): ~2x is the 90% rise time
   tAccelWalk: 0.12,   // 0 -> walk ~0.25 s
   tAccelRun: 0.24,    // 0 -> run  ~0.5 s

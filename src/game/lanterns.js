@@ -177,12 +177,12 @@ export function createLanterns(game) {
     api.channeling = nearAny;
     // beacons: bright gold for the lantern you can light, faint for the others, warm once lit
     list.forEach((l, i) => {
-      const want = l.lit ? 0.35 : avail ? 1.0 : 0.18;
+      const want = l.lit ? 0.7 : avail ? 1.0 : 0.18;
       l.beam = (l.beam ?? want) + (want - (l.beam ?? want)) * Math.min(1, dt * 3);
       const h = l.lit ? 10 : avail ? 30 : 18, wr = l.lit ? 1.4 : avail ? 2.2 : 1.5;
       bm.makeScale(wr, h, wr); bm.setPosition(l.pos.x, l.pos.y + (l.lit ? 1.6 : 0.4), l.pos.z);
       beams.setMatrixAt(i, bm);
-      aB.array[i * 2] = l.beam * (l.lit ? 0.5 : 0.4); aB.array[i * 2 + 1] = l.lit ? 1 : 0;
+      aB.array[i * 2] = l.beam * (l.lit ? 0.6 : 0.4); aB.array[i * 2 + 1] = l.lit ? 1 : 0;
     });
     beams.instanceMatrix.needsUpdate = true; aB.needsUpdate = true;
     beamMat.uniforms.uTime.value = t;

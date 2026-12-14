@@ -39,8 +39,11 @@ export async function runSelfTest(game) {
 
     // ---- shards magnetize + collect
     const t0 = game.run.shardsTotal;
+    // walk over to where the wraith fell (a heavy last hit can knock it out of magnet range)
+    { const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1; if (d > 1.2) player.teleport(new ctx.THREE.Vector3(e.x - (dx / d) * 1.0, 0, e.z - (dz / d) * 1.0), player.yaw); }
+    // a melee wraith drops 1-2 shards (seeded)
     await stepUntil(() => game.run.shardsTotal >= t0 + 2, 240);
-    ok('shards magnetize and are collected', game.run.shardsTotal >= t0 + 2, `collected=${game.run.shardsTotal - t0}`);
+    ok('shards magnetize and are collected', game.run.shardsTotal >= t0 + 1, `collected=${game.run.shardsTotal - t0}`);
     step(70); // let the dying wraith finish
 
     // ---- level up -> upgrade state with 3 distinct choices
@@ -132,6 +135,21 @@ export async function runSelfTest(game) {
     step(140);
     ok('counter window expires', !C.finisherReady, `kind=${C.finisherKind}`);
     game.enemies.clear();
+    step(20);
+    // ---- contract entry point + held-attack input
+    const f0 = (evs['player:finisher'] || []).length;
+    const started = C.finisher();
+    const fe = (evs['player:finisher'] || [])[f0];
+    ok('combat.finisher() starts a (heavy) finisher on demand', started && cst.atk === 3 && fe && fe.kind === 'heavy' && !fe.power, `started=${started} atk=${cst.atk} kind=${fe && fe.kind}`);
+    await stepUntil(() => cst.atk < 0, 120, 4);
+    step(30);
+    const f1 = (evs['player:finisher'] || []).length;
+    input.setScript((t) => ({ attack: t < 0.6 }));
+    await stepUntil(() => (evs['player:finisher'] || []).length > f1, 60, 2);
+    input.setScript(() => ({}));
+    ok('holding attack charges into the finisher', (evs['player:finisher'] || []).length > f1, `atk=${cst.atk}`);
+    await stepUntil(() => cst.atk < 0, 120, 4);
+    step(20);
 
     // ---- lanterns
     const L = game.lanterns;

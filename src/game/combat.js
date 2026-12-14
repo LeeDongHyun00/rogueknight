@@ -13,11 +13,11 @@ const BASE_DMG = 10;
 // adv = forward advance (m) of the per-hit lunge. With real clips the timings come from
 // character.clipInfo (see applyClipTimings); these are the procedural-sword values.
 const ATK = [
-  { dur: 0.46, a0: 0.11, a1: 0.23, hit: 0.17, cancel: 0.27, mul: 1.0, reach: 2.4, arc: 2.3, knock: 2.6, adv: 0.45, stop: 0.06, shake: 0.18, clip: 'Attack1', rate: 1 },
-  { dur: 0.46, a0: 0.11, a1: 0.23, hit: 0.17, cancel: 0.27, mul: 1.1, reach: 2.4, arc: 2.4, knock: 2.8, adv: 0.5, stop: 0.06, shake: 0.19, clip: 'Attack2', rate: 1 },
-  { dur: 0.7, a0: 0.2, a1: 0.34, hit: 0.27, cancel: 0.5, mul: 1.85, reach: 2.8, arc: 2.6, knock: 6.5, adv: 0.8, stop: 0.075, shake: 0.32, clip: 'Attack3', rate: 1 },
+  { dur: 0.46, a0: 0.11, a1: 0.23, hit: 0.17, cancel: 0.27, mul: 1.0, reach: 2.4, arc: 2.3, knock: 2.6, adv: 0.35, stop: 0.06, shake: 0.18, clip: 'Attack1', rate: 1 },
+  { dur: 0.46, a0: 0.11, a1: 0.23, hit: 0.17, cancel: 0.27, mul: 1.1, reach: 2.4, arc: 2.4, knock: 2.8, adv: 0.4, stop: 0.06, shake: 0.19, clip: 'Attack2', rate: 1 },
+  { dur: 0.7, a0: 0.2, a1: 0.34, hit: 0.27, cancel: 0.5, mul: 1.85, reach: 2.8, arc: 2.6, knock: 6.5, adv: 0.6, stop: 0.075, shake: 0.32, clip: 'Attack3', rate: 1 },
   // finisher (처단)
-  { dur: 0.95, a0: 0.3, a1: 0.46, hit: 0.38, cancel: 0.8, mul: 6.0, reach: 3.2, arc: 3.1, knock: 9.5, adv: 1.0, stop: 0.12, shake: 0.62, clip: 'Attack3', rate: 0.75, fin: true },
+  { dur: 0.95, a0: 0.3, a1: 0.46, hit: 0.38, cancel: 0.8, mul: 6.0, reach: 3.2, arc: 3.1, knock: 9.5, adv: 0.8, stop: 0.12, shake: 0.62, clip: 'Attack3', rate: 0.75, fin: true },
 ];
 // Slash ribbon arcs on the attack plane, chest height: phi = angle from facing (+ = knight's left),
 // tilt = rise per metre to the knight's right, radii in metres. Never higher than RIB_TOP.
@@ -153,7 +153,7 @@ export function createCombat(game) {
     hp: 100, iframes: 0, dodgeT: -1, dodgeCd: 0, dodgeCdMax: 1.15, atk: -1, atkT: 0, nextStage: 0, comboGap: 9, swingId: 0,
     bufA: 0, bufD: 0, stagger: 0, dead: false, deathT: 0, hitstop: 0, wardT: 0, auraT: 0, undyingUsed: false,
     dodgeId: 0, hitAny: false, recoil: 0, godMode: false, waveFired: false, dirX: 0, dirZ: 1,
-    stepDone: true, stepV: 0, perfectT: 0, perfectUsed: false, comboFinT: 0, finKind: null, finTarget: null,
+    stepDone: true, stepV: 0, holdA: 0, holdUsed: false, finPower: false, perfectT: 0, perfectUsed: false, comboFinT: 0, finKind: null, finTarget: null,
     finFxT: -1, finX: 0, finY: 0, finZ: 0, finYaw: 0, finLanded: false, punchT: 0, dodgeYaw: 0, fins: 0, perfects: 0,
   };
   // hit-stop / slow-mo freeze the knight's animation too (main.js calls character.update(dt) before
@@ -232,18 +232,21 @@ export function createCombat(game) {
     let dist = A.adv;
     if (tgt) {
       yaw = Math.atan2(tgt.x - p.x, tgt.z - p.z);
+      // modest, consistent steps (CHAR authors matching lunge steps): never more than A.adv,
+      // less only when the target is already close
       const close = tgt.boss ? 2.3 : 1.4;
-      dist = clamp(tgt.d - close, 0, A.fin ? 3.2 : 2.4);
+      dist = clamp(tgt.d - close, 0, A.adv);
     }
     player.faceYaw(yaw, tgt ? 30 : 18);
     st.dirX = Math.sin(yaw); st.dirZ = Math.cos(yaw);
     st.stepV = (2 * dist) / STEP_T; st.stepDone = dist < 0.05;
     player.moveScale = 0.1;
     if (A.fin) {
-      st.finKind = st.finKind || 'combo';
-      st.usedFin = st.finKind; st.perfectT = 0; st.comboFinT = 0; st.finLanded = false;
-      game.events.emit('player:finisher', { kind: st.usedFin });
-      flash(0xffd890, 0.3);
+      // ready (combo / execute / boss stagger / counter) = full-power 처단; otherwise a heavy strike
+      st.finPower = !!st.finKind;
+      st.usedFin = st.finKind || 'heavy'; st.perfectT = 0; st.comboFinT = 0; st.finLanded = false; st.holdUsed = true;
+      game.events.emit('player:finisher', { kind: st.usedFin, power: st.finPower });
+      flash(0xffd890, st.finPower ? 0.3 : 0.15);
     }
     const ts = game.stats.atkSpeed * A.rate;
     play(A.clip, { fade: A.fin ? 0.12 : 0.1, speed: ts, timeScale: ts });
@@ -298,7 +301,7 @@ export function createCombat(game) {
       game.events.emit('hitstop', { seconds: A.stop });
       game.events.emit('cam:shake', { amount: A.shake });
       game.audio?.play(stage >= 2 ? 'hitHeavy' : 'hit');
-      if (A.fin) finisherImpact();
+      if (A.fin && st.finPower) finisherImpact();
       if (stage === 2 && !A.fin) st.comboFinT = 0.2 + Math.max(0, ATK[2].dur - st.atkT) / Math.max(0.2, game.stats.atkSpeed) + 0.45;
     }
     if (game.stats.lifesteal > 0) game.heal(game.stats.lifesteal);
@@ -308,12 +311,13 @@ export function createCombat(game) {
     const c = crit();
     let dmg = BASE_DMG * A.mul * game.stats.dmgMul * (c ? 1.8 : 1) * mulExtra;
     // finisher executes staggered / weakened wraiths outright
-    if (A.fin && (e.hp <= e.maxHp * EXEC_HP || e.state === 'stagger')) dmg = Math.max(dmg, e.hp + 1);
+    if (A.fin && !st.finPower) dmg *= 0.5;
+    else if (A.fin && (e.hp <= e.maxHp * EXEC_HP || e.state === 'stagger')) dmg = Math.max(dmg, e.hp + 1);
     if (!game.enemies.damage(e, dmg, player.position.x, player.position.z, A.knock, stage >= 2)) return false;
     if (A.fin) { st.finLanded = true; if (e.hp <= 0) game.events.emit('player:execute', { enemy: e }); }
     const hx = lerp(player.position.x, e.x, 0.75), hz = lerp(player.position.z, e.z, 0.75), hy = e.y + 1.1;
     hitFx(hx, hy, hz, stage >= 2, c);
-    game.ui?.damageNumber(e.x, e.y + 2.05, e.z, dmg, c || !!A.fin, false, e);
+    game.ui?.damageNumber(e.x, e.y + 1.8, e.z, dmg, c || !!A.fin, false, e);
     landHit(A, stage, hx, hy, hz);
     return true;
   }
@@ -322,7 +326,8 @@ export function createCombat(game) {
   function hitBoss(boss, A, stage, cx, cy, cz, mulExtra = 1, from = null) {
     const c = crit();
     let dmg = BASE_DMG * A.mul * game.stats.dmgMul * (c ? 1.8 : 1) * mulExtra;
-    if (A.fin && boss.state === 'stagger') dmg *= 1.5; // the boss's stagger window rewards the finisher
+    if (A.fin && !st.finPower) dmg *= 0.5;
+    else if (A.fin && boss.state === 'stagger') dmg *= 1.5; // the boss's stagger window rewards the finisher
     let landed = false;
     // the boss scales damage by where it lands (chest weak point): pass the contact point
     try { landed = boss.takeDamage(dmg, from || hitPt.set(cx, cy, cz)); } catch {}
@@ -558,13 +563,24 @@ export function createCombat(game) {
     const p = player.position;
     st.finFxT = 0; st.finYaw = Math.atan2(st.dirX, st.dirZ);
     st.finX = p.x + st.dirX * 1.3; st.finZ = p.z + st.dirZ * 1.3; st.finY = p.y;
-    game.fx.flare(st.finX, p.y + 1.1, st.finZ, 1.25, 2.6, 2.1, 1.2);
+    st.fins++;
+    if (!st.finPower) { // heavy strike: a smaller flare, no slow-mo / callout
+      game.fx.flare(st.finX, p.y + 1.0, st.finZ, 0.7, 2.4, 1.6, 0.6);
+      game.fx.burst(st.finX, p.y + 0.9, st.finZ, 14, 2.8, 1.8, 0.5, 6, 1.6);
+      game.audio?.play('hitHeavy');
+      return;
+    }
+    game.fx.flare(st.finX, p.y + 1.15, st.finZ, 1.9, 2.6, 2.1, 1.2);
     game.fx.burst(st.finX, p.y + 1.0, st.finZ, 34, 2.8, 2.0, 0.7, 9, 2.2);
+    // shock ring of sparks above the barley
+    for (let k = 0; k < 30; k++) {
+      const a = (k / 30) * 6.2832, c = Math.cos(a), s2 = Math.sin(a);
+      game.fx.particles.spawn(p.x + c * 0.6, p.y + 0.95, p.z + s2 * 0.6, c * 8.5, 0.4, s2 * 8.5, 0.42, 0.2, 2.8, 1.7, 0.45, 1, 0, 0, 3.2, -0.3);
+    }
     game.fx.burst(st.finX, p.y + 0.4, st.finZ, 16, 0.6, 2.4, 1.7, 5, 1.8);
     game.ui?.flash(0.32, 4.5, '#ffe7b8');
     game.ui?.callout?.('처단', st.usedFin === 'boss' ? 'Stagger break' : st.usedFin === 'counter' ? 'Counter' : st.usedFin === 'execute' ? 'Execution' : 'Finisher', '');
     game.audio?.play('finisher');
-    st.fins++;
   }
   function finisherImpact() {
     game.slow?.(0.3, 0.15 + ATK[3].stop);
@@ -576,10 +592,11 @@ export function createCombat(game) {
     const t = st.finFxT, life = 0.42;
     if (t > life) { st.finFxT = -1; return; }
     const k = t / life;
+    if (!st.finPower) return;
     const gy = game.heightAt(st.finX, st.finZ);
     // a flat crescent shock wave running forward + an expanding gold ring on the ground
     const fx = st.finX + Math.sin(st.finYaw) * k * 2.6, fz = st.finZ + Math.cos(st.finYaw) * k * 2.6;
-    game.fx.crescents.add(fx, gy + 0.55, fz, st.finYaw, 1.7 + k * 2.2, 1 - smooth(0.45, 1, k), 0.04);
+    game.fx.crescents.add(fx, Math.max(gy + 1.0, st.finY + 1.0), fz, st.finYaw, 1.7 + k * 2.2, 1 - smooth(0.45, 1, k), 0.04);
     game.fx.decals.add(st.finX, gy + 0.07, st.finZ, 0.6 + easeOut(k) * 4.2, 1, 2.6, 1.7, 0.6, (1 - k) * 1.4, 0, 0.06);
   }
   function computeFinisher() {
@@ -603,6 +620,22 @@ export function createCombat(game) {
     if (best) { st.finKind = 'execute'; st.finTarget = { boss: false, e: best }; return; }
     if (st.perfectT > 0) { st.finKind = 'counter'; return; }
     if (st.comboFinT > 0) st.finKind = 'combo';
+  }
+
+  // can a finisher start right now (idle, after an attack's cancel point, or out of a roll's recovery)?
+  function canFinisher() {
+    if (st.dead || st.stagger > 0 || st.hitstop > 0) return false;
+    if (st.dodgeT >= 0 && !(st.dodgeT > 0.36 || (st.dodgeT > 0.22 && st.finKind === 'counter'))) return false;
+    if (st.atk === 3) return false;
+    return st.atk < 0 || st.atkT >= ATK[st.atk].cancel;
+  }
+  // contract entry point (docs/CONTRACTS.md "Finisher"): attempt a finisher now
+  function finisher() {
+    if (game.state !== 'playing' && game.state !== 'boss') return false;
+    computeFinisher();
+    if (!canFinisher()) return false;
+    startAttack(3);
+    return true;
   }
 
   // ------------- slash ribbon: a crescent on the attack plane at chest height
@@ -630,6 +663,10 @@ export function createCombat(game) {
     const stats = game.stats;
     if (input.pressed.has('attack')) st.bufA = 0.42;
     if (input.pressed.has('dodge')) st.bufD = 0.3;
+    if (input.pressed.has('finisher')) st.bufF = 0.42;
+    // held attack (charge) = finisher input on desktop / gamepad
+    if (input.attack) { st.holdA += rawDt; if (st.holdA >= 0.38 && !st.holdUsed) { st.holdUsed = true; st.bufF = 0.42; } }
+    else { st.holdA = 0; st.holdUsed = false; }
     updateFinisherFx(st.hitstop > 0 ? 0 : dt);
     // hit-stop freezes the knight and his sword (real time)
     if (st.hitstop > 0) {
@@ -640,7 +677,7 @@ export function createCombat(game) {
       return true;
     }
     player.timeScale = 1;
-    st.bufA = Math.max(0, st.bufA - dt); st.bufD = Math.max(0, st.bufD - dt);
+    st.bufA = Math.max(0, st.bufA - dt); st.bufD = Math.max(0, st.bufD - dt); st.bufF = Math.max(0, (st.bufF || 0) - dt);
     st.iframes = Math.max(0, st.iframes - dt);
     st.dodgeCd = Math.max(0, st.dodgeCd - dt);
     st.wardT = Math.max(0, st.wardT - dt);
@@ -702,6 +739,7 @@ export function createCombat(game) {
     if (st.atk < 0) st.comboGap += dt;
     // attacks: from idle, chained at the cancel point, or out of the roll's recovery (roll attack)
     const rollOut = st.dodgeT > 0.36 || (st.dodgeT > 0.22 && st.finKind === 'counter');
+    if (st.bufF > 0 && canFinisher()) { st.bufF = 0; startAttack(3); }
     if (st.bufA > 0 && (st.dodgeT < 0 || rollOut) && st.stagger <= 0) {
       const fin = !!st.finKind;
       if (st.atk < 0) startAttack(fin ? 3 : st.comboGap < 0.32 && st.nextStage < 3 ? st.nextStage : 0);
@@ -770,7 +808,7 @@ export function createCombat(game) {
 
   function reset() {
     Object.assign(st, { hp: game.stats.maxHp, iframes: 0, dodgeT: -1, dodgeCd: 0, atk: -1, atkT: 0, nextStage: 0, comboGap: 9, bufA: 0, bufD: 0, stagger: 0, dead: false, deathT: 0, hitstop: 0, wardT: 0, auraT: 0, undyingUsed: false, recoil: 0, _dodgeFx: false,
-      stepDone: true, perfectT: 0, perfectUsed: false, comboFinT: 0, finKind: null, finTarget: null, finFxT: -1, fins: 0, perfects: 0 });
+      stepDone: true, holdA: 0, holdUsed: false, bufF: 0, finPower: false, perfectT: 0, perfectUsed: false, comboFinT: 0, finKind: null, finTarget: null, finFxT: -1, fins: 0, perfects: 0 });
     for (const w of waves) w.alive = false;
     player.locked = false; player.moveScale = 1; player.timeScale = 1;
     try { character.setDead?.(false); } catch {}
@@ -783,7 +821,7 @@ export function createCombat(game) {
   }
 
   return {
-    st, update, hurt, reset, ATK,
+    st, update, hurt, reset, ATK, finisher,
     get finisherReady() { return !!st.finKind; },
     get finisherKind() { return st.finKind; },
     finisherClip: ATK[3].clip, clipTimings: clipCombo,

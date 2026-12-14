@@ -117,14 +117,12 @@ export const CSS = `
 .rk-toast.low{top:auto;bottom:calc(var(--sb) + 33%);padding:14px 48px;background:radial-gradient(ellipse at 50% 50%,rgba(7,5,9,.6),rgba(7,5,9,.25) 60%,rgba(7,5,9,0) 74%)}
 .rk-toast .rule{width:min(40vw,320px);height:1px;margin:10px auto 0;background:linear-gradient(90deg,transparent,rgba(var(--goldL),.8),transparent)}
 
-.rk-call{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;opacity:0;pointer-events:none;white-space:nowrap}
-.rk-call.on{animation:rkCall 1.05s cubic-bezier(.2,.7,.3,1) forwards}
+.rk-call{position:absolute;left:50%;top:27%;transform:translate(-50%,-50%);text-align:center;opacity:0;pointer-events:none;white-space:nowrap}
 .rk-call .ko{display:block;font-size:calc(30px * var(--hz));font-weight:700;letter-spacing:.42em;padding-left:.42em;color:#f6edd2;
   text-shadow:0 2px 4px #000,0 0 18px rgba(var(--gold),.7)}
 .rk-call .en{display:block;margin-top:4px;font-size:calc(12px * var(--hz));letter-spacing:.3em;text-transform:uppercase;color:rgba(var(--goldL),.9);text-shadow:0 1px 3px #000}
 .rk-call.jade .ko{color:#dffff2;text-shadow:0 2px 4px #000,0 0 18px rgba(70,255,190,.75),0 0 40px rgba(40,200,150,.4)}
 .rk-call.jade .en{color:rgba(170,255,220,.9)}
-@keyframes rkCall{0%{opacity:0;transform:translate(-50%,-50%) scale(1.35)}14%{opacity:1;transform:translate(-50%,-50%) scale(1)}70%{opacity:1;transform:translate(-50%,-62%) scale(1)}100%{opacity:0;transform:translate(-50%,-80%) scale(.98)}}
 .rk-dmg{position:absolute;left:0;top:0;font:700 calc(24px * var(--hz))/1 "RK Garamond",serif;color:#fff6e6;letter-spacing:.02em;
   -webkit-text-stroke:1.1px rgba(16,6,3,.95);paint-order:stroke fill;text-shadow:0 2px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.55);will-change:transform,opacity;white-space:nowrap}
 .rk-dmg.crit{font-size:calc(34px * var(--hz));color:#ffd36a;-webkit-text-stroke:1.4px rgba(50,14,3,.95);

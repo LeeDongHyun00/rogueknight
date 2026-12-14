@@ -362,6 +362,7 @@ export async function createGame(ctx, deps) {
   function startBossFight() {
     if (game.bossStarted) return;
     game.bossStarted = true; game.bossFightOn = true;
+    game.ui.clearToast?.(); // the 'go to the pavilion' line must not sit over the descending boss
     game.audio.play('boss');
     game.ui.flash(0.5, 1.2, '#ffd9a8');
     events.emit('cam:shake', { amount: 0.5 });

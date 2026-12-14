@@ -74,7 +74,7 @@ export const gameScenarios = {
       g.cam.setOrbit(g.player.yaw + Math.PI - 0.45, 0.26, true);
     },
     script: (t) => ({ attack: (t > 0.5 && t < 0.6) || (t > 0.85 && t < 0.95) || (t > 1.2 && t < 1.3) }),
-    captures: [{ at: 1.15, name: 'combat' }, { at: 1.62, name: 'combat_heavy' }],
+    captures: [{ at: 1.24, name: 'combat' }, { at: 1.8, name: 'combat_heavy' }],
   },
   finisher: {
     desc: 'Full combo on a tough wraith, then the 4th input: the finisher (처단) with slow-mo, shock crescent and ring.',
@@ -86,7 +86,7 @@ export const gameScenarios = {
       g.cam.setOrbit(g.player.yaw + Math.PI - 0.95, 0.2, true);
     },
     script: (t) => ({ attack: [0.3, 0.7, 1.05, 1.5].some((k) => t > k && t < k + 0.08) }),
-    captures: [{ at: 1.42, name: 'finisher_ready' }, { at: 2.12, name: 'finisher' }, { strip: [1.5, 2.6, 6], name: 'finisher_strip' }],
+    captures: [{ at: 1.74, name: 'finisher_ready' }, { at: 2.33, name: 'finisher' }, { strip: [1.8, 2.75, 6], name: 'finisher_strip' }],
   },
   perfect_dodge: {
     desc: 'Roll into a wraith strike at the last moment: perfect dodge (간파) slow-mo, jade afterimage, counter prompt.',
@@ -96,14 +96,14 @@ export const gameScenarios = {
       place(g, 0, 1.3, 4.0);
       g.cam.setOrbit(g.player.yaw + Math.PI + 0.7, 0.22, true);
     },
-    script: (t) => ({ dodge: t > 0.62 && t < 0.7, move: { x: t > 0.55 && t < 0.75 ? -0.9 : 0, y: t > 0.55 && t < 0.75 ? 0.4 : 0 } }),
-    captures: [{ at: 0.5, name: 'windup' }, { at: 0.86, name: 'perfect_dodge' }, { at: 1.25, name: 'counter_ready' }],
+    script: (t) => ({ dodge: t > 0.62 && t < 0.7, attack: t > 1.4 && t < 1.46, move: { x: t > 0.55 && t < 0.75 ? -0.9 : 0, y: t > 0.55 && t < 0.75 ? 0.4 : 0 } }),
+    captures: [{ at: 0.5, name: 'windup' }, { at: 0.8, name: 'perfect_dodge' }, { at: 1.3, name: 'counter_ready' }, { at: 1.95, name: 'counter' }],
   },
   combo: {
     desc: 'Motion strip of the 3-hit combo (slash ribbon, hit-stop, knockback, dissolve).',
     setup: (g) => gameScenarios.combat.setup(g),
     script: (t) => gameScenarios.combat.script(t),
-    captures: [{ strip: [0.5, 1.7, 8], name: 'combo_strip' }],
+    captures: [{ strip: [0.7, 1.95, 8], name: 'combo_strip' }],
   },
   upgrade: {
     desc: 'Level-up blessing cards (3 random, rarity frames, stacks).',
