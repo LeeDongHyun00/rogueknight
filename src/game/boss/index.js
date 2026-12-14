@@ -61,18 +61,18 @@ export async function createBoss(ctx, { world, player, events } = {}) {
   };
   const at = (a, out) => out.copy(a.local).applyMatrix4(a.b.matrixWorld);
   const HURT = [
-    ['hips', 0, 3.4, 0, 1.35], ['chest', 0, 5.25, -0.1, 1.45], ['head', 0, 7.1, 0.4, 0.75],
-    ['thigh_L', 1.05, 2.65, 0, 0.75], ['thigh_R', -1.05, 2.65, 0, 0.75],
-    ['shin_L', 1.27, 1.25, 0, 0.62], ['shin_R', -1.27, 1.25, 0, 0.62],
+    ['hips', 0, 3.4, 0, 1.45], ['chest', 0, 5.4, 0.15, 1.8], ['head', 0, 7.75, 0.75, 1.0],
+    ['thigh_L', 1.05, 2.65, 0, 0.85], ['thigh_R', -1.05, 2.65, 0, 0.85],
+    ['shin_L', 1.27, 1.25, 0, 0.7], ['shin_R', -1.27, 1.25, 0, 0.7],
     ['foot_L', 1.35, 0.35, 0.5, 0.6], ['foot_R', -1.35, 0.35, 0.5, 0.6],
-    ['hand_L', 2.62, 3.2, 0.12, 0.62], ['hand_R', -2.62, 3.2, 0.12, 0.62],
-    ['forearm_L', 2.53, 4.1, 0.08, 0.6], ['forearm_R', -2.53, 4.1, 0.08, 0.6],
+    ['hand_L', 2.87, 3.2, 0.12, 0.75], ['hand_R', -2.87, 3.2, 0.12, 0.75],
+    ['forearm_L', 2.78, 4.1, 0.08, 0.72], ['forearm_R', -2.78, 4.1, 0.08, 0.72],
   ].map(([b, x, y, z, r]) => ({ a: anchor(b, x, y, z), r, out: { center: new THREE.Vector3(), r } })).filter((h) => h.a);
-  const weak = { a: anchor('chest', 0, 5.25, 1.5), out: { center: new THREE.Vector3(), r: 0.65, weak: true, mult: 1.5 } };
+  const weak = { a: anchor('chest', 0, 5.2, 2.1), out: { center: new THREE.Vector3(), r: 0.65, weak: true, mult: 1.5 } };
   const A = {
-    wingL: anchor('wing_L', 8.2, 8.0, -2.2), wingR: anchor('wing_R', -8.2, 8.0, -2.2),
-    handL: anchor('hand_L', 2.62, 2.95, 0.35), handR: anchor('hand_R', -2.62, 2.95, 0.35),
-    halo: anchor('halo', 0, 9.2, -0.55), chest: anchor('chest', 0, 5.25, 1.5),
+    wingL: anchor('wing_L', 8.45, 8.4, -2.35), wingR: anchor('wing_R', -8.45, 8.4, -2.35),
+    handL: anchor('hand_L', 2.87, 2.95, 0.4), handR: anchor('hand_R', -2.87, 2.95, 0.4),
+    halo: anchor('halo', 0, 9.95, -0.6), chest: anchor('chest', 0, 5.2, 2.1),
   };
 
   // ------------------------------------------------------------------ vfx
@@ -84,8 +84,8 @@ export async function createBoss(ctx, { world, player, events } = {}) {
     local.decompose(obj.position, obj.quaternion, obj.scale);
     b.add(obj);
   };
-  attachAt(vfx.haloGlow, 'halo', 0, 9.2, -0.56);
-  attachAt(vfx.chestGlow, 'chest', 0, 5.25, 1.47);
+  attachAt(vfx.haloGlow, 'halo', 0, 9.95, -0.61);
+  attachAt(vfx.chestGlow, 'chest', 0, 5.2, 2.05);
 
   // ------------------------------------------------------------------ animation
   const mixer = new THREE.AnimationMixer(model);
@@ -109,7 +109,7 @@ export async function createBoss(ctx, { world, player, events } = {}) {
 
   // ------------------------------------------------------------------ state
   const api = {
-    root, hp: MAX_HP, maxHp: MAX_HP, phase: 1, alive: true, state: 'dormant', radius: 2.4,
+    root, hp: MAX_HP, maxHp: MAX_HP, phase: 1, alive: true, state: 'dormant', radius: 2.7,
     mixer, actions, debug: { forceAttack: null, hold: false, lastDamage: 0 },
   };
   let clock = 0, st = 0, yaw = 0, speed = 0, cooldown = 1.0, chaseT = 0, sinceNova = 0, lastAtk = [], poise = 0, staggerCd = 0;
