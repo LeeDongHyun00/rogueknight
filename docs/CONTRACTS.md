@@ -92,3 +92,35 @@ UI under `src/ui/`. Phase 1 does not need it (main.js skips it if missing).
 `?capture=1&shot=<name>` disables the RAF loop. `window.__game.step(frames)` advances the
 simulation at fixed dt=1/60 and renders once at the end. Scenarios live in `src/dev/scenarios.js`.
 `window.__game.ready` becomes true when loaded. Use `ctx.time`, never wall-clock, for animation.
+
+---
+# Phase 2 contracts (gameplay)
+
+## Events on `ctx.events`
+`player:damaged {amount, hp}`, `player:died`, `enemy:spawned {enemy}`, `enemy:killed {enemy, pos}`,
+`shard:collected {value, total}`, `level:up {level}`, `upgrade:chosen {id}`, `lantern:lit {index, lit, total}`,
+`boss:spawned`, `boss:phase {phase}`, `boss:died`, `game:state {state}` where state ∈
+`title|playing|upgrade|boss|victory|defeat`, `cam:shake {amount}`, `hitstop {seconds}`.
+
+## Character additions (CHAR track)
+`play(name, {fade=0.08, timeScale=1}) -> Promise` for one-shot clips `Attack1, Attack2, Attack3, Dodge, Hit, Die`
+(upper+lower body, root-motion-free). While a one-shot plays, locomotion blending is suppressed; when it
+ends, locomotion fades back. `sockets.weapon` = Object3D at the sword (blade base→tip along local +Y,
+length `sockets.weaponLength`). `setDead(bool)`, `flash(color, seconds)` for hit feedback.
+
+## Controller additions (owned by GAME track from phase 2)
+`moveScale` (0..1 multiplier the game sets during attacks), `faceYaw(yaw, rate)` (turn toward a target),
+`addImpulse(vx, vz, seconds)` (dash/knockback), `locked` (bool: ignore input), `radius`.
+
+## Boss — `src/game/boss/index.js` (BOSS track)
+`export async function createBoss(ctx, { world, player, events })` →
+```
+{ root, hp, maxHp, phase /*1|2*/, alive, state,
+  update(dt),
+  spawn() -> Promise,                       // cinematic descent into world.arena, resolves when fight starts
+  takeDamage(amount, fromPos) -> boolean,   // true if it landed
+  hurtSpheres() -> [{center:Vector3, r}],   // where the player's sword can hit it
+  hazards(playerPos, playerRadius) -> number, // damage the player takes this frame from active attacks (0 if none)
+  reset() }
+```
+Boss emits `cam:shake`, `boss:phase`, `boss:died`. Telegraphs every attack ≥ 0.45 s before it lands.
