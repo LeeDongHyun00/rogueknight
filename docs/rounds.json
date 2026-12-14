@@ -32,8 +32,8 @@
       "id": "BOSS",
       "goal": "일식의 수호자 model/anims/attacks",
       "best": "BOSS r6 (0b03690)",
-      "rounds": 6,
-      "status": "r7 (final) building — angular plate geometry"
+      "rounds": 7,
+      "status": "closed — r7 rejected (plateau + round budget); r6 preserved"
     },
     {
       "id": "GAME",
@@ -183,12 +183,23 @@
       "smoke": "47/47",
       "accepted": true,
       "gap": "Cape: flat uniform maroon slab at rest; balloons with banding when running; flags rigidly in turns; back faces render flat white during attacks. Regression noted: scabbard crosses right forearm in hero_front. Plume reads as bloom-blown mop; helmet front plain."
+    },
+    {
+      "id": "R15",
+      "track": "BOSS",
+      "candidate": "BOSS r7 (670da60): faceted plate geometry, wider tabard",
+      "against": "BOSS r6",
+      "verdict": "blind pairs: candidate 1, best 5, tie 1 (medium)",
+      "smoke": "n/a (not merged)",
+      "accepted": false,
+      "gap": "Rejected: octagonal chest housing reads mechanical, wide tabard hides knee stars. Remaining gap vs ref (for any future pass): wings sparse single-row fronds; need dense multi-tier engraved blade-feather fans; dark-brown backlit wing undersides; popcorn-like down."
     }
   ],
   "open": [
     "Walk framing: knight fills ~55% of frame height at 3.8 m / FOV 50 — reference video keeps the character ~35–40% (lower third). Revisit after the real knight lands.",
     "Camera treats colliders as infinitely tall (pulls in for short props).",
-    "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on."
+    "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
+    "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
   ],
   "next": [
     "Integrate CHAR, ENV, RENDER as they land; judge each blind against the current best."
