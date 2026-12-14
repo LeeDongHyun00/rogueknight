@@ -29,8 +29,10 @@ export function lanternGeometry(segs = 32) {
   }
   geo.computeVertexNormals();
   // square ground slab (지대석): exact box footprint for the collider
-  const slab = new THREE.BoxGeometry(SLAB * 2, 0.32, SLAB * 2, 2, 1, 2);
-  slab.translate(0, 0.1, 0);
+  // deep enough (top 0.26, bottom -0.36) that a lantern on a slope never leaves a buried uphill face or a
+  // floating downhill edge: the slab is seated on the highest ground under it
+  const slab = new THREE.BoxGeometry(SLAB * 2, 0.62, SLAB * 2, 2, 1, 2);
+  slab.translate(0, -0.05, 0);
   return merge([prep(geo), prep(slab)]);
 }
 export const SLAB = 0.74; // half-size of the square base slab (m, before per-lantern scale)
@@ -78,7 +80,9 @@ export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   const lit = [];
   spots.forEach((s, i) => {
-    const y = heightAt(s.x, s.z) - 0.05;
+    let hMax = -1e9;
+    for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) hMax = Math.max(hMax, heightAt(s.x + a * SLAB * 1.08, s.z + c * SLAB * 1.08));
+    const y = hMax - 0.05;
     const k = 0.95 + rand() * 0.12;
     const yaw = s.yaw + (rand() - 0.5) * 0.1;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);

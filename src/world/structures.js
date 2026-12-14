@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { prep, merge, box, cyl as cylBase, planarUV } from './geom.js';
 import { buildKoreanRoof } from './pavilion.js';
 import { latticeWindow, LAT } from './lattice.js';
+import { buildCompound } from './compound.js';
 import { SITES, pathX, BOUNDS, SPAWN, PATH_HALF } from './config.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -90,7 +91,7 @@ function iljumun(add, mtx, colliders, wx, wz, res) {
 // ---- 정자: raised floor on red columns, railing, painted beams, 팔작 roof, stone base and steps
 function jeongja(add, mtx, colliders, wx, wz, rot, res) {
   add('stone', box(7.8, 1.2, 6.8, 0, -0.1, 0), mtx);
-  add('stone', box(2.0, 0.85, 1.0, 0, -0.2, 3.9), mtx);
+  add('stone', box(7.8, 0.85, 1.0, 0, -0.2, 3.9), mtx); // full-width lower ledge (one solid footprint, no notch)
   const xs = [-2.8, 0, 2.8], zs = [-2.2, 2.2];
   const cols = [];
   for (const x of xs) for (const z of zs) cols.push([x, z]);
@@ -100,9 +101,8 @@ function jeongja(add, mtx, colliders, wx, wz, rot, res) {
     add('stone', cyl(0.3, 0.36, 0.35, 8, x, 0.65, z), mtx);
     add('red', cyl(0.17, 0.19, 4.0, 12, x, 0.8 + 2.0, z), mtx);
   }
-  // the stone base (7.8 x 6.8) and the front step are the solid footprint
-  colliders.push({ type: 'box', x: wx, z: wz, hx: 3.9, hz: 3.4, yaw: rot });
-  colliders.push({ type: 'box', x: wx + 3.9 * s, z: wz + 3.9 * c, hx: 1.0, hz: 0.5, yaw: rot });
+  // the stone base (7.8 x 6.8) plus its full-width front ledge form one solid footprint
+  colliders.push({ type: 'box', x: wx + 0.5 * s, z: wz + 0.5 * c, hx: 3.9, hz: 3.9, yaw: rot });
   // raised wooden floor + railing (gap at the front centre)
   add('wood', box(6.0, 0.18, 4.8, 0, 1.7, 0), mtx, 0.6);
   const rail = (x0, z0, x1, z1) => {
@@ -224,13 +224,26 @@ export function createStructures(ctx, { heightAt, terrainHeight, mats, colliders
   }
   // field walls (밭담): low dry-stone lines across the field behind and beside the spawn
   const fieldWalls = [
-    [[12, 70], [34, 76]], [[34, 76], [58, 74]], [[-14, 74], [-40, 80]], [[-40, 80], [-58, 98]],
+    [[44, 64], [62, 70]], [[-14, 74], [-40, 80]], [[-40, 80], [-58, 98]],
     [[-46, 18], [-50, 50]], [[52, 6], [56, 40]], [[70, 96], [84, 120]], [[24, 102], [36, 110]],
     [[-70, -30], [-58, -60]], [[64, -36], [80, -70]],
   ];
   for (const [[x0, z0], [x1, z1]] of fieldWalls) {
     lowWall(near.add, colliders, heightAt, x0, z0, x1, z1, false);
     for (let k = 0; k < 3; k++) { const t = rand(); shrubs.push({ x: x0 + (x1 - x0) * t + (rand() - 0.5) * 2, z: z0 + (z1 - z0) * t + (rand() - 0.5) * 2, h: 1.2 + rand() * 1.6, slot: rand() < 0.6 ? 6 : 5 }); }
+  }
+
+  // mid-ground walled compounds (real-scale halls, gate, walls)
+  for (const S of [SITES.hallA, SITES.hallB]) {
+    buildCompound(near.add, lattice, colliders, S, terrainHeight(S.x, S.z), hi ? 0.6 : 0.3);
+    for (let k = 0; k < 7; k++) {
+      // a few low shrubs along the outside of the walls
+      const side = Math.floor(rand() * 3), t = rand() * 2 - 1;
+      const c = Math.cos(S.rot), s2 = Math.sin(S.rot);
+      const lx = side === 0 ? -S.wx - 3 - rand() * 3 : side === 1 ? S.wx + 3 + rand() * 3 : t * S.wx;
+      const lz = side === 2 ? -S.wz - 3 - rand() * 3 : t * S.wz;
+      shrubs.push({ x: S.x + lx * c + lz * s2, z: S.z - lx * s2 + lz * c, h: 1.1 + rand() * 1.0, slot: 8 }); // low shrubs only (soft, no collider)
+    }
   }
 
   // ---- merge per material
