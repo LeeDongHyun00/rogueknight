@@ -3,9 +3,9 @@
     {
       "id": "CHAR",
       "goal": "Knight model/rig/anims matching the turnaround sheet; Blender source",
-      "best": "CHAR r1 (ef06570)",
-      "rounds": 1,
-      "status": "r2 candidate in verification (0797c79)"
+      "best": "CHAR r2 (0797c79)",
+      "rounds": 2,
+      "status": "r3 building (cape cloth quality)"
     },
     {
       "id": "ENV",
@@ -173,6 +173,16 @@
       "smoke": "pending on main",
       "accepted": true,
       "gap": "Body geometry is rounded capsules with gold hoops; needs angular layered plate (bevels, overlapping lames, sculpted breastplate around the chest disc). Secondary: crimson cloth too small (no scarf, narrow tabard); helm small; feather blotches/cotton-like down."
+    },
+    {
+      "id": "R14",
+      "track": "CHAR",
+      "candidate": "main + CHAR r2 (0797c79): clipping fixes + combat clips",
+      "against": "main (CHAR r1)",
+      "verdict": "blind pairs: candidate 7, best 1, tie 7 (medium)",
+      "smoke": "47/47",
+      "accepted": true,
+      "gap": "Cape: flat uniform maroon slab at rest; balloons with banding when running; flags rigidly in turns; back faces render flat white during attacks. Regression noted: scabbard crosses right forearm in hero_front. Plume reads as bloom-blown mop; helmet front plain."
     }
   ],
   "open": [
