@@ -24,9 +24,9 @@
     {
       "id": "RENDER",
       "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res",
-      "best": "RENDER r1 (ec33f45)",
-      "rounds": 1,
-      "status": "r2 building (hero lighting)"
+      "best": "RENDER r2 (61e06a3)",
+      "rounds": 2,
+      "status": "r3 building (plume clip, material response)"
     },
     {
       "id": "BOSS",
@@ -143,6 +143,16 @@
       "smoke": "47/47",
       "accepted": true,
       "gap": "Combat readability/impact: wraiths same value as backlit knight, no clear telegraph; thin pale trails, tiny sparks, no hit flash/recoil; tiny old-style damage numerals. Red flags: title shows two eclipse discs, sky sun covers subtitle; boss bar over boss halo, wing under objective panel; lantern prompt overlaps knight; HUD undersized at 720p."
+    },
+    {
+      "id": "R10",
+      "track": "RENDER",
+      "candidate": "RENDER r2 hero lighting (61e06a3)",
+      "against": "best (RENDER r1)",
+      "verdict": "blind pairs: candidate 12, best 0 (high)",
+      "smoke": "18/18 candidate; full 47-check smoke on main after merge pending",
+      "accepted": true,
+      "gap": "Knight looks pasted-on: plume clips to pure-white blob on back views; flat armor/cape (no tight speculars, no cloth roughness/fold shading); salmon patch under plume on upper back (shading error). Secondary: sparse reverse-angle backdrop; low-poly lanterns/pavilion; camera lantern occlusion; cape panel whips out rigidly in turns."
     }
   ],
   "open": [
