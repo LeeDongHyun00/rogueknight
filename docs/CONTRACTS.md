@@ -86,6 +86,10 @@ Must not clip into ground; must avoid colliders reasonably.
 `target + (sin(yaw), h, cos(yaw)) * dist`. The camera therefore looks along heading `yaw + π`.
 main.js passes `cameraYaw = () => cam.yaw + Math.PI` to the controller; input `move.y=+1`
 moves the player along that heading. Character/controller yaw: forward = (sin(yaw), 0, cos(yaw)).
+**Since MOVE r3 (phase 3):** `cam.yaw` is the *control* azimuth, latched while the stick is held
+(so steering never drifts as the boom swings). The visual boom azimuth may differ from it: it is
+biased by composition (left-third framing, eclipse safe area) and lags behind travel. Consumers that need
+the movement frame keep using `cam.yaw + π`; nothing should derive the rendered camera position from `cam.yaw`.
 
 ## Render — `src/render/post.js`, `src/render/quality.js`
 `export function detectQuality(params)` → quality object (see ctx).
@@ -138,5 +142,5 @@ Boss emits `cam:shake`, `boss:phase`, `boss:died`. Telegraphs every attack ≥ 0
 
 ## Finisher (phase 3)
 GAME exposes `game.combat.finisher()` (attempt a finisher now; returns true if it started) and an input action `finisher`
-(desktop: heavy/held attack; mobile: glowing attack button). `character.play('Finisher')` is the clip (CHAR); fallback Attack3.
+(desktop: F or right mouse button; gamepad: Y; mobile: long-press on the glowing attack button). Gamepad interact is B. `character.play('Finisher')` is the clip (CHAR); fallback Attack3.
 `tools/qa/anim_qa.mjs` drives it automatically when present.
