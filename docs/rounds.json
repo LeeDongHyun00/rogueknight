@@ -39,8 +39,8 @@
       "id": "GAME",
       "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
       "best": "GAME r2 (b087a14)",
-      "rounds": 2,
-      "status": "merged; gap review pending"
+      "rounds": 3,
+      "status": "r3 building (combat readability, HUD red flags)"
     }
   ],
   "rounds": [
@@ -133,6 +133,16 @@
       "smoke": "47/47 on main after merge",
       "accepted": true,
       "gap": "Body doesn't read as a massive giant: squat torso, tiny sunken head, beaked helm/eyes invisible, slab-thin profile. Secondary: armor brown not blue-black; tabard narrow banner; feather down reads as popcorn."
+    },
+    {
+      "id": "R11",
+      "track": "GAME",
+      "candidate": "GAME r2 gameplay screens (14 views)",
+      "against": "none — blind gap review vs refs",
+      "verdict": "gap score 58/100",
+      "smoke": "47/47",
+      "accepted": true,
+      "gap": "Combat readability/impact: wraiths same value as backlit knight, no clear telegraph; thin pale trails, tiny sparks, no hit flash/recoil; tiny old-style damage numerals. Red flags: title shows two eclipse discs, sky sun covers subtitle; boss bar over boss halo, wing under objective panel; lantern prompt overlaps knight; HUD undersized at 720p."
     }
   ],
   "open": [
