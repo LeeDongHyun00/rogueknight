@@ -1,0 +1,9 @@
+Subsetted webfonts used by the UI (glyphs limited to the strings the game displays).
+All are licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+
+myeongjo-*.woff2  Nanum Myeongjo  — Copyright (c) 2010 NHN Corporation. Font designed by FONTRIX.
+hanja-700.woff2   Noto Serif KR   — Copyright Google Inc. / Adobe (Noto CJK project).
+garamond-*.woff2  Cormorant Garamond — Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant).
+
+Source: @fontsource/nanum-myeongjo, @fontsource/noto-serif-kr, @fontsource/cormorant-garamond (npm).
+Subsetting: fontTools (pyftsubset + merge). Rebuild if UI strings gain new Hangul syllables.

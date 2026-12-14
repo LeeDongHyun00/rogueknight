@@ -1,2 +1,141 @@
 // Gameplay capture scenarios — owned by the GAME builder. Same format as scenarios.js.
-export const gameScenarios = {};
+// setup(g) gets { ctx, world, player, cam, input, character, game }; everything is deterministic
+// (fixed seeds, scripted input, actions keyed to scenario time inside script()).
+import * as THREE from 'three';
+
+function prep(g, seed = 7) {
+  const G = g.game;
+  G.startRun({ seed });
+  G.directorOn = false;
+  g.cam.setOrbit(g.player.yaw + Math.PI, 0.2, true);
+  return G;
+}
+// place an enemy relative to the knight (angle 0 = straight ahead, + = to his left)
+function place(g, variant, ang, dist, patch = {}) {
+  const p = g.player.position, y = g.player.yaw + ang;
+  const e = g.game.enemies.spawn(variant, p.x + Math.sin(y) * dist, p.z + Math.cos(y) * dist, 1);
+  if (e) Object.assign(e, { state: 'circle', t: 0, rise: 1, dissolve: 0, attackCd: 99 }, patch);
+  return e;
+}
+function grant(G, ids) {
+  for (const id of ids) {
+    const b = G._blessings.find((x) => x.id === id);
+    G.stacks[id] = (G.stacks[id] || 0) + 1; b.apply(G.stats, G.stacks[id], G);
+    if (!G.run.blessings.includes(b)) G.run.blessings.push(b);
+  }
+}
+const once = () => { const done = new Set(); return (k) => (done.has(k) ? false : (done.add(k), true)); };
+
+function bossSetup(g) {
+  const G = prep(g, 11);
+  G.run.level = 7; G.run.shardsTotal = 112; G.run.kills = 46; G.run.time = 503;
+  grant(G, ['edge', 'edge', 'gale', 'wave', 'flame', 'heart']);
+  G.combat.st.hp = G.stats.maxHp * 0.8;
+  for (const l of G.lanterns.list) { l.lit = true; l.progress = 1; l.litT = 9; }
+  G.enterBoss();
+  const A = g.world.arena;
+  const c = A.center;
+  const sp = g.world.spawn || new THREE.Vector3();
+  // stand inside the arena on the spawn side, facing the centre
+  const dx = sp.x - c.x, dz = sp.z - c.z, d = Math.hypot(dx, dz) || 1;
+  const pos = new THREE.Vector3(c.x + (dx / d) * A.radius * 0.55, 0, c.z + (dz / d) * A.radius * 0.55);
+  g.player.teleport(pos, Math.atan2(-dx, -dz));
+  g.cam.setOrbit(g.player.yaw + Math.PI + 0.35, 0.16, true);
+  return G;
+}
+
+export const gameScenarios = {
+  title: {
+    desc: 'Title screen over the live scene (slow camera drift).',
+    setup: (g) => g.game.startRun({ title: true, seed: 3 }),
+    script: () => ({}),
+    captures: [{ at: 2.5, name: 'title' }],
+  },
+  combat: {
+    desc: 'Three-hit combo into a pack of wraiths; one winds up a strike (red glint).',
+    setup: (g) => {
+      prep(g, 5);
+      place(g, 0, 0.05, 2.1);
+      place(g, 0, 0.9, 3.0, { strafe: 1 });
+      place(g, 0, -0.75, 2.7, { state: 'windup', t: -0.45, token: false });
+      place(g, 1, 2.6, 4.5);
+      place(g, 2, -0.35, 9.0);
+      g.cam.setOrbit(g.player.yaw + Math.PI - 0.45, 0.26, true);
+    },
+    script: (t) => ({ attack: (t > 0.5 && t < 0.6) || (t > 0.85 && t < 0.95) || (t > 1.2 && t < 1.3) }),
+    captures: [{ at: 1.0, name: 'combat' }, { at: 1.48, name: 'combat_heavy' }],
+  },
+  combo: {
+    desc: 'Motion strip of the 3-hit combo (slash ribbon, hit-stop, knockback, dissolve).',
+    setup: (g) => gameScenarios.combat.setup(g),
+    script: (t) => gameScenarios.combat.script(t),
+    captures: [{ strip: [0.5, 1.7, 8], name: 'combo_strip' }],
+  },
+  upgrade: {
+    desc: 'Level-up blessing cards (3 random, rarity frames, stacks).',
+    setup: (g) => {
+      const G = prep(g, 21);
+      G.run.level = 3; G.run.shardsTotal = 31; G.run.kills = 12; G.run.time = 140;
+      grant(G, ['edge', 'gale']);
+      place(g, 0, 0.6, 3.5); place(g, 1, -0.9, 4.5);
+    },
+    script: (() => { const o = once(); return (t) => { if (t > 0.3 && o('lv')) { const G = window.__game.game; G.addShards(G.xpNeed() - G.run.xp); } return {}; }; })(),
+    captures: [{ at: 1.6, name: 'upgrade' }],
+  },
+  hud: {
+    desc: 'Mid-run HUD: level, HP, XP, shards, lantern objective + marker, blessings, aura.',
+    setup: (g) => {
+      const G = prep(g, 31);
+      G.run.level = 4; G.run.xp = 9; G.run.shardsTotal = 58; G.run.kills = 21; G.run.time = 233;
+      grant(G, ['edge', 'edge', 'flame', 'jade', 'pull']);
+      G.combat.st.hp = G.stats.maxHp * 0.64;
+      const l = G.lanterns.list[0]; l.lit = true; l.progress = 1; l.litT = 9;
+      place(g, 0, 0.5, 3.4); place(g, 0, -0.6, 4.2); place(g, 2, 0.15, 10);
+      g.cam.setOrbit(g.player.yaw + Math.PI, 0.22, true);
+    },
+    script: (t) => ({ move: { x: 0, y: t < 1.0 ? 0.6 : 0 } }),
+    captures: [{ at: 1.6, name: 'hud' }],
+  },
+  lantern: {
+    desc: 'Lighting a stone lantern: progress ring, rising light.',
+    setup: (g) => {
+      const G = prep(g, 41);
+      G.run.shardsTotal = 20; G.run.level = 2;
+      const l = G.lanterns.list[0];
+      const sp = g.world.spawn || new THREE.Vector3();
+      const dx = sp.x - l.pos.x, dz = sp.z - l.pos.z, d = Math.hypot(dx, dz) || 1;
+      g.player.teleport(new THREE.Vector3(l.pos.x + (dx / d) * 1.6, 0, l.pos.z + (dz / d) * 1.6), Math.atan2(-dx, -dz));
+      g.cam.setOrbit(g.player.yaw + Math.PI + 0.6, 0.3, true);
+    },
+    script: () => ({ interact: true }),
+    captures: [{ at: 0.9, name: 'lantern' }, { at: 2.4, name: 'lantern_lit' }],
+  },
+  boss_fight: {
+    desc: 'Guardian of the Eclipse descends into the arena; boss bar; attack telegraph.',
+    setup: (g) => bossSetup(g),
+    script: (t) => ({ attack: t > 5.0 && Math.floor(t * 6) % 2 === 0, move: { x: 0, y: t > 4.0 && t < 5.0 ? 0.6 : 0 } }),
+    captures: [{ at: 2.2, name: 'boss_intro' }, { at: 6.4, name: 'boss_fight' }],
+  },
+  victory: {
+    desc: 'Boss falls: slow-mo, eclipse breaks (game:state victory), results panel.',
+    setup: (g) => bossSetup(g),
+    script: (t) => {
+      const G = window.__game && window.__game.game;
+      if (G && t > 4.2 && G.state === 'boss' && G.boss.alive !== false) { try { G.boss.takeDamage(G.boss.maxHp, g0(G)); } catch {} }
+      return {};
+    },
+    captures: [{ at: 5.0, name: 'victory_moment' }, { at: 11.0, name: 'victory' }],
+  },
+  defeat: {
+    desc: 'Knight falls: collapse, desaturation, 쓰러졌다 panel.',
+    setup: (g) => {
+      const G = prep(g, 51);
+      G.run.level = 3; G.run.shardsTotal = 27; G.run.kills = 14; G.run.time = 188;
+      grant(G, ['blood', 'wind']);
+      place(g, 0, 0.3, 2.2); place(g, 0, -1.2, 2.8); place(g, 1, 2.2, 3.6);
+    },
+    script: (() => { const o = once(); return (t) => { const G = window.__game && window.__game.game; if (G && t > 0.8 && o('die')) { G.combat.st.iframes = 0; G.hurtPlayer(9999, G.player.position.x + 1, G.player.position.z + 1); } return {}; }; })(),
+    captures: [{ at: 1.3, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
+  },
+};
+const g0 = (G) => G.player.position;
