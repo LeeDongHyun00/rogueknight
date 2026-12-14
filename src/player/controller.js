@@ -51,7 +51,16 @@ export function createController(ctx, { input, world, cameraYaw }) {
     moveIntent: 0,      // 0..1 stick magnitude this frame
     pivoting: false,
     tuning: T,
+    // ---- phase-2 additions (GAME track). Defaults leave locomotion untouched. ----
+    moveScale: 1,       // 0..1 multiplier on target speed (attacks slow the knight)
+    locked: false,      // ignore movement input (dodge, stagger, cutscenes)
+    timeScale: 1,       // hit-stop / slow-mo multiplier on dt
   };
+  // addImpulse: fixed slots, linear decay (no per-frame allocation)
+  const imp = [];
+  for (let i = 0; i < 4; i++) imp.push({ vx: 0, vz: 0, t: 0, dur: 0 });
+  let face = null;      // { yaw, rate } facing request
+  const faceReq = { yaw: 0, rate: 0 };
   c.position.y = world.heightAt ? world.heightAt(c.position.x, c.position.z) : c.position.y;
 
   const spd = { v: 0 };
@@ -74,9 +83,22 @@ export function createController(ctx, { input, world, cameraYaw }) {
     return { yaw: Math.atan2(dx, dz), mag };
   }
 
-  c.update = (dt) => {
+  c.faceYaw = (yaw, rate = Infinity) => {
+    faceReq.yaw = yaw; faceReq.rate = rate; face = faceReq;
+    if (!(rate < 1e6)) { c.yaw = wrap(yaw); c.turnRate = 0; trn.v = 0; face = null; }
+  };
+  c.clearFace = () => { face = null; };
+  c.addImpulse = (vx, vz, seconds = 0.2) => {
+    let s = imp[0];
+    for (let i = 0; i < imp.length; i++) { if (imp[i].t <= 0) { s = imp[i]; break; } if (imp[i].t < s.t) s = imp[i]; }
+    s.vx = vx; s.vz = vz; s.dur = Math.max(1e-3, seconds); s.t = s.dur;
+  };
+  c.clearImpulses = () => { for (let i = 0; i < imp.length; i++) imp[i].t = 0; };
+
+  c.update = (dtIn) => {
+    const dt = dtIn * (c.timeScale ?? 1);
     if (dt <= 0) return;
-    const want = desiredFromInput();
+    const want = c.locked ? null : desiredFromInput();
     c.moveIntent = want ? want.mag : 0;
     const run = !!input.run;
 
@@ -85,6 +107,7 @@ export function createController(ctx, { input, world, cameraYaw }) {
     if (want) {
       target = run ? lerp(T.walkSpeed, T.runSpeed, clamp((want.mag - 0.25) / 0.6, 0, 1)) * Math.min(1, want.mag / 0.25)
                    : T.walkSpeed * want.mag;
+      if (c.moveScale !== 1) target *= clamp(c.moveScale, 0, 1);
     }
 
     // ---- sharp reversal: plant, pivot, go ----
@@ -115,7 +138,14 @@ export function createController(ctx, { input, world, cameraYaw }) {
 
     // ---- facing ----
     let rateTarget = 0;
-    if (want) {
+    if (face) {
+      // game-driven facing (soft lock / aim assist) overrides input heading
+      const diff = wrap(face.yaw - c.yaw);
+      rateTarget = clamp(diff * T.turnGain * 2, -face.rate, face.rate);
+      if (Math.abs(rateTarget * dt) > Math.abs(diff)) rateTarget = diff / dt;
+      if (Math.abs(diff) < 0.01) face = null;
+      pivot = null;
+    } else if (want) {
       const goal = pivot ? pivot.yaw : want.yaw;
       const diff = wrap(goal - c.yaw);
       const sn = clamp(c.speed / T.runSpeed, 0, 1);
@@ -134,6 +164,14 @@ export function createController(ctx, { input, world, cameraYaw }) {
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     c.position.x += fx * c.speed * dt;
     c.position.z += fz * c.speed * dt;
+    for (let i = 0; i < imp.length; i++) {
+      const s = imp[i];
+      if (s.t <= 0) continue;
+      const k = s.t / s.dur;            // linear decay
+      c.position.x += s.vx * k * dt;
+      c.position.z += s.vz * k * dt;
+      s.t -= dt;
+    }
 
     // colliders (circle push-out, two passes for clusters)
     const cols = world.colliders || [];
@@ -187,6 +225,7 @@ export function createController(ctx, { input, world, cameraYaw }) {
     if (typeof yaw === 'number') c.yaw = yaw;
     c.speed = 0; spd.v = 0; trn.v = 0; c.turnRate = 0; c.accel = 0; accelSm = 0; lastSpeed = 0;
     c.velocity.set(0, 0, 0); pivot = null; c.state = 'idle';
+    face = null; c.clearImpulses(); c.moveScale = 1; c.locked = false; c.timeScale = 1;
   };
 
   return c;

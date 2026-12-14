@@ -1,5 +1,6 @@
-// Knight character: GLB loading, speed-driven locomotion blending, RunStop, procedural lean and
-// spring-bone secondary motion (cape, plume, skirt, pendant tassel). See docs/CONTRACTS.md.
+// Knight character: GLB loading, speed-driven locomotion blending, RunStop, combat one-shots (play),
+// sword draw/sheathe handling, hit flash, procedural lean and spring-bone secondary motion
+// (cape, plume, skirt, pendant tassel). See docs/CONTRACTS.md.
 // Asset source: blender/build_knight.py -> public/assets/knight.glb.
 // Deterministic: only dt / ctx.time are used (no wall clock).
 import * as THREE from 'three';
@@ -9,6 +10,14 @@ const URL = '/assets/knight.glb';
 // Authored in-place speeds (m/s) of the locomotion clips (see build_knight.py: WALK / RUN gaits).
 const AUTHORED = { Walk: 1.7, Run: 5.5 };
 const FIXED_H = 1 / 120; // spring-bone substep
+// Combat timing, mirrored from build_knight.py (ATTACK_HIT, T_DRAW, T_SHEATHED).
+const HIT_TIME = { Attack1: 0.28, Attack2: 0.25, Attack3: 0.36 };
+const ONE_SHOTS = ['Attack1', 'Attack2', 'Attack3', 'Dodge', 'Hit', 'Die'];
+const T_DRAW = 0.13; // Attack1: the hand closes on the hilt and the sword leaves the scabbard
+const T_SHEATHED = 0.48; // Sheathe: the guard reaches the scabbard mouth
+const LINGER = 2.4; // seconds the sword stays drawn after the last attack before it is sheathed
+const ARM_R = ['shoulder_R', 'upperarm_R', 'forearm_R', 'hand_R'];
+const END_FADE = 0.18; // one-shot -> locomotion fade
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
@@ -20,14 +29,20 @@ const seq = (pre, n, end) => [...Array.from({ length: n }, (_, i) => `${pre}${St
 const CHAIN_DEFS = [
   ...['L', 'M', 'R'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 16, drag: 2.0, grav: 1.0, wind: 0.6, maxAngle: 1.35, damping: 0.985 })),
   { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 38, drag: 1.6, grav: 0.7, wind: 0.8, maxAngle: 0.85, damping: 0.965 },
-  ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 70, drag: 0.8, grav: 0.4, wind: 0.25, maxAngle: 0.9, damping: 0.95 })),
+  ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 70, drag: 0.8, grav: 0.4, wind: 0.25, maxAngle: 0.5, damping: 0.95 })),
   { id: 'tassel', group: 'tassel', names: seq('tassel_', 2, 'tassel_end'), stiff: 30, drag: 1.0, grav: 1.0, wind: 0.4, maxAngle: 1.3, damping: 0.97 },
 ];
 // Capsule colliders: [boneA, offsetA, boneB, offsetB, r0, r1, groups]. Offsets in the knight's local frame
 // (x = left, y = up, z = forward), added to the bone's world position.
 const COLLIDERS = [
   ['hips', [0, 0.0, 0.0], 'neck', [0, -0.04, -0.01], 0.15, 0.13, ['cape', 'plume']],
-  ['hips', [0, -0.08, -0.02], 'hips', [0, -0.52, -0.05], 0.19, 0.24, ['cape']],
+  ['hips', [0, -0.08, -0.03], 'hips', [0, -0.55, -0.06], 0.19, 0.30, ['cape']],
+  ['skirt_B_01', [0, 0, 0], 'skirt_B_end', [0, 0, 0], 0.07, 0.09, ['cape']],
+  ['skirt_BL_01', [0, 0, 0], 'skirt_BL_end', [0, 0, 0], 0.07, 0.09, ['cape']],
+  ['skirt_BR_01', [0, 0, 0], 'skirt_BR_end', [0, 0, 0], 0.07, 0.09, ['cape']],
+  ['skirt_L_01', [0, 0, 0], 'skirt_L_end', [0, 0, 0], 0.06, 0.08, ['cape']],
+  ['skirt_R_01', [0, 0, 0], 'skirt_R_end', [0, 0, 0], 0.06, 0.08, ['cape']],
+  ['scabbard', [0, 0, 0], 'scabbard', [0.183, -0.62, -0.385], 0.045, 0.045, ['cape']],
   ['head', [0, 0.06, 0.0], 'head', [0, 0.16, 0.0], 0.13, 0.11, ['plume']],
   ['spine_03', [0.16, 0.0, 0.0], 'spine_03', [-0.16, 0.0, 0.0], 0.15, 0.15, ['plume', 'cape']],
   ['thigh_L', [0, 0, 0], 'shin_L', [0, 0, 0], 0.11, 0.095, ['cape', 'skirt', 'tassel']],
@@ -35,6 +50,8 @@ const COLLIDERS = [
   ['shin_L', [0, 0, 0], 'foot_L', [0, 0, 0], 0.085, 0.07, ['cape', 'skirt']],
   ['shin_R', [0, 0, 0], 'foot_R', [0, 0, 0], 0.085, 0.07, ['cape', 'skirt']],
 ];
+
+const smooth01 = (x) => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 * x); };
 
 export async function createCharacter(ctx) {
   const { scene, renderer } = ctx;
@@ -92,15 +109,30 @@ export async function createCharacter(ctx) {
   const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
   for (const n of ['Idle', 'Walk', 'Run', 'RunStop']) if (!clips[n]) throw new Error(`knight.glb: missing clip ${n}`);
   const actions = {};
-  for (const [name, clip] of Object.entries(clips)) {
+  const mkAction = (clip, loop) => {
     const a = mixer.clipAction(clip);
-    a.setLoop(name === 'RunStop' || name === 'RunStopR' ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+    a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
     a.clampWhenFinished = true;
-    a.timeScale = 0; // times are driven manually (phase sync)
+    a.timeScale = 0; // times are driven manually (phase sync / one-shot clocks)
     a.setEffectiveWeight(0);
     a.play();
-    actions[name] = a;
+    return a;
+  };
+  for (const [name, clip] of Object.entries(clips)) {
+    if (ONE_SHOTS.includes(name) || name === 'Sheathe') continue;
+    actions[name] = mkAction(clip, name !== 'RunStop' && name !== 'RunStopR');
   }
+  // one-shots get two action instances each so a clip can cross-fade into itself (Attack1 -> Attack1)
+  const shotActions = {};
+  for (const name of ONE_SHOTS) {
+    if (!clips[name]) continue;
+    shotActions[name] = [mkAction(clips[name], false), mkAction(clips[name].clone(), false)];
+  }
+  // Sheathe is layered on the right arm only (carry pose while the sword is drawn, then the sheathing move)
+  const armTrack = (t) => ARM_R.some((b) => t.name.startsWith(THREE.PropertyBinding.sanitizeNodeName(b) + '.'));
+  const sheatheAction = clips.Sheathe ? mkAction(new THREE.AnimationClip('SheatheArm', clips.Sheathe.duration, clips.Sheathe.tracks.filter(armTrack)), false) : null;
+  const clipInfo = {};
+  for (const name of ONE_SHOTS) if (clips[name]) clipInfo[name] = { duration: clips[name].duration, hit: HIT_TIME[name] ?? null };
   const stride = {
     Walk: AUTHORED.Walk * clips.Walk.duration,
     Run: AUTHORED.Run * clips.Run.duration,
@@ -112,8 +144,15 @@ export async function createCharacter(ctx) {
     prevYaw: null, yawRate: 0, prevSpeed: 0, accel: 0, sawStopState: false,
     stop: null, // { name, t, w, cancel }
     bank: 0, lean: 0,
-    oneShot: null,
+    shots: [], // active one-shots: { name, action, t, w, fade, outFade, ts, out, hold, done, resolve }
+    shotW: 0,
+    dead: false,
+    pin: 0, // spring chains follow the animation during rolls
   };
+  // sword: 'drawn' -> the weapon bone is driven from grip_R (in the right fist); otherwise the clips keep it
+  // in the scabbard. ow = override weight (smooth hand-over), carry = right-arm layer weight.
+  const weap = { drawn: false, pendingDraw: null, ow: 0, linger: 0, carry: 0, sheathe: null };
+  const flashSt = { color: new THREE.Color(), t: 0, dur: 0 };
 
   // ---------------------------------------------------------------- spring bones
   const chains = CHAIN_DEFS.map((d) => {
@@ -216,6 +255,8 @@ export async function createCharacter(ctx) {
       }
     }
     for (const c of chains) constrainChain(c);
+    const gy = root.position.y + 0.02;
+    for (const c of chains) for (let i = 1; i < c.n; i++) if (c.pos[i].y < gy) c.pos[i].y = gy;
   }
 
   function applySprings() {
@@ -244,6 +285,102 @@ export async function createCharacter(ctx) {
     _qpi.copy(_qp).invert();
     _q.premultiply(_qpi).multiply(_qp);
     b.quaternion.premultiply(_q);
+  }
+
+  // ---------------------------------------------------------------- one-shots
+  function play(name, opts = {}) {
+    const pair = shotActions[name];
+    if (!pair || (st.dead && name !== 'Die')) return Promise.resolve(false);
+    const fade = Math.max(0.01, opts.fade ?? 0.08);
+    const ts = opts.timeScale ?? opts.speed ?? 1;
+    // whatever is playing cross-fades out over the new clip's fade-in
+    let busy = null;
+    for (const o of st.shots) {
+      if (!o.out) { o.out = true; o.outFade = fade; if (!o.done) { o.done = true; o.resolve(false); } }
+      if (o.name === name) busy = o.action;
+    }
+    const action = busy === pair[0] ? pair[1] : pair[0];
+    st.shots = st.shots.filter((o) => o.action !== action); // instance reused: drop its stale fade
+    if (st.stop) st.stop.cancel = true;
+    const shot = { name, action, t: 0, w: 0, fade, outFade: END_FADE, ts, out: false, hold: name === 'Die', done: false, resolve: null };
+    const promise = new Promise((resolve) => { shot.resolve = resolve; });
+    st.shots.push(shot);
+    if (name.startsWith('Attack')) {
+      weap.linger = 0;
+      if (weap.sheathe && weap.drawn) weap.sheathe = null; // interrupt a sheathe that has not finished
+      if (!weap.drawn) {
+        if (name === 'Attack1') weap.pendingDraw = shot; // drawn when the hand closes on the hilt
+        else weap.drawn = true; // combo entered mid-way: the clip snaps the sword to the hand
+      }
+    }
+    return promise;
+  }
+
+  function updateShots(dt) {
+    let total = 0;
+    for (const o of st.shots) {
+      const dur = o.action.getClip().duration;
+      o.t = Math.min(o.t + dt * o.ts, dur);
+      o.action.time = o.t;
+      if (!o.done && o.t >= dur) { o.done = true; o.resolve(true); }
+      if (!o.out && !o.hold && o.t >= dur - END_FADE * Math.max(0.5, o.ts)) { o.out = true; o.outFade = END_FADE; }
+      o.w = o.out ? Math.max(0, o.w - dt / o.outFade) : Math.min(1, o.w + dt / o.fade);
+      if (o === weap.pendingDraw) {
+        if (o.out) weap.pendingDraw = null;
+        else if (o.t >= T_DRAW) { weap.drawn = true; weap.ow = 1; weap.pendingDraw = null; }
+      }
+    }
+    st.shots = st.shots.filter((o) => o.w > 0 || !o.out);
+    for (const o of st.shots) total += o.w;
+    const norm = total > 1 ? 1 / total : 1;
+    for (const [, pair] of Object.entries(shotActions)) for (const a of pair) a.setEffectiveWeight(0);
+    for (const o of st.shots) o.action.setEffectiveWeight(o.w * norm);
+    st.shotW = Math.min(1, total);
+    return st.shotW;
+  }
+
+  // Right-arm sword layer: carry pose while drawn, then the sheathing move once the knight is idle again.
+  function updateSwordLayer(dt, shotW) {
+    const attacking = st.shots.some((o) => !o.out && o.name.startsWith('Attack'));
+    if (weap.drawn && !attacking && !st.dead) weap.linger += dt;
+    if (weap.drawn && !weap.sheathe && weap.linger > LINGER && shotW < 0.05 && !st.dead) weap.sheathe = { t: 0 };
+    let target = weap.drawn ? 1 : 0;
+    if (weap.sheathe) {
+      const S = weap.sheathe;
+      S.t += dt;
+      if (S.t >= T_SHEATHED && weap.drawn) weap.drawn = false;
+      target = S.t < sheatheAction.getClip().duration - 0.12 ? 1 : 0;
+      if (S.t >= sheatheAction.getClip().duration) weap.sheathe = null;
+    }
+    weap.carry = clamp(weap.carry + (target > weap.carry ? dt / 0.15 : -dt / 0.15), 0, 1);
+    weap.ow = clamp(weap.ow + (weap.drawn ? dt / 0.1 : -dt / 0.12), 0, 1);
+    if (!sheatheAction) return;
+    sheatheAction.time = weap.sheathe ? Math.min(weap.sheathe.t, sheatheAction.getClip().duration) : 0;
+    const f = Math.min(0.97, weap.carry * (1 - shotW));
+    sheatheAction.setEffectiveWeight(f / (1 - f)); // mixer normalises: share of the arm = f
+  }
+
+  const _m = new THREE.Matrix4(), _mp = new THREE.Vector3(), _ms = new THREE.Vector3(), _mq = new THREE.Quaternion();
+  function applyWeaponOverride() {
+    if (!weaponBone || !gripBone || weap.ow <= 0) return;
+    root.updateMatrixWorld(true);
+    _m.copy(weaponBone.parent.matrixWorld).invert().multiply(gripBone.matrixWorld);
+    _m.decompose(_mp, _mq, _ms);
+    weaponBone.position.lerp(_mp, weap.ow);
+    weaponBone.quaternion.slerp(_mq, weap.ow);
+    weaponBone.updateMatrixWorld(true);
+  }
+
+  function updateFlash(dt) {
+    if (flashSt.t <= 0 && !flashSt.active) return;
+    flashSt.t = Math.max(0, flashSt.t - dt);
+    const k = flashSt.dur > 0 ? flashSt.t / flashSt.dur : 0;
+    for (const m of materials) {
+      if (m.name === 'M_Visor' || !m.emissive) continue;
+      m.emissive.copy(flashSt.color);
+      m.emissiveIntensity = 0.5 * k * k;
+    }
+    flashSt.active = flashSt.t > 0;
   }
 
   // ---------------------------------------------------------------- locomotion update
@@ -278,7 +415,7 @@ export async function createCharacter(ctx) {
     // RunStop trigger: explicit 'stop' state, or (fallback) a hard deceleration out of a run
     if (loco.state === 'stop') st.sawStopState = true;
     const wantsStop = loco.state === 'stop' || (!st.sawStopState && st.runW > 0.55 && st.accel < -7 && speed < st.speed);
-    if (!st.stop && wantsStop && st.runW > 0.4) startStop();
+    if (!st.stop && wantsStop && st.runW > 0.4 && st.shotW < 0.5) startStop();
     if (st.stop) {
       const S = st.stop, a = actions[S.name], dur = a.getClip().duration;
       S.t += dt;
@@ -293,35 +430,25 @@ export async function createCharacter(ctx) {
     st.idleT += dt;
 
     const sw = st.stop ? st.stop.w : 0;
-    const wIdle = (1 - st.moveW) * (1 - sw);
-    const wWalk = st.moveW * (1 - st.runW) * (1 - sw);
-    const wRun = st.moveW * st.runW * (1 - sw);
+    const shotW = updateShots(dt);
+    const lw = 1 - shotW; // locomotion share
+    const wIdle = (1 - st.moveW) * (1 - sw) * lw;
+    const wWalk = st.moveW * (1 - st.runW) * (1 - sw) * lw;
+    const wRun = st.moveW * st.runW * (1 - sw) * lw;
     const W = { Idle: wIdle, Walk: wWalk, Run: wRun, RunStop: 0, RunStopR: 0 };
-    if (st.stop) W[st.stop.name] = sw;
-    if (st.oneShot) {
-      const o = st.oneShot;
-      for (const k in W) W[k] *= 1 - o.w;
-      W[o.name] = (W[o.name] || 0) + o.w;
-    }
+    if (st.stop) W[st.stop.name] = sw * lw;
     for (const [name, a] of Object.entries(actions)) {
       a.setEffectiveWeight(W[name] || 0);
       if (name === 'Walk' || name === 'Run') a.time = st.phase * a.getClip().duration;
       else if (name === 'Idle') a.time = st.idleT % a.getClip().duration;
     }
-    if (st.oneShot) {
-      const o = st.oneShot, a = actions[o.name], dur = a.getClip().duration;
-      o.t += dt * (o.speed || 1);
-      a.time = Math.min(o.t, dur);
-      const end = o.t > dur - o.fade;
-      o.w = end ? damp(o.w, 0, 14, dt) : damp(o.w, 1, 20, dt);
-      if (end && o.w < 0.02) { st.oneShot = null; o.resolve(true); }
-    }
+    updateSwordLayer(dt, shotW);
     mixer.update(dt);
 
     // procedural lean: bank into turns (whole body, pivot at the feet) + accel lean (spine)
-    const bankT = clamp(-turnRate * s * 0.05, -0.22, 0.22);
+    const bankT = clamp(-turnRate * s * 0.05, -0.22, 0.22) * (1 - st.shotW);
     st.bank = damp(st.bank, bankT, 6, dt);
-    const leanT = clamp(accel * 0.012, -0.10, 0.10) * (1 - sw * 0.7);
+    const leanT = clamp(accel * 0.012, -0.10, 0.10) * (1 - sw * 0.7) * (1 - st.shotW);
     st.lean = damp(st.lean, leanT, 5, dt);
     pivot.rotation.set(0, 0, st.bank);
     pivot.updateMatrixWorld(true);
@@ -343,17 +470,62 @@ export async function createCharacter(ctx) {
     const n = Math.max(1, Math.ceil(dt / FIXED_H - 1e-6));
     const h = dt / n;
     for (let i = 0; i < n; i++) stepSprings(h, ctx.time + i * h);
+    // rolls and the death fall: cloth follows the animated chain more closely so it cannot whip through the body
+    const roll = st.shots.reduce((m, o) => (o.name === 'Dodge' ? Math.max(m, o.w * 0.9) : o.name === 'Die' ? Math.max(m, o.w * 0.6 * smooth01((o.t - 1.0) / 0.3)) : m), 0);
+    st.pin = roll > st.pin ? roll : damp(st.pin, roll, 8, dt);
+    if (st.pin > 0.01) {
+      for (const c of chains) {
+        if (c.group === 'skirt') continue;
+        for (let i = 1; i < c.n; i++) { c.pos[i].lerp(c.anim[i], st.pin); c.prev[i].lerp(c.anim[i], st.pin); }
+      }
+    }
     applySprings();
   }
 
+  // ---------------------------------------------------------------- sockets
+  const weaponBone = bone('weapon');
+  const gripBone = bone('grip_R');
+  const tipBone = bone('weapon_tip');
+  // sockets.weapon: at the guard, local +Y along the blade toward the tip (follows the sword in hand or sheath)
+  const weaponSocket = new THREE.Object3D();
+  weaponSocket.name = 'WeaponSocket';
+  let weaponLength = 0.68;
+  if (weaponBone) {
+    weaponBone.add(weaponSocket);
+    if (tipBone) {
+      weaponLength = tipBone.position.length();
+      weaponSocket.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tipBone.position.clone().normalize());
+    }
+  }
+  for (const m of materials) if (m.emissive && m.name !== 'M_Visor') { m.emissive.set(0x000000); m.emissiveIntensity = 0; }
+
   const api = {
     root,
-    sockets: { weapon: bone('weapon') || null, head: bone('head') || null },
+    sockets: { weapon: weaponBone ? weaponSocket : null, weaponLength, head: bone('head') || null },
+    clipInfo, // { Attack1: { duration, hit }, ... } hit = seconds into the clip where the blade connects
     setLocomotion(o) { Object.assign(loco, o); },
-    play(name, opts = {}) {
-      if (!actions[name]) return Promise.resolve(false);
-      if (st.oneShot) st.oneShot.resolve(false);
-      return new Promise((resolve) => { st.oneShot = { name, t: 0, w: 0, fade: opts.fade ?? 0.12, speed: opts.speed ?? 1, resolve }; });
+    play,
+    setDead(dead) {
+      if (dead && !st.dead) {
+        st.dead = true;
+        weap.sheathe = null;
+        return play('Die', { fade: 0.1 });
+      }
+      if (!dead && st.dead) {
+        st.dead = false;
+        for (const o of st.shots) { o.out = true; o.outFade = 0.25; o.hold = false; if (!o.done) { o.done = true; o.resolve(false); } }
+        weap.drawn = false; weap.pendingDraw = null; weap.sheathe = null; weap.linger = 0;
+        st.idleT = 0;
+      }
+      return Promise.resolve(true);
+    },
+    get isDead() { return st.dead; },
+    get swordDrawn() { return weap.drawn; },
+    flash(color = 0xffffff, seconds = 0.15) {
+      flashSt.color.set(color);
+      flashSt.dur = Math.max(1e-3, seconds);
+      flashSt.t = flashSt.dur;
+      flashSt.active = true;
     },
     update(dt) {
       dt = Math.min(Math.max(dt, 0), 0.1);
@@ -361,10 +533,12 @@ export async function createCharacter(ctx) {
         for (const m of materials) if (m.envMap === ownEnv) { m.envMap = null; m.needsUpdate = true; }
       }
       updateLocomotion(dt);
+      applyWeaponOverride();
       updateSprings(dt);
+      updateFlash(dt);
     },
     // debug / tooling
-    mixer, actions, bones, _state: st,
+    mixer, actions, shotActions, bones, _state: st, _weapon: weap,
   };
   return api;
 }

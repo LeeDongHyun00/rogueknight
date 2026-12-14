@@ -1,119 +1,241 @@
 {
-  "tracks": [
-    {
-      "id": "CHAR",
-      "goal": "Knight model/rig/anims matching the turnaround sheet; Blender source",
-      "best": "CHAR r1 (ef06570)",
-      "rounds": 1,
-      "status": "r2 building (cape/skirt clipping + combat clips)"
-    },
-    {
-      "id": "ENV",
-      "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
-      "best": "ENV r1 (54d83a3)",
-      "rounds": 1,
-      "status": "r2 building (reverse angles / background depth)"
-    },
-    {
-      "id": "MOVE",
-      "goal": "Input (kb/mouse/pad/touch), locomotion, AAA follow camera",
-      "best": "MOVE r1 (0e41f13)",
-      "rounds": 1,
-      "status": "r2 building (camera occlusion, framing)"
-    },
-    {
-      "id": "RENDER",
-      "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res",
-      "best": "RENDER r1 (ec33f45)",
-      "rounds": 1,
-      "status": "r2 building (hero lighting)"
-    },
-    {
-      "id": "BOSS",
-      "goal": "일식의 수호자 model/anims/attacks",
-      "best": "BOSS r3 (9f81705)",
-      "rounds": 3,
-      "status": "r4 building (black eclipse halo)"
-    }
-  ],
-  "rounds": [
-    {
-      "id": "R1",
-      "track": "MOVE",
-      "candidate": "MOVE r1 (0e41f13)",
-      "against": "v0 stub",
-      "verdict": "blind pairs: candidate 6, best 0, tie 6 (12 pairs)",
-      "smoke": "18/18 (was 17/18)",
-      "accepted": true,
-      "gap": "Critic: subject is a placeholder capsule, environment empty — owned by CHAR/ENV tracks already in progress. Camera-specific note: hero_front never showed a true front view; contact shadow drops out (stub world shadow frustum)."
-    },
-    {
-      "id": "R2",
-      "track": "BOSS",
-      "candidate": "BOSS v1 (f36fb3b)",
-      "against": "none (new asset) — blind gap review vs design ref",
-      "verdict": "gap score 56/100",
-      "smoke": "build OK; additive",
-      "accepted": true,
-      "gap": "Wings read as a spiky starburst of identical cones; need tiered flat blade feathers along a gold arm with cream down at roots, balanced metal (one wing blows out). Secondary: halo renders as glowing orange sun instead of black disc; missing shoulder ring mechanisms; toy-like arms; flat tabard."
-    },
-    {
-      "id": "R3",
-      "track": "CHAR",
-      "candidate": "CHAR r1 (ef06570)",
-      "against": "best (MOVE r1 + stubs)",
-      "verdict": "blind pairs: candidate 12, best 0, tie 0 (high)",
-      "smoke": "18/18",
-      "accepted": true,
-      "gap": "Largest overall gap = environment missing (ENV in progress). Character-specific: navy skirt panels render through the crimson cape in back views; scabbard through skirt; visor reads as pale line not jade glow; plume stiff/stringy; idle arms A-pose."
-    },
-    {
-      "id": "R4",
-      "track": "BOSS",
-      "candidate": "BOSS r2 (86874c2)",
-      "against": "BOSS v1",
-      "verdict": "blind pairs: candidate 5, best 0 (high)",
-      "smoke": "build OK",
-      "accepted": true,
-      "gap": "Wing span only ~2x shoulders and drooping; target 5–6x, raised up/out; needs large gold ring hubs at shoulders. Halo still glowing orange instead of black void."
-    },
-    {
-      "id": "R5",
-      "track": "BOSS",
-      "candidate": "BOSS r3 (9f81705)",
-      "against": "BOSS r2",
-      "verdict": "blind pairs: candidate 5, best 0 (high)",
-      "smoke": "build OK",
-      "accepted": true,
-      "gap": "Head halo renders as a glowing amber sun with a filled interior; must be a matte black void with only a thin hot corona rim + gold spikes, and must not vanish edge-on (paper-thin card)."
-    },
-    {
-      "id": "R6",
-      "track": "ENV",
-      "candidate": "ENV r1 (54d83a3)",
-      "against": "best (MOVE+CHAR, stub world)",
-      "verdict": "blind pairs: candidate 12, best 0 (high)",
-      "smoke": "18/18",
-      "accepted": true,
-      "gap": "Knight reads as a near-black cut-out against bright barley (cape maroon-brown, plume grey-blue, no armor specular) — needs warm rim/key from the eclipse direction + camera-side fill + exposure match. Secondary: paper-cut-out background (lollipop pine cards, uniform lavender haze); barley uniform saturated yellow, no root darkening/gust value patterns, flattened 'crop circle' at feet; lanterns low-poly with flat white windows; visor white not jade. Red flag: camera ends up behind/inside a stone lantern at run start."
-    },
-    {
-      "id": "R7",
-      "track": "RENDER",
-      "candidate": "ENV r1 + RENDER r1",
-      "against": "ENV r1 (raw render)",
-      "verdict": "blind pairs: candidate 12, best 0 (medium)",
-      "smoke": "18/18",
-      "accepted": true,
-      "gap": "Knight is a near-black silhouette in every follow view (both R6 and R7 critics independently): needs character-only warm rim from the eclipse + cool camera-side fill, exposure match, visor emissive staying jade (currently clips white), plume soft strands. Secondary: reverse angles empty (barley hard edge, bald hills, lollipop pines); camera inside stone lantern at run start; cape planks out stiffly in turn."
-    }
-  ],
-  "open": [
-    "Walk framing: knight fills ~55% of frame height at 3.8 m / FOV 50 — reference video keeps the character ~35–40% (lower third). Revisit after the real knight lands.",
-    "Camera treats colliders as infinitely tall (pulls in for short props).",
-    "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on."
-  ],
-  "next": [
-    "Integrate CHAR, ENV, RENDER as they land; judge each blind against the current best."
-  ]
+ "tracks": [
+  {
+   "id": "CHAR",
+   "goal": "Knight model/rig/anims matching the turnaround sheet; Blender source",
+   "best": "CHAR r2 (0797c79)",
+   "rounds": 2,
+   "status": "r3 finishing (cape) → r4: hi→lo bake, attack secondary motion, Finisher clip, foot lock/IK, no faceting, glb opt"
+  },
+  {
+   "id": "ENV",
+   "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
+   "best": "ENV r1 (54d83a3)",
+   "rounds": 1,
+   "status": "r3 building: hero readability, far-field depth, 창살 lattice, 2 cm colliders (box)"
+  },
+  {
+   "id": "MOVE",
+   "goal": "Input (kb/mouse/pad/touch), locomotion, AAA follow camera",
+   "best": "MOVE r1 (0e41f13)",
+   "rounds": 1,
+   "status": "r2 building: camera occlusion/framing, shared collide.js"
+  },
+  {
+   "id": "RENDER",
+   "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res",
+   "best": "RENDER r2 (61e06a3)",
+   "rounds": 2,
+   "status": "r4 building: eclipse light & darkness, field grade, contact shadow, fog"
+  },
+  {
+   "id": "BOSS",
+   "goal": "일식의 수호자 model/anims/attacks",
+   "best": "BOSS r6 (0b03690)",
+   "rounds": 7,
+   "status": "reopened r8: hi→lo bake, PBR, no faceting, glb optimize (rig preserved)"
+  },
+  {
+   "id": "GAME",
+   "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
+   "best": "GAME r2 (b087a14)",
+   "rounds": 3,
+   "status": "r3 accepted (11-2-3); r4 building: finisher, combo/dodge, hit impact, HUD overlap fix, collide.js"
+  },
+  {
+   "id": "QA",
+   "status": "building tools/qa: anim_qa (foot slide ≤2cm, contact ≤2cm, pops), collide_qa (≤2cm)"
+  }
+ ],
+ "rounds": [
+  {
+   "id": "R1",
+   "track": "MOVE",
+   "candidate": "MOVE r1 (0e41f13)",
+   "against": "v0 stub",
+   "verdict": "blind pairs: candidate 6, best 0, tie 6 (12 pairs)",
+   "smoke": "18/18 (was 17/18)",
+   "accepted": true,
+   "gap": "Critic: subject is a placeholder capsule, environment empty — owned by CHAR/ENV tracks already in progress. Camera-specific note: hero_front never showed a true front view; contact shadow drops out (stub world shadow frustum)."
+  },
+  {
+   "id": "R2",
+   "track": "BOSS",
+   "candidate": "BOSS v1 (f36fb3b)",
+   "against": "none (new asset) — blind gap review vs design ref",
+   "verdict": "gap score 56/100",
+   "smoke": "build OK; additive",
+   "accepted": true,
+   "gap": "Wings read as a spiky starburst of identical cones; need tiered flat blade feathers along a gold arm with cream down at roots, balanced metal (one wing blows out). Secondary: halo renders as glowing orange sun instead of black disc; missing shoulder ring mechanisms; toy-like arms; flat tabard."
+  },
+  {
+   "id": "R3",
+   "track": "CHAR",
+   "candidate": "CHAR r1 (ef06570)",
+   "against": "best (MOVE r1 + stubs)",
+   "verdict": "blind pairs: candidate 12, best 0, tie 0 (high)",
+   "smoke": "18/18",
+   "accepted": true,
+   "gap": "Largest overall gap = environment missing (ENV in progress). Character-specific: navy skirt panels render through the crimson cape in back views; scabbard through skirt; visor reads as pale line not jade glow; plume stiff/stringy; idle arms A-pose."
+  },
+  {
+   "id": "R4",
+   "track": "BOSS",
+   "candidate": "BOSS r2 (86874c2)",
+   "against": "BOSS v1",
+   "verdict": "blind pairs: candidate 5, best 0 (high)",
+   "smoke": "build OK",
+   "accepted": true,
+   "gap": "Wing span only ~2x shoulders and drooping; target 5–6x, raised up/out; needs large gold ring hubs at shoulders. Halo still glowing orange instead of black void."
+  },
+  {
+   "id": "R5",
+   "track": "BOSS",
+   "candidate": "BOSS r3 (9f81705)",
+   "against": "BOSS r2",
+   "verdict": "blind pairs: candidate 5, best 0 (high)",
+   "smoke": "build OK",
+   "accepted": true,
+   "gap": "Head halo renders as a glowing amber sun with a filled interior; must be a matte black void with only a thin hot corona rim + gold spikes, and must not vanish edge-on (paper-thin card)."
+  },
+  {
+   "id": "R6",
+   "track": "ENV",
+   "candidate": "ENV r1 (54d83a3)",
+   "against": "best (MOVE+CHAR, stub world)",
+   "verdict": "blind pairs: candidate 12, best 0 (high)",
+   "smoke": "18/18",
+   "accepted": true,
+   "gap": "Knight reads as a near-black cut-out against bright barley (cape maroon-brown, plume grey-blue, no armor specular) — needs warm rim/key from the eclipse direction + camera-side fill + exposure match. Secondary: paper-cut-out background (lollipop pine cards, uniform lavender haze); barley uniform saturated yellow, no root darkening/gust value patterns, flattened 'crop circle' at feet; lanterns low-poly with flat white windows; visor white not jade. Red flag: camera ends up behind/inside a stone lantern at run start."
+  },
+  {
+   "id": "R7",
+   "track": "RENDER",
+   "candidate": "ENV r1 + RENDER r1",
+   "against": "ENV r1 (raw render)",
+   "verdict": "blind pairs: candidate 12, best 0 (medium)",
+   "smoke": "18/18",
+   "accepted": true,
+   "gap": "Knight is a near-black silhouette in every follow view (both R6 and R7 critics independently): needs character-only warm rim from the eclipse + cool camera-side fill, exposure match, visor emissive staying jade (currently clips white), plume soft strands. Secondary: reverse angles empty (barley hard edge, bald hills, lollipop pines); camera inside stone lantern at run start; cape planks out stiffly in turn."
+  },
+  {
+   "id": "R8",
+   "track": "GAME",
+   "candidate": "GAME r2 (b087a14) on main (real world/knight/boss/post)",
+   "against": "main without game layer",
+   "verdict": "non-regression: locomotion shots pixel-identical (mean abs diff 0.0); selfTest covers full loop",
+   "smoke": "47/47 (incl. 29 game selfTest checks)",
+   "accepted": true,
+   "gap": "Blind gap review of gameplay shots pending."
+  },
+  {
+   "id": "R9",
+   "track": "BOSS",
+   "candidate": "BOSS r4 (260ab17)",
+   "against": "BOSS r3",
+   "verdict": "blind pairs: candidate 5, best 0 (high)",
+   "smoke": "47/47 on main after merge",
+   "accepted": true,
+   "gap": "Body doesn't read as a massive giant: squat torso, tiny sunken head, beaked helm/eyes invisible, slab-thin profile. Secondary: armor brown not blue-black; tabard narrow banner; feather down reads as popcorn."
+  },
+  {
+   "id": "R11",
+   "track": "GAME",
+   "candidate": "GAME r2 gameplay screens (14 views)",
+   "against": "none — blind gap review vs refs",
+   "verdict": "gap score 58/100",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Combat readability/impact: wraiths same value as backlit knight, no clear telegraph; thin pale trails, tiny sparks, no hit flash/recoil; tiny old-style damage numerals. Red flags: title shows two eclipse discs, sky sun covers subtitle; boss bar over boss halo, wing under objective panel; lantern prompt overlaps knight; HUD undersized at 720p."
+  },
+  {
+   "id": "R10",
+   "track": "RENDER",
+   "candidate": "RENDER r2 hero lighting (61e06a3)",
+   "against": "best (RENDER r1)",
+   "verdict": "blind pairs: candidate 12, best 0 (high)",
+   "smoke": "18/18 candidate; full 47-check smoke on main after merge pending",
+   "accepted": true,
+   "gap": "Knight looks pasted-on: plume clips to pure-white blob on back views; flat armor/cape (no tight speculars, no cloth roughness/fold shading); salmon patch under plume on upper back (shading error). Secondary: sparse reverse-angle backdrop; low-poly lanterns/pavilion; camera lantern occlusion; cape panel whips out rigidly in turns."
+  },
+  {
+   "id": "R12",
+   "track": "BOSS",
+   "candidate": "BOSS r5 (7e3f0e2)",
+   "against": "BOSS r4",
+   "verdict": "blind pairs: candidate 5, best 0 (medium)",
+   "smoke": "pending on main",
+   "accepted": true,
+   "gap": "Armor doesn't read as plate: blobby mass with tiled sun-pattern texture and thin hoop bands; needs layered blue-black steel plates with sculpted gold edge trim, stacked pauldrons, metallic specular. Red flags: tabard rigid/detached in slam; halo interior bronze in slam view."
+  },
+  {
+   "id": "R13",
+   "track": "BOSS",
+   "candidate": "BOSS r6 (0b03690)",
+   "against": "BOSS r5",
+   "verdict": "blind pairs: candidate 7, best 0 (high) incl. 2 in-game pairs",
+   "smoke": "pending on main",
+   "accepted": true,
+   "gap": "Body geometry is rounded capsules with gold hoops; needs angular layered plate (bevels, overlapping lames, sculpted breastplate around the chest disc). Secondary: crimson cloth too small (no scarf, narrow tabard); helm small; feather blotches/cotton-like down."
+  },
+  {
+   "id": "R14",
+   "track": "CHAR",
+   "candidate": "main + CHAR r2 (0797c79): clipping fixes + combat clips",
+   "against": "main (CHAR r1)",
+   "verdict": "blind pairs: candidate 7, best 1, tie 7 (medium)",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Cape: flat uniform maroon slab at rest; balloons with banding when running; flags rigidly in turns; back faces render flat white during attacks. Regression noted: scabbard crosses right forearm in hero_front. Plume reads as bloom-blown mop; helmet front plain."
+  },
+  {
+   "id": "R15",
+   "track": "BOSS",
+   "candidate": "BOSS r7 (670da60): faceted plate geometry, wider tabard",
+   "against": "BOSS r6",
+   "verdict": "blind pairs: candidate 1, best 5, tie 1 (medium)",
+   "smoke": "n/a (not merged)",
+   "accepted": false,
+   "gap": "Rejected: octagonal chest housing reads mechanical, wide tabard hides knee stars. Remaining gap vs ref (for any future pass): wings sparse single-row fronds; need dense multi-tier engraved blade-feather fans; dark-brown backlit wing undersides; popcorn-like down."
+  },
+  {
+   "id": "R16",
+   "track": "RENDER",
+   "candidate": "RENDER r3 (08dc30a): heroLight material response — plume bloom clamp, cape saturation, armor kept blue-black",
+   "against": "main (RENDER r2 + CHAR r2)",
+   "verdict": "blind pairs: candidate 14, best 1, tie 0 (medium)",
+   "smoke": "47/47 (builder); main re-run after merge",
+   "accepted": true,
+   "gap": "Largest gap: barley field graded too hot/flat amber under a night eclipse sky; no value variation, no contact shadow under characters, no height fog on mid-ground. Secondary: plume reads as a wig in back views; cape breaks/streams sideways in turn; camera has no occlusion (lantern fills frame in run strip)."
+  },
+  {
+   "id": "R17",
+   "track": "ENV",
+   "candidate": "ENV r2 (2d2be47): dense in every direction — silver-grass meadows, wooded hills, gates/정자/hamlet, layered haze",
+   "against": "main (RENDER r2 base)",
+   "verdict": "blind pairs: candidate 2, best 13, tie 0 (medium)",
+   "smoke": "47/47",
+   "accepted": false,
+   "gap": "Rejected: knight swallowed by barley in every follow view (smaller trample, hidden legs/emblem); far hills read as flat hazy card, jagged far-field band. Wins only wide orbit/hero_front composition. Sent back as ENV r3. Critic's overall top gap: hero back view reads as toy — blown plume mop, slab cape, matte armor (forwarded to CHAR r3)."
+  },
+  {
+   "id": "R18",
+   "track": "GAME",
+   "candidate": "GAME r3 (bd84c30): combat readability — ember-rim wraiths, red wind-up telegraph discs, barley parting, wide gold sword trail, bold damage numbers, lining numerals, single eclipse title, lantern badge prompt, HUD 1.3x",
+   "against": "main (same base, game shots)",
+   "verdict": "blind pairs: candidate 11, best 2, tie 3 (medium)",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Largest gap: hit impact still weak vs ref — needs thick additive crescent trail on attack plane, 60 ms hitstop + white flash + sparks every hit, consistent red wind-up on every wraith attack. Red flags (must-fix r4): 1.3x HUD makes player bars collide with boss bar; grey damage-trail bar stays ~70% after death/boss kill (pre-existing); victory reuses defeat panel ('Retry'); boss intro name card duplicates boss bar title; lit-lantern beam is a hard rectangle; crop-circle trample ring."
+  }
+ ],
+ "open": [
+  "Walk framing: knight fills ~55% of frame height at 3.8 m / FOV 50 — reference video keeps the character ~35–40% (lower third). Revisit after the real knight lands.",
+  "Camera treats colliders as infinitely tall (pulls in for short props).",
+  "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
+  "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
+ ],
+ "next": [
+  "Phase-3 user spec: attack secondary motion, hi→lo baked PBR glb (knight+boss), no faceting @1080p, no pop/foot slide, 창살 lattice, collision ≤2cm, eclipse light/dark, combo/dodge/finisher, 1080p60 budgets."
+ ]
 }

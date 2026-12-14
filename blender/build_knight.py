@@ -103,7 +103,8 @@ A_JADE = (0.5, 0.0, 0.625, 0.125)
 A_LACQ = (0.625, 0.0, 0.75, 0.125)
 A_CORD = (0.5, 0.125, 0.625, 0.25)
 A_BLUE = (0.625, 0.125, 0.75, 0.25)
-A_GOLDT = (0.75, 0.0, 1.0, 0.25)
+A_GOLDT = (0.75, 0.0, 1.0, 0.125)
+A_BLADE = (0.75, 0.125, 1.0, 0.25)
 # Cloth atlas regions
 C_CAPE = (0.0, 0.0, 0.5, 1.0)
 C_SCARF = (0.5, 0.5, 1.0, 1.0)
@@ -424,13 +425,25 @@ def build_armor_textures(N=1024):
     sl = rsl(A_GOLDT, H, W)
     h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
     cv = Canvas(h, w)
-    for (x, y, s, f) in ((60, 70, 34, 1), (190, 180, 30, -1), (180, 60, 26, 1)):
+    for (x, y, s, f) in ((60, 64, 30, 1), (190, 60, 28, -1)):
         cloud_scroll(cv, x, y, s, f, 3.0)
     gsl = col[sl]
     col[sl] = gold * (0.9 + 0.2 * n1[sl][..., None]) * (1 - 0.55 * cv.m[..., None])
     rough[sl] = 0.26 + 0.25 * cv.m
     metal[sl] = 1.0
     hgt[sl] = -cv.m * 0.6
+
+    # --- polished blade steel (drawn hwando): bright, finely brushed along u, pale temper line
+    sl = rsl(A_BLADE, H, W)
+    h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    brush = value_noise(h, w, 2, rng, 1)
+    brush = 0.5 + 0.5 * np.sin(ys * 1.7 + brush * 6.0)
+    hamon = np.clip(1 - np.abs((xs / w) - 0.5 - 0.06 * np.sin(ys / h * 40)) * 6, 0, 1)
+    col[sl] = np.array([0.66, 0.68, 0.72]) * (0.9 + 0.08 * brush[..., None]) + 0.12 * hamon[..., None]
+    rough[sl] = 0.16 + 0.06 * brush
+    metal[sl] = 1.0
+    hgt[sl] = brush * 0.05
 
     nrm = height_to_normal(hgt, 1.6)
     orm = np.stack([np.ones_like(rough), np.clip(rough, 0.04, 1), np.clip(metal, 0, 1)], -1)
@@ -499,8 +512,8 @@ def build_cloth_textures(N=1024):
     un = np.linspace(0, 1, w)
     n1d = value_noise(1, w, 18, rng, 3)[0]
     cut = 0.958 - 0.05 * n1d
-    for (uc, dep, wid) in ((0.5, 0.34, 0.018), (0.12, 0.12, 0.05), (0.31, 0.08, 0.035), (0.67, 0.10, 0.04),
-                           (0.84, 0.07, 0.03), (0.22, 0.05, 0.02), (0.58, 0.05, 0.02), (0.95, 0.09, 0.05)):
+    for (uc, dep, wid) in ((0.5, 0.10, 0.045), (0.12, 0.075, 0.05), (0.31, 0.05, 0.035), (0.67, 0.065, 0.04),
+                           (0.84, 0.045, 0.03), (0.22, 0.035, 0.02), (0.58, 0.035, 0.02), (0.95, 0.065, 0.05)):
         cut -= dep * np.clip(1 - np.abs(un - uc) / wid, 0, 1) ** 1.4
     cut += 0.03 * np.clip(1 - np.abs(un - 0.07) / 0.06, 0, 1)   # long point at one corner
     cutv = cut[None, :] + (value_noise(h, w, 3, rng, 1) - 0.5) * 0.012
@@ -519,7 +532,7 @@ def build_cloth_textures(N=1024):
     # holes near the bottom
     ho = Canvas(h, w)
     for _ in range(9):
-        hx, hy = rng.random() * w, (0.04 + rng.random() * 0.22) * h
+        hx, hy = rng.random() * w, (0.05 + rng.random() * 0.07) * h
         ho.ellipse(hx, hy, 3 + rng.random() * 6, 2 + rng.random() * 5, rng.random() * 3)
     alpha *= 1 - (ho.m > 0.5)
     # darken worn edges
@@ -742,9 +755,9 @@ CAPE_KEYS = [  # v, z, y_center, half_width, wrap(k)
     (0.00, 1.515, 0.120, 0.205, 0.105),
     (0.10, 1.375, 0.158, 0.245, 0.050),
     (0.25, 1.165, 0.190, 0.285, 0.045),
-    (0.50, 0.860, 0.245, 0.330, 0.050),
-    (0.75, 0.560, 0.305, 0.365, 0.060),
-    (1.00, 0.250, 0.355, 0.400, 0.070),
+    (0.50, 0.860, 0.262, 0.335, 0.050),
+    (0.75, 0.560, 0.345, 0.375, 0.065),
+    (1.00, 0.250, 0.405, 0.410, 0.075),
 ]
 
 
@@ -767,7 +780,7 @@ def skirt_point(a, v, pleat=True):
     z = SKIRT_TOP - v * (SKIRT_TOP - (0.53 + 0.025 * math.cos(a)))
     rx = 0.146 + 0.19 * v ** 0.9
     ryf = 0.118 + 0.15 * v ** 0.95
-    ryb = 0.114 + 0.17 * v ** 0.95
+    ryb = 0.112 + 0.150 * v ** 0.95
     ry = lerp(ryb, ryf, 0.5 + 0.5 * math.cos(a))
     cy = 0.012 + 0.03 * v
     pl = 0.011 * math.sin(a * 26) * smoothstep(0.04, 0.35, v) if pleat else 0.0
@@ -779,8 +792,8 @@ CAPE_COLS = {'R': -0.62, 'M': 0.0, 'L': 0.62}
 PLUME_PTS = [(0, 0.036, 1.866), (0, 0.090, 1.935), (0, 0.180, 1.950), (0, 0.262, 1.885), (0, 0.305, 1.755),
              (0, 0.318, 1.600), (0, 0.312, 1.420)]
 TASSEL_PTS = [(0.062, -0.128, 1.092), (0.062, -0.165, 0.935), (0.062, -0.21, 0.735)]
-SCAB_TOP = Vector((0.232, -0.10, 1.07))
-SCAB_TIP = Vector((0.335, 0.235, 0.375))
+SCAB_TOP = Vector((0.262, -0.085, 1.075))
+SCAB_TIP = Vector((0.445, 0.300, 0.455))
 
 
 def bone_table():
@@ -830,8 +843,35 @@ def bone_table():
     add('scabbard', SCAB_TOP, SCAB_TIP, 'hips')
     hd = (SCAB_TOP - SCAB_TIP).normalized()
     guard = SCAB_TOP + hd * 0.012
-    add('weapon', guard, guard + hd * 0.21, 'scabbard')
+    # the sword bone hangs off the root so clips can carry it from the scabbard to the hand (grip_R)
+    add('weapon', guard, guard + hd * 0.21, 'root')
     return B
+
+
+# Grip: where the sword handle sits in each gloved fist (hand-bone local: x palm side, y along the hand,
+# z thumb side). The blade leaves the fist on the thumb side (+z); the guard sits SWORD_GUARD past the grip.
+GRIP_LOCAL = {'L': Vector((0.026, 0.100, 0.0)), 'R': Vector((-0.026, 0.100, 0.0))}
+SWORD_GUARD = 0.05
+BLADE_LEN = 0.68
+GRIP_TAU = 22 * math.pi / 180.0   # the handle crosses the palm diagonally: blade leans toward the fingers
+
+
+def sword_rest_frame():
+    d = (SCAB_TIP - SCAB_TOP).normalized()
+    side = (Vector((0, 0, 1)) - d * d.z).normalized()
+    return d, side
+
+
+def sword_matrix(guard, blade, edge, weapon_rest):
+    """Armature-space matrix for the 'weapon' bone that puts the guard at `guard`, the blade along `blade`
+    and the edge toward `edge` (weapon_rest: the bone's rest matrix, sheathed)."""
+    d, side = sword_rest_frame()
+    b = blade.normalized()
+    e = (edge - b * edge.dot(b)).normalized()
+    A = Matrix((b, e, b.cross(e))).transposed()
+    A0 = Matrix((d, side, d.cross(side))).transposed()
+    Rw = A @ A0.transposed()
+    return Matrix.Translation(guard) @ (Rw @ weapon_rest.to_3x3()).to_4x4()
 
 
 REST = {}
@@ -857,6 +897,28 @@ def build_armature(coll):
         ref = Vector((0, -1, 0)) if abs(dirv.y) < 0.9 else Vector((0, 0, 1))
         eb.align_roll(ref)
         ebs[n] = eb
+    # grip_R: child of hand_R at the exact pose the sword bone takes when held (blade = hand +z, edge = hand +y)
+    hm = ebs['hand_R'].matrix.copy()
+    X, Y, Z = hm.col[0].xyz, hm.col[1].xyz, hm.col[2].xyz
+    G = hm.translation + X * GRIP_LOCAL['R'].x + Y * GRIP_LOCAL['R'].y + Z * GRIP_LOCAL['R'].z
+    blade = Z * math.cos(GRIP_TAU) + Y * math.sin(GRIP_TAU)
+    edge = Y * math.cos(GRIP_TAU) - Z * math.sin(GRIP_TAU)
+    M = sword_matrix(G + blade * SWORD_GUARD, blade, edge, ebs['weapon'].matrix.copy())
+    eb = data.edit_bones.new('grip_R')
+    eb.head = M.translation
+    eb.tail = M.translation + M.col[1].xyz * 0.21
+    eb.align_roll(M.col[2].xyz)
+    eb.parent = ebs['hand_R']
+    eb.use_deform = False
+    # weapon_tip: marks the blade tip (sockets.weaponLength = its distance from the guard)
+    d, _ = sword_rest_frame()
+    wb = ebs['weapon']
+    eb = data.edit_bones.new('weapon_tip')
+    eb.head = wb.head + d * BLADE_LEN
+    eb.tail = eb.head + d * 0.04
+    eb.align_roll(wb.z_axis)
+    eb.parent = wb
+    eb.use_deform = False
     bpy.ops.object.mode_set(mode='OBJECT')
     for b in data.bones:
         REST[b.name] = dict(head=b.head_local.copy(), tail=b.tail_local.copy(), m3=b.matrix_local.to_3x3(),
@@ -869,6 +931,12 @@ def build_armature(coll):
         hinge = n.cross(a).normalized()
         REST['thigh_' + s]['hinge'] = hinge
         REST['shin_' + s]['hinge'] = hinge
+        # arm hinge (same construction as the arm IK: elbow offset direction x shoulder->wrist axis)
+        S, E, Wr = REST['upperarm_' + s]['head'], REST['forearm_' + s]['head'], REST['hand_' + s]['head']
+        a = (Wr - S).normalized()
+        n = ((E - S) - a * (E - S).dot(a)).normalized()
+        REST['upperarm_' + s]['hinge'] = n.cross(a).normalized()
+        REST['forearm_' + s]['hinge'] = n.cross(a).normalized()
     return arm
 
 
@@ -1938,7 +2006,7 @@ def part_sword():
         p = g + d * (0.68 * t) + side * (0.018 * math.sin(math.pi * t))
         wd = 0.017 * (1 - 0.35 * t) if t < 1 else 0.001
         rows.append([p - side * wd, p + lat * 0.0035 - side * wd * 0.2, p + side * wd, p - lat * 0.0035 - side * wd * 0.2])
-    mb.grid(rows, closed=True, rect=inset(A_STEEL), W='weapon')
+    mb.grid(rows, closed=True, rect=inset(A_BLADE), W='weapon')
     finalize('Sword_Grip_Blade', mb, 'armor', sharp=40)
 
 
@@ -2056,6 +2124,9 @@ def apply_params(arm, P):
         LEG['maxover'] = max(LEG['maxover'], D.length - (L1 + L2) * 0.9995)
         a = D.normalized()
         pole = Matrix.Rotation(P['hyaw'] * 0.6 + P[s + '_fyaw'] * 0.5, 3, 'Z') @ Vector((0.12 * sg, -1, 0))
+        ph = float(P.get('pole_hips', 0.0))
+        if ph > 1e-4:
+            pole = pole.lerp(hips_R(P) @ Vector((0.12 * sg, -1, 0)), ph)
         n = (pole - a * pole.dot(a)).normalized()
         ca = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1)
         sa = math.sqrt(1 - ca * ca)
@@ -2067,6 +2138,8 @@ def apply_params(arm, P):
         set_bone_dir(sh, 'shin_' + s, (Ae - K).normalized(), hinge, K)
         bpy.context.view_layer.update()
         Rf = Matrix.Rotation(P[s + '_fyaw'], 3, 'Z') @ Matrix.Rotation(-P[s + '_pitch'], 3, 'X')
+        if ph > 1e-4:
+            Rf = Rf.to_quaternion().slerp((hips_R(P) @ Rf).to_quaternion(), ph).to_matrix()
         ft.matrix = Matrix.Translation(Ae) @ (Rf @ REST['foot_' + s]['m3']).to_4x4()
         bpy.context.view_layer.update()
         pbs['toe_' + s].rotation_quaternion = rot_arm('toe_' + s, -P[s + '_toe'], 0, 0)
@@ -2080,13 +2153,110 @@ def apply_params(arm, P):
         'FR': (-0.80 * max(0, fr) + 0.25 * max(0, -fr), 0.35 * max(0, fr)),
         'L': (-0.40 * fl, 0.1 * abs(fl)),
         'R': (-0.40 * fr, 0.1 * abs(fr)),
-        'BL': (0.70 * max(0, -fl) - 0.2 * max(0, fl), -0.2 * max(0, -fl)),
-        'BR': (0.70 * max(0, -fr) - 0.2 * max(0, fr), -0.2 * max(0, -fr)),
-        'B': (0.45 * max(0, -fl, -fr), -0.1 * max(0, -fl, -fr)),
+        'BL': (0.40 * max(0, -fl) - 0.2 * max(0, fl), -0.15 * max(0, -fl)),
+        'BR': (0.40 * max(0, -fr) - 0.2 * max(0, fr), -0.15 * max(0, -fr)),
+        'B': (0.25 * max(0, -fl, -fr), -0.08 * max(0, -fl, -fr)),
     }
     for ch, (p1, p2) in sk.items():
         pbs['skirt_%s_01' % ch].rotation_quaternion = rot_arm('skirt_%s_01' % ch, p1, 0, 0)
         pbs['skirt_%s_02' % ch].rotation_quaternion = rot_arm('skirt_%s_02' % ch, p2, 0, 0)
+    apply_arms_weapon(arm, P)
+
+
+def grip_frame(b, f):
+    """Hand axes for a fist holding a handle along blade dir b, forearm dir f (elbow->wrist)."""
+    y0 = f - b * f.dot(b)
+    if y0.length < 1e-4:
+        y0 = Vector((0, 0, -1)) - b * b.z
+    y0.normalize()
+    Zh = b * math.cos(GRIP_TAU) - y0 * math.sin(GRIP_TAU)
+    Yh = b * math.sin(GRIP_TAU) + y0 * math.cos(GRIP_TAU)
+    return Yh.cross(Zh), Yh, Zh
+
+
+def arm_ik(arm, s, G, b, pole, w):
+    """Two-bone arm IK: put the fist's grip centre at G holding a handle along b; elbow toward `pole`.
+    w blends from the FK pose already on the bones (0) to the IK pose (1)."""
+    pbs = arm.pose.bones
+    names = ('upperarm_' + s, 'forearm_' + s, 'hand_' + s)
+    fk = [(pbs[n].rotation_quaternion.copy(), pbs[n].location.copy()) for n in names]
+    S = pbs[names[0]].head.copy()
+    L1, L2 = REST[names[0]]['len'], REST[names[1]]['len']
+    gl = GRIP_LOCAL[s]
+    b = b.normalized()
+    pole = pole.normalized()
+    f = (G - S).normalized()
+    for _ in range(5):
+        Xh, Yh, Zh = grip_frame(b, f)
+        Wp = G - (Xh * gl.x + Yh * gl.y + Zh * gl.z)
+        D = Wp - S
+        d = clamp(D.length, abs(L1 - L2) + 0.03, (L1 + L2) * 0.999)
+        a = D.normalized()
+        n = pole - a * pole.dot(a)
+        if n.length < 1e-4:
+            n = Vector((0, 0, -1)) - a * a.z
+        n.normalize()
+        ca = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1)
+        sa = math.sqrt(max(0.0, 1 - ca * ca))
+        K = S + (a * ca + n * sa) * L1
+        Wr = S + a * d
+        f = (Wr - K).normalized()
+    hinge = n.cross(a).normalized()
+    set_bone_dir(pbs[names[0]], names[0], (K - S).normalized(), hinge, S)
+    bpy.context.view_layer.update()
+    set_bone_dir(pbs[names[1]], names[1], f, hinge, K)
+    bpy.context.view_layer.update()
+    Xh, Yh, Zh = grip_frame(b, f)
+    pbs[names[2]].matrix = Matrix.Translation(Wr) @ Matrix((Xh, Yh, Zh)).transposed().to_4x4()
+    bpy.context.view_layer.update()
+    if w < 0.999:
+        for nm, (q, l) in zip(names, fk):
+            pb = pbs[nm]
+            qi = pb.rotation_quaternion.copy()
+            if q.dot(qi) < 0:
+                qi.negate()
+            pb.rotation_quaternion = q.slerp(qi, w)
+            pb.location = l.lerp(pb.location.copy(), w)
+            bpy.context.view_layer.update()
+
+
+def bone_delta(arm, name):
+    """Posed armature-space matrix x rest inverse: maps rest-space points of a bone to their posed place."""
+    return arm.pose.bones[name].matrix @ arm.data.bones[name].matrix_local.inverted()
+
+
+def apply_arms_weapon(arm, P):
+    pbs = arm.pose.bones
+    if P.get('R_ikw', 0.0) > 1e-3:
+        G, b = Vector(P['R_g']), Vector(P['R_b']).normalized()
+        w = float(P.get('R_scab', 0.0))
+        if w > 1e-4:
+            # hand on the hilt of the sheathed sword, pulled R_draw metres out along the scabbard axis
+            d, _ = sword_rest_frame()
+            Ms = bone_delta(arm, 'scabbard')
+            dp = (Ms.to_3x3() @ d).normalized()
+            guard = Ms @ arm.data.bones['weapon'].head_local
+            Gs = guard - dp * SWORD_GUARD - dp * float(P.get('R_draw', 0.0))
+            G = G.lerp(Gs, w)
+            b = b.slerp(dp, w) if b.dot(dp) > -0.99 else dp
+        arm_ik(arm, 'R', G, b, Vector(P['R_p']), float(P['R_ikw']))
+    if P.get('L_ikw', 0.0) > 1e-3:
+        bpy.context.view_layer.update()
+        gm = pbs['grip_R'].matrix
+        blade = -gm.col[1].xyz.normalized()
+        G_h = gm.translation - blade * (SWORD_GUARD + 0.095)
+        d, _ = sword_rest_frame()
+        Ms = bone_delta(arm, 'scabbard')
+        G_s = Ms @ (SCAB_TOP + d * 0.075)
+        b_s = (Ms.to_3x3() @ -d).normalized()
+        h = float(P.get('L_hdl', 0.0))
+        arm_ik(arm, 'L', G_s.lerp(G_h, h), b_s.lerp(blade, h).normalized(), Vector(P['L_p']), float(P['L_ikw']))
+    bpy.context.view_layer.update()
+    if P.get('wpn', 0.0) >= 0.5:
+        pbs['weapon'].matrix = pbs['grip_R'].matrix.copy()
+    else:
+        pbs['weapon'].matrix = bone_delta(arm, 'scabbard') @ arm.data.bones['weapon'].matrix_local
+    bpy.context.view_layer.update()
 
 
 PARAM_KEYS = ['hx', 'hy', 'hz', 'hp', 'hr', 'hyaw'] + [b + '_' + c for b in ('sp1', 'sp2', 'sp3', 'neck', 'head') for c in 'pry'] + \
@@ -2327,6 +2497,307 @@ def runstop_params(t, plant='L'):
     return clamp_hips(P)
 
 
+# ---------------------------------------------------------------------------------------------
+# Combat one-shots. Poses are keyed specs (body params + IK targets) interpolated with Catmull-Rom.
+# Right-hand sword targets: R_g = grip centre, R_b = blade direction, R_p = elbow pole (armature space:
+# +X = knight's left, -Y = forward, +Z = up). R_scab/R_draw pin the hand to the sheathed hilt.
+# ---------------------------------------------------------------------------------------------
+IK_DEF = dict(R_g=(-0.22, -0.08, 0.93), R_b=(0.10, -0.82, -0.50), R_p=(-0.35, 0.80, -0.30), R_ikw=0.0,
+              R_scab=0.0, R_draw=0.0, L_ikw=0.0, L_hdl=0.0, L_p=(0.70, 0.30, -0.50), pole_hips=0.0)
+LOW_READY = dict(R_g=(-0.215, -0.10, 0.935), R_b=(0.12, -0.80, -0.52), R_p=(-0.35, 0.80, -0.30), R_ikw=1.0)
+ATTACK_HIT = {'Attack1': 0.28, 'Attack2': 0.25, 'Attack3': 0.36}
+ATTACK_T = {'Attack1': 0.70, 'Attack2': 0.62, 'Attack3': 0.80}
+T_DRAW = 0.13
+SHEATHE_T, T_SHEATHED = 0.80, 0.48
+DODGE_T, HIT_T, DIE_T = 0.55, 0.35, 1.6
+
+
+def pose(base, feet=None, sp=None, **kw):
+    """Copy of `base` with IK defaults, a spine distribution sp=(pitch, roll, yaw) and foot specs
+    feet={'L': (Fx, Fy, yaw, theta, lift)} (ground point under the ankle)."""
+    P = dict(base)
+    for k, v in IK_DEF.items():
+        P.setdefault(k, v)
+    if sp is not None:
+        for b, f in (('sp1', 0.3), ('sp2', 0.4), ('sp3', 0.3)):
+            P[b + '_p'], P[b + '_r'], P[b + '_y'] = sp[0] * f, sp[1] * f, sp[2] * f
+    for k, v in kw.items():
+        P[k] = v
+    for sd, spec in (feet or {}).items():
+        Fx, Fy, yaw, th, lift = spec
+        A = ankle_from(Vector((Fx, Fy, 0.0)), th, yaw) + Vector((0, 0, lift))
+        set_foot(P, sd, A, th, yaw, max(0.0, -th) * 0.6)
+    return P
+
+
+def keyed(keys, post=None):
+    names = list(keys[0][1].keys())
+    for _, P in keys:
+        assert set(P.keys()) == set(names)
+    tab = {k: [(t, P[k]) for t, P in keys] for k in names}
+
+    def fn(t):
+        P = {k: interp_keys(tab[k], t) for k in names}
+        for k in ('R_ikw', 'R_scab', 'L_ikw', 'L_hdl', 'pole_hips'):
+            P[k] = clamp(P[k], 0.0, 1.0)
+        P['R_draw'] = max(0.0, P['R_draw'])
+        if post:
+            post(P, t)
+        return clamp_hips(P)
+    return fn
+
+
+def D(*v):
+    return tuple(Vector(v).normalized())
+
+
+def idle0():
+    return pose(idle_params(0.0))
+
+
+def low_ready(**kw):
+    P = pose(idle_params(0.0), **LOW_READY)
+    P.update(kw)
+    return P
+
+
+IR = None  # idle right/left ground points (filled lazily)
+
+
+def feet_idle(**over):
+    f = {s: (IDLE_F[s].x, IDLE_F[s].y, IDLE_YAW[s], 0.0, 0.0) for s in 'LR'}
+    f.update(over)
+    return f
+
+
+def attack1_fn():
+    Rf = (-0.145, -0.215, -8 * D2R, 0.0, 0.0)          # right foot planted forward
+    Rmid = (-0.138, -0.08, -4 * D2R, -8 * D2R, 0.055)    # mid-step
+    base = idle_params(0.0)
+    K = [
+        (0.00, idle0()),
+        (0.07, pose(base, feet_idle(R=Rmid), sp=(4 * D2R, 0, 12 * D2R), hz=0.915, hp=4 * D2R, hyaw=6 * D2R, head_y=-12 * D2R,
+                    R_g=(0.10, -0.20, 1.05), R_b=D(0.3, 0.4, -0.85), R_p=(-0.6, -0.6, -0.4), R_ikw=0.85, R_scab=0.9,
+                    L_ikw=0.8)),
+        (0.13, pose(base, feet_idle(R=Rf), sp=(5 * D2R, 0, 22 * D2R), hz=0.885, hp=7 * D2R, hyaw=10 * D2R, head_y=-22 * D2R,
+                    head_p=-6 * D2R, R_g=(0.25, -0.11, 1.07), R_b=D(0.24, 0.51, -0.82), R_p=(-0.6, -0.6, -0.4),
+                    R_ikw=1.0, R_scab=1.0, L_ikw=1.0)),
+        (0.17, pose(base, feet_idle(R=Rf), sp=(5 * D2R, 0, 15 * D2R), hz=0.88, hp=7 * D2R, hyaw=7 * D2R, head_y=-15 * D2R,
+                    head_p=-6 * D2R, R_g=(0.19, -0.23, 1.27), R_b=D(0.24, 0.51, -0.82), R_p=(-0.6, -0.5, -0.5),
+                    R_ikw=1.0, R_scab=1.0, R_draw=0.25, L_ikw=1.0)),
+        (0.205, pose(base, feet_idle(R=Rf), sp=(6 * D2R, 0, 6 * D2R), hz=0.877, hp=8 * D2R, hyaw=2 * D2R, head_y=-6 * D2R,
+                     R_g=(0.06, -0.40, 1.30), R_b=D(0.80, 0.20, -0.40), R_p=(-0.5, -0.1, -0.85), R_ikw=1.0, L_ikw=1.0)),
+        (0.245, pose(base, feet_idle(R=Rf), sp=(7 * D2R, -1 * D2R, -4 * D2R), hz=0.873, hp=9 * D2R, hyaw=-2 * D2R,
+                     head_y=4 * D2R, R_g=(-0.05, -0.52, 1.21), R_b=D(0.85, -0.50, 0.0), R_p=(-0.5, 0.2, -0.85),
+                     R_ikw=1.0, L_ikw=1.0)),
+        (0.28, pose(base, feet_idle(R=Rf), sp=(7 * D2R, -3 * D2R, -14 * D2R), hz=0.87, hp=9 * D2R, hyaw=-6 * D2R,
+                    head_y=10 * D2R, R_g=(-0.24, -0.50, 1.19), R_b=D(0.70, -0.71, 0.0), R_p=(-0.5, 0.3, -0.8),
+                    R_ikw=1.0, L_ikw=1.0)),
+        (0.33, pose(base, feet_idle(R=Rf), sp=(6 * D2R, -4 * D2R, -24 * D2R), hz=0.87, hp=8 * D2R, hyaw=-10 * D2R,
+                    head_y=17 * D2R, R_g=(-0.43, -0.33, 1.23), R_b=D(-0.15, -0.97, 0.08), R_p=(-0.4, 0.5, -0.8),
+                    R_ikw=1.0, L_ikw=1.0)),
+        (0.40, pose(base, feet_idle(R=Rf), sp=(5 * D2R, -4 * D2R, -30 * D2R), hz=0.872, hp=7 * D2R, hyaw=-12 * D2R,
+                    head_y=20 * D2R, R_g=(-0.50, -0.07, 1.27), R_b=D(-0.72, -0.60, 0.26), R_p=(-0.2, 0.6, -0.8),
+                    R_ikw=1.0, L_ikw=1.0)),
+        (0.48, pose(base, feet_idle(R=Rf), sp=(5 * D2R, -3 * D2R, -27 * D2R), hz=0.875, hp=7 * D2R, hyaw=-11 * D2R,
+                    head_y=18 * D2R, R_g=(-0.48, -0.04, 1.27), R_b=D(-0.70, -0.62, 0.20), R_p=(-0.2, 0.6, -0.8),
+                    R_ikw=1.0, L_ikw=1.0)),
+        (0.58, pose(base, feet_idle(R=Rmid), sp=(3 * D2R, -1 * D2R, -10 * D2R), hz=0.905, hp=4 * D2R, hyaw=-4 * D2R,
+                    head_y=8 * D2R, R_g=(-0.33, -0.10, 1.06), R_b=D(0.0, -0.85, -0.40), R_p=(-0.3, 0.7, -0.5),
+                    R_ikw=1.0, L_ikw=0.4)),
+        (0.70, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
+    ]
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0 if t >= T_DRAW else 0.0))
+
+
+def attack2_fn():
+    Rf = (-0.15, -0.225, -8 * D2R, 0.0, 0.0)
+    base = idle_params(0.0)
+    K = [
+        (0.00, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
+        (0.06, pose(base, feet_idle(R=(-0.13, -0.02, -5 * D2R, -6 * D2R, 0.035)), sp=(0, 2 * D2R, -10 * D2R), hz=0.93,
+                    hyaw=-4 * D2R, head_y=8 * D2R, R_g=(-0.30, -0.12, 1.24), R_b=D(-0.2, -0.25, 0.95),
+                    R_p=(-0.9, 0.1, -0.4), R_ikw=1.0, L_ikw=0.6)),
+        (0.13, pose(base, feet_idle(R=(-0.14, -0.10, -6 * D2R, -6 * D2R, 0.06)), sp=(-3 * D2R, 4 * D2R, -22 * D2R),
+                    hz=0.94, hyaw=-10 * D2R, head_y=15 * D2R, R_g=(-0.33, 0.0, 1.62), R_b=D(-0.25, 0.55, 0.80),
+                    R_p=(-1.0, 0.3, -0.2), R_ikw=1.0, L_ikw=1.0)),
+        (0.19, pose(base, feet_idle(R=(-0.15, -0.20, -8 * D2R, 3 * D2R, 0.012)), sp=(0, 2 * D2R, -8 * D2R), hz=0.91,
+                    hp=4 * D2R, hyaw=-2 * D2R, head_y=4 * D2R, R_g=(-0.22, -0.40, 1.50), R_b=D(0.2, 0.35, 0.9),
+                    R_p=(-0.9, -0.1, -0.4), R_ikw=1.0, L_ikw=1.0)),
+        (0.25, pose(base, feet_idle(R=Rf), sp=(8 * D2R, -4 * D2R, 12 * D2R), hz=0.87, hp=10 * D2R, hyaw=8 * D2R,
+                    head_y=-8 * D2R, R_g=(0.0, -0.55, 1.15), R_b=D(0.70, -0.50, -0.50), R_p=(-0.6, 0.2, -0.8),
+                    R_ikw=1.0, L_ikw=1.0)),
+        (0.33, pose(base, feet_idle(R=Rf), sp=(9 * D2R, -4 * D2R, 24 * D2R), hz=0.865, hp=11 * D2R, hyaw=12 * D2R,
+                    head_y=-14 * D2R, R_g=(0.22, -0.38, 0.92), R_b=D(0.75, 0.10, -0.65), R_p=(-0.4, 0.3, -0.9),
+                    R_ikw=1.0, L_ikw=1.0)),
+        (0.42, pose(base, feet_idle(R=Rf), sp=(8 * D2R, -3 * D2R, 22 * D2R), hz=0.868, hp=10 * D2R, hyaw=11 * D2R,
+                    head_y=-12 * D2R, R_g=(0.24, -0.34, 0.92), R_b=D(0.75, 0.12, -0.65), R_p=(-0.4, 0.3, -0.9),
+                    R_ikw=1.0, L_ikw=1.0)),
+        (0.52, pose(base, feet_idle(R=(-0.135, -0.07, -4 * D2R, -8 * D2R, 0.05)), sp=(4 * D2R, -1 * D2R, 8 * D2R),
+                    hz=0.90, hp=5 * D2R, hyaw=4 * D2R, head_y=-4 * D2R, R_g=(-0.05, -0.25, 0.95),
+                    R_b=D(0.40, -0.75, -0.50), R_p=(-0.4, 0.6, -0.6), R_ikw=1.0, L_ikw=0.5)),
+        (0.62, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
+    ]
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
+
+
+def attack3_fn():
+    Rf = (-0.15, -0.30, -8 * D2R, 0.0, 0.0)
+    base = idle_params(0.0)
+    two = dict(L_hdl=1.0)
+    K = [
+        (0.00, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
+        (0.08, pose(base, feet_idle(), sp=(-2 * D2R, 0, -4 * D2R), hz=0.93, R_g=(-0.16, -0.30, 1.30),
+                    R_b=D(0.0, -0.40, 0.92), R_p=(-0.8, 0.3, -0.5), R_ikw=1.0, L_ikw=0.6, L_p=(0.8, 0.3, -0.5), **two)),
+        (0.20, pose(base, feet_idle(R=(-0.13, 0.02, -5 * D2R, -10 * D2R, 0.03)), sp=(-6 * D2R, 0, -6 * D2R), hz=0.96,
+                    hp=-5 * D2R, head_p=-4 * D2R, R_g=(-0.05, -0.06, 1.86), R_b=D(0.0, 0.75, 0.55),
+                    R_p=(-0.8, -0.4, 0.1), R_ikw=1.0, L_ikw=1.0, L_p=(0.8, -0.4, 0.1), **two)),
+        (0.29, pose(base, feet_idle(R=(-0.14, -0.13, -6 * D2R, -4 * D2R, 0.08)), sp=(0, 0, -3 * D2R), hz=0.94,
+                    hp=2 * D2R, R_g=(-0.04, -0.33, 1.82), R_b=D(0.0, 0.08, 1.0), R_p=(-0.8, -0.2, -0.3),
+                    R_ikw=1.0, L_ikw=1.0, L_p=(0.8, -0.2, -0.3), **two)),
+        (0.36, pose(base, feet_idle(R=Rf), sp=(18 * D2R, 0, -3 * D2R), hz=0.82, hp=16 * D2R, head_p=-14 * D2R,
+                    R_g=(-0.02, -0.62, 1.12), R_b=D(0.0, -0.92, -0.38), R_p=(-0.6, 0.3, -0.8), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.3, -0.8), **two)),
+        (0.46, pose(base, feet_idle(R=Rf), sp=(20 * D2R, 0, -2 * D2R), hz=0.80, hp=18 * D2R, head_p=-16 * D2R,
+                    R_g=(0.0, -0.52, 0.88), R_b=D(0.05, -0.85, -0.52), R_p=(-0.6, 0.4, -0.7), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.4, -0.7), **two)),
+        (0.58, pose(base, feet_idle(R=Rf), sp=(19 * D2R, 0, -2 * D2R), hz=0.81, hp=17 * D2R, head_p=-15 * D2R,
+                    R_g=(0.0, -0.50, 0.90), R_b=D(0.05, -0.85, -0.52), R_p=(-0.6, 0.4, -0.7), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.4, -0.7), **two)),
+        (0.68, pose(base, feet_idle(R=(-0.135, -0.10, -4 * D2R, -8 * D2R, 0.05)), sp=(6 * D2R, 0, -2 * D2R), hz=0.90,
+                    hp=6 * D2R, R_g=(-0.12, -0.30, 1.0), R_b=D(0.1, -0.80, -0.55), R_p=(-0.4, 0.6, -0.6), R_ikw=1.0,
+                    L_ikw=0.4, L_p=(0.7, 0.3, -0.6), **two)),
+        (0.80, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY}, )),
+    ]
+    K[-1][1]['L_hdl'] = 1.0
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
+
+
+def sheathe_fn():
+    """Right arm returns the sword to the scabbard (played masked to the right arm at runtime)."""
+    base = idle_params(0.0)
+    K = [
+        (0.00, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
+        (0.13, pose(base, R_g=(-0.04, -0.40, 1.42), R_b=D(0.55, 0.05, -0.83), R_p=(-0.7, -0.2, 0.7), R_ikw=1.0)),
+        (0.28, pose(base, R_g=(0.07, -0.45, 1.62), R_b=D(0.24, 0.51, -0.82), R_p=(-0.5, -0.4, 0.8), R_ikw=1.0,
+                    R_scab=1.0, R_draw=0.73)),
+        (0.48, pose(base, R_g=(0.25, -0.11, 1.07), R_b=D(0.24, 0.51, -0.82), R_p=(-0.5, -0.6, -0.6), R_ikw=1.0,
+                    R_scab=1.0, R_draw=0.0)),
+        (0.56, pose(base, R_g=(0.25, -0.11, 1.07), R_b=D(0.24, 0.51, -0.82), R_p=(-0.5, -0.6, -0.6), R_ikw=1.0,
+                    R_scab=1.0, R_draw=0.0)),
+        (0.80, pose(base, R_g=(0.20, -0.15, 1.10), R_b=D(0.24, 0.51, -0.82), R_p=(-0.5, -0.6, -0.6), R_ikw=0.0,
+                    R_scab=1.0)),
+    ]
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0 if t < T_SHEATHED else 0.0))
+
+
+def hit_fn():
+    base = idle_params(0.0)
+    arms = lambda ab, el, fl: {'L_abd': ab, 'R_abd': ab, 'L_el': el, 'R_el': el, 'L_flex': fl, 'R_flex': fl}
+    K = [
+        (0.00, idle0()),
+        (0.06, pose(base, sp=(-24 * D2R, 5 * D2R, 9 * D2R), hy=0.07, hz=0.915, hp=-9 * D2R, hr=4 * D2R, hyaw=6 * D2R,
+                    head_p=-22 * D2R, head_r=9 * D2R, head_y=-8 * D2R, **arms(26 * D2R, 55 * D2R, -14 * D2R))),
+        (0.16, pose(base, sp=(14 * D2R, -2 * D2R, 2 * D2R), hy=0.03, hz=0.90, hp=7 * D2R, head_p=10 * D2R,
+                    **arms(14 * D2R, 38 * D2R, 10 * D2R))),
+        (0.35, idle0()),
+    ]
+    return keyed(K)
+
+
+def dodge_fn():
+    """Forward roll, in place: the curled body turns about a ball centre C, legs tucked to the pelvis."""
+    base = idle_params(0.0)
+    C, c_loc = Vector((0.0, -0.04, 0.41)), Vector((0.0, -0.12, 0.22))
+    tuck = arms = None
+    arms = {s + k: v for s in 'LR' for k, v in (('_flex', 55 * D2R), ('_abd', 22 * D2R), ('_el', 100 * D2R), ('_hflex', 20 * D2R))}
+    crouch_feet = feet_idle(L=(0.13, 0.03, 12 * D2R, 0.0, 0.0), R=(-0.13, -0.05, -12 * D2R, 0.0, 0.0))
+    K = [
+        (0.00, idle0()),
+        (0.07, pose(base, crouch_feet, sp=(36 * D2R, 0, 0), hz=0.72, hy=0.02, hp=28 * D2R, neck_p=8 * D2R, head_p=-6 * D2R,
+                    **{s + k: v for s in 'LR' for k, v in (('_flex', 45 * D2R), ('_abd', 15 * D2R), ('_el', 70 * D2R))})),
+        (0.12, pose(base, crouch_feet, sp=(45 * D2R, 0, 0), hz=0.60, hp=70 * D2R, neck_p=14 * D2R, head_p=22 * D2R, pole_hips=1.0, **arms)),
+        (0.20, pose(base, crouch_feet, sp=(48 * D2R, 0, 0), hz=0.50, hp=160 * D2R, neck_p=16 * D2R, head_p=28 * D2R, pole_hips=1.0, **arms)),
+        (0.28, pose(base, crouch_feet, sp=(48 * D2R, 0, 0), hz=0.45, hp=245 * D2R, neck_p=16 * D2R, head_p=28 * D2R, pole_hips=1.0, **arms)),
+        (0.35, pose(base, crouch_feet, sp=(42 * D2R, 0, 0), hz=0.45, hp=310 * D2R, neck_p=12 * D2R, head_p=20 * D2R, pole_hips=1.0, **arms)),
+        (0.42, pose(base, crouch_feet, sp=(24 * D2R, 0, 0), hz=0.62, hy=0.0, hp=(360 + 22) * D2R, head_p=-4 * D2R, pole_hips=0.0,
+                    **{s + k: v for s in 'LR' for k, v in (('_flex', 30 * D2R), ('_abd', 18 * D2R), ('_el', 55 * D2R))})),
+        (0.55, pose(base, feet_idle(), sp=(4 * D2R, 0, 0), hz=0.90, hp=(360 + 4) * D2R, head_p=-4 * D2R,
+                    **{s + k: v for s in 'LR' for k, v in (('_flex', 8 * D2R), ('_abd', 12 * D2R), ('_el', 28 * D2R))})),
+    ]
+    roll_w = lambda t: smoothstep(0.09, 0.14, t) * (1 - smoothstep(0.34, 0.42, t))
+    tuck_w = lambda t: smoothstep(0.08, 0.15, t) * (1 - smoothstep(0.31, 0.40, t))
+
+    def post(P, t):
+        R = hips_R(P)
+        w = roll_w(t)
+        if w > 0:
+            H = C - R @ c_loc
+            P['hx'], P['hy'], P['hz'] = lerp(P['hx'], H.x, w), lerp(P['hy'], H.y, w), lerp(P['hz'], H.z, w)
+        u = tuck_w(t)
+        if u > 0:
+            Hp = Vector((P['hx'], P['hy'], P['hz']))
+            for sd, sg in SIDES:
+                Atuck = Hp + R @ Vector((0.11 * sg, 0.10, -0.24))
+                A = Vector((P[sd + '_ax'], P[sd + '_ay'], P[sd + '_az'])).lerp(Atuck, u)
+                P[sd + '_ax'], P[sd + '_ay'], P[sd + '_az'] = A.x, A.y, A.z
+                P[sd + '_pitch'] = lerp(P[sd + '_pitch'], -50 * D2R, u)
+        P['wpn'] = 0.0
+
+    def fn(t):
+        P = keyed(K)(t)
+        post(P, t)
+        return P
+    return fn
+
+
+def die_fn():
+    base = idle_params(0.0)
+    hang = {s + k: v for s in 'LR' for k, v in (('_flex', 10 * D2R), ('_abd', 6 * D2R), ('_el', 18 * D2R), ('_hflex', 12 * D2R))}
+    kneel_feet = {s: (IDLE_F[s].x, IDLE_F[s].y, IDLE_YAW[s], -70 * D2R, 0.0) for s in 'LR'}
+    flat_feet = {s: (IDLE_F[s].x, IDLE_F[s].y + 0.06, IDLE_YAW[s], -85 * D2R, -0.02) for s in 'LR'}
+    K = [
+        (0.00, idle0()),
+        (0.10, pose(base, feet_idle(), sp=(-20 * D2R, 4 * D2R, 6 * D2R), hy=0.06, hz=0.93, hp=-10 * D2R, hr=4 * D2R,
+                    head_p=-20 * D2R, head_r=8 * D2R,
+                    **{s + k: v for s in 'LR' for k, v in (('_flex', -10 * D2R), ('_abd', 24 * D2R), ('_el', 45 * D2R))})),
+        (0.30, pose(base, feet_idle(), sp=(24 * D2R, 2 * D2R, 4 * D2R), hy=0.0, hz=0.84, hp=12 * D2R, head_p=22 * D2R,
+                    **{s + k: v for s in 'LR' for k, v in (('_flex', 16 * D2R), ('_abd', 10 * D2R), ('_el', 32 * D2R))})),
+        (0.55, pose(base, feet_idle(L=(IDLE_F['L'].x, IDLE_F['L'].y, IDLE_YAW['L'], -30 * D2R, 0.0),
+                                    R=(IDLE_F['R'].x, IDLE_F['R'].y, IDLE_YAW['R'], -30 * D2R, 0.0)),
+                    sp=(26 * D2R, 3 * D2R, 3 * D2R), hy=-0.16, hz=0.66, hp=8 * D2R, head_p=26 * D2R, **hang)),
+        (0.78, pose(base, kneel_feet, sp=(30 * D2R, 4 * D2R, 2 * D2R), hy=-0.32, hz=0.53, hp=4 * D2R, head_p=30 * D2R,
+                    head_r=6 * D2R, **hang)),
+        (0.95, pose(base, kneel_feet, sp=(32 * D2R, 5 * D2R, 2 * D2R), hy=-0.33, hz=0.53, hp=8 * D2R, head_p=32 * D2R,
+                    head_r=8 * D2R, **hang)),
+        (1.12, pose(base, kneel_feet, sp=(26 * D2R, 6 * D2R, 4 * D2R), hy=-0.45, hz=0.46, hp=38 * D2R, head_p=10 * D2R,
+                    pole_hips=0.5, **{s + k: v for s in 'LR' for k, v in (('_flex', 40 * D2R), ('_abd', 14 * D2R), ('_el', 30 * D2R))})),
+        (1.30, pose(base, flat_feet, sp=(2 * D2R, 8 * D2R, 6 * D2R), hy=-0.80, hz=0.19, hp=86 * D2R, neck_p=-6 * D2R,
+                    head_p=-10 * D2R, head_y=55 * D2R, pole_hips=1.0, R_flex=172 * D2R, R_abd=28 * D2R, R_el=12 * D2R,
+                    L_flex=12 * D2R, L_abd=20 * D2R, L_el=30 * D2R)),
+        (1.42, pose(base, flat_feet, sp=(5 * D2R, 8 * D2R, 6 * D2R), hy=-0.80, hz=0.215, hp=84 * D2R, neck_p=-4 * D2R,
+                    head_p=-8 * D2R, head_y=60 * D2R, pole_hips=1.0, R_flex=174 * D2R, R_abd=30 * D2R, R_el=10 * D2R,
+                    L_flex=10 * D2R, L_abd=20 * D2R, L_el=28 * D2R)),
+        (1.60, pose(base, flat_feet, sp=(1 * D2R, 8 * D2R, 6 * D2R), hy=-0.80, hz=0.185, hp=86 * D2R, neck_p=-6 * D2R,
+                    head_p=-10 * D2R, head_y=62 * D2R, pole_hips=1.0, R_flex=174 * D2R, R_abd=30 * D2R, R_el=10 * D2R,
+                    L_flex=10 * D2R, L_abd=20 * D2R, L_el=28 * D2R)),
+    ]
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 0.0))
+
+
+def combat_specs():
+    return [
+        ('Attack1', ATTACK_T['Attack1'], attack1_fn()),
+        ('Attack2', ATTACK_T['Attack2'], attack2_fn()),
+        ('Attack3', ATTACK_T['Attack3'], attack3_fn()),
+        ('Dodge', DODGE_T, dodge_fn()),
+        ('Hit', HIT_T, hit_fn()),
+        ('Die', DIE_T, die_fn()),
+        ('Sheathe', SHEATHE_T, sheathe_fn()),
+    ]
+
+
+
 KEYED_BONES = None
 
 
@@ -2350,7 +2821,7 @@ def bake_action(arm, name, nframes, fn):
                 pb.rotation_quaternion = q
             prev[pb.name] = q
             pb.keyframe_insert('rotation_quaternion', frame=f, group=pb.name)
-            if pb.name == 'hips':
+            if pb.name in ('hips', 'weapon'):
                 pb.keyframe_insert('location', frame=f, group=pb.name)
     arm.animation_data.action = None
     log('action %-10s frames=%d  hips z %.3f..%.3f  max IK overreach=%.3f m' % (name, nframes, min(hzs), max(hzs), LEG['maxover']))
@@ -2366,6 +2837,8 @@ def build_animations(arm):
         bake_action(arm, 'RunStop', int(STOP_T * FPS), lambda t: runstop_params(t, 'L')),
         bake_action(arm, 'RunStopR', int(STOP_T * FPS), lambda t: runstop_params(t, 'R')),
     ]
+    for name, T, fn in combat_specs():
+        acts.append(bake_action(arm, name, int(round(T * FPS)), fn))
     ad = arm.animation_data
     for a in acts:
         tr = ad.nla_tracks.new()
