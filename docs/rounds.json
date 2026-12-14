@@ -31,9 +31,9 @@
     {
       "id": "BOSS",
       "goal": "일식의 수호자 model/anims/attacks",
-      "best": "BOSS r4 (260ab17)",
-      "rounds": 4,
-      "status": "r5 building (massive body, readable helm)"
+      "best": "BOSS r5 (7e3f0e2)",
+      "rounds": 5,
+      "status": "r6 building (plate armor)"
     },
     {
       "id": "GAME",
@@ -153,6 +153,16 @@
       "smoke": "18/18 candidate; full 47-check smoke on main after merge pending",
       "accepted": true,
       "gap": "Knight looks pasted-on: plume clips to pure-white blob on back views; flat armor/cape (no tight speculars, no cloth roughness/fold shading); salmon patch under plume on upper back (shading error). Secondary: sparse reverse-angle backdrop; low-poly lanterns/pavilion; camera lantern occlusion; cape panel whips out rigidly in turns."
+    },
+    {
+      "id": "R12",
+      "track": "BOSS",
+      "candidate": "BOSS r5 (7e3f0e2)",
+      "against": "BOSS r4",
+      "verdict": "blind pairs: candidate 5, best 0 (medium)",
+      "smoke": "pending on main",
+      "accepted": true,
+      "gap": "Armor doesn't read as plate: blobby mass with tiled sun-pattern texture and thin hoop bands; needs layered blue-black steel plates with sculpted gold edge trim, stacked pauldrons, metallic specular. Red flags: tabard rigid/detached in slam; halo interior bronze in slam view."
     }
   ],
   "open": [
