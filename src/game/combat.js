@@ -28,10 +28,47 @@ export function createCombat(game) {
   const socket = character.sockets && character.sockets.weapon ? character.sockets.weapon : null;
   const weaponLen = (character.sockets && character.sockets.weaponLength) || character.weaponLength || 1.0;
   const fallbackAnim = !hasPlay;
+  // Per-clip degrade: a character may expose play() before all combat clips exist (play() then
+  // resolves false). Each missing clip gets its procedural stand-in.
+  const hasClip = (n) => hasPlay && (!character.actions || !!character.actions[n]);
+  const fb = {
+    sword: !socket || !(hasClip('Attack1') && hasClip('Attack2') && hasClip('Attack3')),
+    roll: () => !hasClip('Dodge'), hit: () => !hasClip('Hit'), die: () => !hasClip('Die'),
+  };
+  // sheathed sword meshes skinned to the weapon bone, and the blade axis in bone space
+  const sheath = [];
+  const sockBase = new THREE.Vector3(0, 0.15 * weaponLen, 0), sockTip = new THREE.Vector3(0, weaponLen, 0);
+  if (socket) {
+    try {
+      character.root.updateMatrixWorld(true);
+      const v = new THREE.Vector3(), far = new THREE.Vector3(), near = new THREE.Vector3();
+      let best = 0;
+      character.root.traverse((o) => {
+        if (!o.isSkinnedMesh || !o.skeleton) return;
+        const ji = o.skeleton.bones.indexOf(socket); if (ji < 0) return;
+        const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight, pos = o.geometry.attributes.position;
+        if (!si || !sw) return;
+        const inv = o.skeleton.boneInverses[ji];
+        let n = 0;
+        for (let i = 0; i < pos.count; i++) {
+          let wt = 0; for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === ji) wt += sw.getComponent(i, k);
+          if (wt < 0.5) continue; n++;
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.bindMatrix).applyMatrix4(inv);
+          const l = v.length();
+          if (l > best) { best = l; far.copy(v); }
+        }
+        if (n > 0) sheath.push(o);
+      });
+      if (best > 0.3) {
+        // the blade runs from near the bone origin to the farthest vertex
+        sockTip.copy(far); near.copy(far).multiplyScalar(0.18); sockBase.copy(near);
+      }
+    } catch { /* keep the default +Y axis */ }
+  }
 
-  // ---------------- fallback sword
+  // ---------------- fallback sword (no socket, or no attack clips yet)
   let blade = null;
-  if (!socket) {
+  if (fb.sword) {
     const parts = [];
     const add = (geo, color) => {
       const g = geo.index ? geo.toNonIndexed() : geo; if (g.attributes.uv) g.deleteAttribute('uv');
@@ -52,8 +89,11 @@ export function createCombat(game) {
     blade.castShadow = true;
     blade.name = 'fallbackSword';
     character.root.add(blade);
+    // with a real (sheathed) sword the stand-in blade is drawn only while swinging
+    if (socket) blade.visible = false;
   }
-  const bladeLen = socket ? weaponLen : 1.0;
+  const bladeLen = fb.sword ? 1.0 : weaponLen;
+  let bladeOutT = 0;
   const pose = REST.slice();
   const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const qd = new THREE.Quaternion();
@@ -137,7 +177,7 @@ export function createCombat(game) {
     st.dirX = Math.sin(yaw); st.dirZ = Math.cos(yaw);
     if (step > 0.1) player.addImpulse(st.dirX * step, st.dirZ * step, 0.16);
     player.moveScale = 0.1;
-    play(A.clip, { fade: 0.06, timeScale: game.stats.atkSpeed });
+    play(A.clip, { fade: 0.06, speed: game.stats.atkSpeed, timeScale: game.stats.atkSpeed });
     game.trail.break();
     game.trail.setStyle(i === 2);
   }
@@ -185,11 +225,13 @@ export function createCombat(game) {
     return true;
   }
 
-  function hitBoss(boss, A, stage, cx, cy, cz, mulExtra = 1) {
+  const hitPt = new THREE.Vector3();
+  function hitBoss(boss, A, stage, cx, cy, cz, mulExtra = 1, from = null) {
     const c = crit();
     const dmg = BASE_DMG * A.mul * game.stats.dmgMul * (c ? 1.8 : 1) * mulExtra;
     let landed = false;
-    try { landed = boss.takeDamage(dmg, player.position); } catch {}
+    // the boss scales damage by where it lands (chest weak point): pass the contact point
+    try { landed = boss.takeDamage(dmg, from || hitPt.set(cx, cy, cz)); } catch {}
     if (!landed) return false;
     hitFx(cx, cy, cz, true, c);
     game.ui?.damageNumber(cx, cy + 0.5, cz, dmg, c);
@@ -225,7 +267,7 @@ export function createCombat(game) {
   }
 
   function swingTests(A, stage, window) {
-    const useSocket = !!socket;
+    const useSocket = !fb.sword;
     for (const e of game.enemies.list) {
       if (!e.alive || e.state === 'dying' || e.swingHit === st.swingId) continue;
       let ok = false;
@@ -235,16 +277,21 @@ export function createCombat(game) {
     }
     const boss = game.bossActive();
     if (boss && boss._swingHit !== st.swingId) {
-      for (const h of boss.hurtSpheres()) {
-        const c = h.center;
-        if (c.y - h.r > player.position.y + 2.6 || c.y + h.r < player.position.y + 0.1) continue;
-        let ok = useSocket ? socketTouches(c.x, c.y, c.y, c.z, h.r + 0.1) || (window === 'mid' && arcTouches(A, c.x, c.z, h.r, 0.9)) : arcTouches(A, c.x, c.z, h.r);
-        if (ok) {
-          boss._swingHit = st.swingId;
-          const p = player.position, dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz) || 1;
-          const k = Math.max(0.5, d - h.r) / d;
-          hitBoss(boss, A, stage, p.x + dx * k, p.y + 1.2, p.z + dz * k);
-          break;
+      const hs = boss.hurtSpheres();
+      // weak point first (it only reaches sword height when the boss kneels / staggers)
+      for (let pass = 0; pass < 2 && boss._swingHit !== st.swingId; pass++) {
+        for (const h of hs) {
+          if (!!h.weak !== (pass === 0)) continue;
+          const c = h.center;
+          if (c.y - h.r > player.position.y + 2.7 || c.y + h.r < player.position.y + 0.1) continue;
+          const ok = useSocket ? socketTouches(c.x, c.y, c.y, c.z, h.r + 0.1) || (window === 'mid' && arcTouches(A, c.x, c.z, h.r, 0.9)) : arcTouches(A, c.x, c.z, h.r);
+          if (ok) {
+            boss._swingHit = st.swingId;
+            const p = player.position, dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz) || 1;
+            const k = Math.max(0.5, d - h.r) / d;
+            hitBoss(boss, A, stage, p.x + dx * k, Math.min(c.y, p.y + 1.2 + (h.weak ? 1 : 0)), p.z + dz * k, 1, h.weak ? c : null);
+            break;
+          }
         }
       }
     }
@@ -346,13 +393,17 @@ export function createCombat(game) {
     return KP;
   }
   function updateSword(dt) {
-    if (socket) {
+    if (!fb.sword) {
       socket.updateWorldMatrix(true, false);
-      socket.getWorldPosition(swordBase);
-      socket.getWorldQuaternion(qd);
-      tmpA.set(0, 1, 0).applyQuaternion(qd);
-      swordTip.copy(swordBase).addScaledVector(tmpA, bladeLen);
+      swordBase.copy(sockBase).applyMatrix4(socket.matrixWorld);
+      swordTip.copy(sockTip).applyMatrix4(socket.matrixWorld);
       return;
+    }
+    if (socket) {
+      // stand-in blade replaces the sheathed sword for the duration of a swing
+      bladeOutT = st.atk >= 0 && !st.dead ? 0.35 : Math.max(0, bladeOutT - dt);
+      const out = bladeOutT > 0;
+      if (blade.visible !== out) { blade.visible = out; for (const o of sheath) o.visible = !out; }
     }
     let target, rate = 22;
     if (st.atk >= 0) {
@@ -376,11 +427,10 @@ export function createCombat(game) {
   }
 
   function rootFallback(dt) {
-    if (!fallbackAnim) return;
     const r = character.root;
     r.rotation.order = 'YXZ';
     let rx = 0, lift = 0, h = 0.9;
-    if (st.dead) {
+    if (st.dead && !fb.die()) { /* clip */ } else if (st.dodgeT >= 0 && !st.dead && !fb.roll()) { r.scale.setScalar(1); } else if (st.dead) {
       const k = easeOut(clamp(st.deathT / 0.75, 0, 1));
       rx = -1.42 * k; lift = 0.3 * k;
     } else if (st.dodgeT >= 0) {
@@ -397,8 +447,8 @@ export function createCombat(game) {
       r.scale.setScalar(1 - 0.18 * tuck);
     } else {
       st.recoil = Math.max(0, st.recoil - dt * 3.5);
-      rx = -0.3 * st.recoil;
-      if (st.atk >= 0) { const A = ATK[st.atk]; rx += 0.12 * Math.sin(clamp(st.atkT / A.dur, 0, 1) * Math.PI) * (st.atk === 2 ? 1.6 : 1); }
+      rx = fb.hit() ? -0.3 * st.recoil : 0;
+      if (st.atk >= 0 && fb.sword) { const A = ATK[st.atk]; rx += 0.12 * Math.sin(clamp(st.atkT / A.dur, 0, 1) * Math.PI) * (st.atk === 2 ? 1.6 : 1); }
       r.scale.setScalar(1);
     }
     r.rotation.x = rx;
@@ -468,7 +518,7 @@ export function createCombat(game) {
         game.audio?.play(st.atk === 2 ? 'swishHeavy' : 'swish');
         if (st.atk === 2 && stats.wave > 0 && !st.waveFired) { st.waveFired = true; fireWave(); }
       }
-      const pre = socket ? 0.04 : 0, post = socket ? 0.06 : 0;
+      const pre = fb.sword ? 0 : 0.04, post = fb.sword ? 0 : 0.06;
       if (st.atkT >= Acur.a0 - pre && st.atkT <= Acur.a1 + post) {
         const mid = prevT < (Acur.a0 + Acur.a1) / 2 && st.atkT >= (Acur.a0 + Acur.a1) / 2 ? 'mid' : '';
         swingTests(Acur, st.atk, mid);
@@ -524,7 +574,9 @@ export function createCombat(game) {
     for (const w of waves) w.alive = false;
     player.locked = false; player.moveScale = 1; player.timeScale = 1;
     try { character.setDead?.(false); } catch {}
-    if (fallbackAnim) { character.root.rotation.x = 0; character.root.scale.setScalar(1); }
+    character.root.rotation.x = 0; character.root.scale.setScalar(1);
+    bladeOutT = 0;
+    if (blade && socket) { blade.visible = false; for (const o of sheath) o.visible = true; }
     for (const f of flashMats) f.m.emissive.copy(f.base);
     flashT = 0;
     game.trail.clear();
@@ -534,7 +586,7 @@ export function createCombat(game) {
     st, update, hurt, reset, ATK,
     get swordTip() { return swordTip; },
     get dodgeReady() { return 1 - st.dodgeCd / Math.max(1e-3, st.dodgeCdMax); },
-    hasSocket: !!socket, fallbackAnim,
+    hasSocket: !!socket, fallbackAnim, fallbackSword: fb.sword,
     blade,
   };
 }

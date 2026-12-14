@@ -115,9 +115,12 @@ export async function runSelfTest(game) {
     input.setScript(() => ({}));
     for (let i = 0; i < 120 && B.alive !== false && game.state === 'boss'; i++) { try { B.takeDamage(B.maxHp * 0.12, player.position); } catch {} step(12); }
     await stepUntil(() => game.state === 'victory', 400, 10);
-    ok('boss death -> victory', game.state === 'victory' && (evs['boss:died'] || []).length > 0, `${game.state} hp=${B.hp}`);
-    await stepUntil(() => !!document.querySelector('.rk-res'), 400, 20);
-    ok('victory results panel shown', !!document.querySelector('.rk-res'), '');
+    ok('boss death -> victory', game.state === 'victory', `${game.state} hp=${B.hp} alive=${B.alive}`);
+    // the boss reports boss:died when its death dissolve ends; the panel follows it (or a 6 s cap)
+    await stepUntil(() => (evs['boss:died'] || []).length > 0, 900, 20);
+    ok('boss emits boss:died after its death', (evs['boss:died'] || []).length > 0, `state=${B.state}`);
+    await stepUntil(() => !!document.querySelector('.rk-res'), 600, 20);
+    ok('victory results panel shown', !!document.querySelector('.rk-res'), `victoryT=${(game.victoryT || 0).toFixed(2)}`);
     game.combat.st.godMode = false;
 
     // ---- retry resets

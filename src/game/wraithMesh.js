@@ -177,7 +177,8 @@ export function createWraithMaterial(THREE, uniforms) {
           float vein = smoothstep(0.7, 0.76, vnoise(vRest * 9.0 + vec3(0.0, uTime * 0.4, seed)));
           col += vec3(0.5, 0.07, 0.015) * vein * (1.0 - smoothstep(0.15, 0.8, vRest.y)) * 0.35;
         }
-        col += vec3(0.9, 0.22, 0.1) * vSt.y * (0.05 + fres * 0.85);
+        // hit flash: a short crimson body tint plus a hot ember rim (no flat salmon wash)
+        col = mix(col, vec3(0.05, 0.008, 0.004), vSt.y * 0.45) + vec3(0.9, 0.2, 0.05) * vSt.y * pow(fres, 4.0) * 0.22;
         col += vec3(3.2, 0.75, 0.14) * burn;
         ${FOG_FACTOR}
         #ifdef USE_FOG

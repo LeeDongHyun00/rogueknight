@@ -132,8 +132,9 @@ export function createUI(game) {
 
   // ---------------- toast / flash / vignette
   let toastT = 0, flashA = 0, flashDecay = 3, vigA = 0;
-  function toast(ko, en, dur = 2.6) {
+  function toast(ko, en, dur = 2.6, low = false) {
     toastEl.innerHTML = `<span class="ko">${ko}</span>${en ? `<span class="en">${en}</span>` : ''}<div class="rule"></div>`;
+    toastEl.classList.toggle('low', !!low);
     toastEl.classList.remove('rk-hide'); toastT = dur;
   }
   function flash(strength = 0.6, decay = 3, color = '#fff4dc') { flashA = Math.max(flashA, strength); flashDecay = decay; flashEl.style.background = color; }

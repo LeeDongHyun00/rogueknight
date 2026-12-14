@@ -70,7 +70,8 @@ export const CSS = `
 .rk-lan i{width:9px;height:13px;display:block;background:rgba(var(--ink),.6);box-shadow:inset 0 0 0 1px rgba(var(--gold),.55);clip-path:polygon(50% 0,100% 30%,82% 30%,82% 100%,18% 100%,18% 30%,0 30%)}
 .rk-lan i.on{background:linear-gradient(0deg,#c9772e,#ffd27a);box-shadow:none;filter:drop-shadow(0 0 4px rgba(255,190,90,.9))}
 
-.rk-boss{position:absolute;left:50%;top:calc(var(--st) + var(--pad) + 2px);transform:translateX(-50%);width:min(46vw,560px);text-align:center;transition:opacity .6s ease}
+.rk-boss{position:absolute;left:50%;top:calc(var(--st) + var(--pad) + 2px);transform:translateX(-50%);width:min(46vw,560px);text-align:center;transition:opacity .6s ease;isolation:isolate}
+.rk-boss::before{content:"";position:absolute;left:-16%;right:-16%;top:-16px;bottom:-14px;background:radial-gradient(ellipse at 50% 45%,rgba(7,5,9,.62),rgba(7,5,9,.3) 55%,rgba(7,5,9,0) 75%);z-index:-1;pointer-events:none}
 .rk-boss .nm{display:flex;align-items:baseline;justify-content:center;gap:10px;margin-bottom:5px}
 .rk-boss .nm .ko{font-size:17px;font-weight:700;letter-spacing:.32em;color:#f6e6bf;text-shadow:0 1px 3px #000,0 0 14px rgba(var(--crim),.7)}
 .rk-boss .nm .en{font-size:12px;color:rgba(var(--goldL),.6)}
@@ -94,6 +95,7 @@ export const CSS = `
 .rk-toast{position:absolute;left:50%;top:24%;transform:translate(-50%,0);text-align:center;transition:opacity .6s ease,transform .6s ease;white-space:nowrap}
 .rk-toast .ko{font-size:clamp(20px,3.6vmin,34px);font-weight:700;letter-spacing:.34em;color:#f7e9c4;text-shadow:0 2px 6px #000,0 0 24px rgba(var(--gold),.45)}
 .rk-toast .en{display:block;margin-top:6px;font-size:clamp(12px,1.8vmin,16px);color:rgba(var(--goldL),.7)}
+.rk-toast.low{top:auto;bottom:calc(var(--sb) + 33%);padding:14px 48px;background:radial-gradient(ellipse at 50% 50%,rgba(7,5,9,.6),rgba(7,5,9,.25) 60%,rgba(7,5,9,0) 74%)}
 .rk-toast .rule{width:min(40vw,320px);height:1px;margin:10px auto 0;background:linear-gradient(90deg,transparent,rgba(var(--goldL),.8),transparent)}
 
 .rk-dmg{position:absolute;left:0;top:0;font:700 15px/1 "RK Garamond",serif;color:#f4e8d6;text-shadow:0 1px 2px #000,0 0 6px rgba(0,0,0,.6);will-change:transform,opacity;white-space:nowrap}

@@ -28,6 +28,8 @@ export async function createGame(ctx, deps) {
 
   const group = new THREE.Group(); group.name = 'game';
   scene.add(group);
+  // start fetching the boss (a large glTF) while the rest of the game layer is built
+  const realBossP = loadRealBoss();
 
   const game = {
     ctx, world, player, character, input, cam, events, group, heightAt,
@@ -64,21 +66,20 @@ export async function createGame(ctx, deps) {
   game.combat = createCombat(game);
   group.add(game.enemies.mesh, game.shards.mesh, decals.mesh, crescents.mesh, trail.mesh, particles.points, game.lanterns.group);
   game.ui = createUI(game);
-  game.boss = await loadBoss();
+  game.boss = await realBossP;
+  if (!game.boss) { game.boss = await createFallbackBoss(ctx, { world, player, events, game }); game.boss.isFallback = true; }
+  if (game.boss.root && !game.boss.root.parent) scene.add(game.boss.root);
 
-  async function loadBoss() {
-    let b = null;
+  async function loadRealBoss() {
     const loader = bossModules['./boss/index.js'];
-    if (loader) {
-      try {
-        const m = await loader();
-        if (typeof m.createBoss === 'function') b = await m.createBoss(ctx, { world, player, events });
-        for (const k of ['update', 'spawn', 'takeDamage', 'hurtSpheres', 'hazards', 'reset']) if (b && typeof b[k] !== 'function') throw new Error(`boss missing ${k}()`);
-      } catch (e) { console.warn('[game] boss module unusable, using placeholder boss', e); b = null; }
-    }
-    if (!b) { b = await createFallbackBoss(ctx, { world, player, events, game }); b.isFallback = true; }
-    if (b.root && !b.root.parent) scene.add(b.root);
-    return b;
+    if (!loader) return null;
+    try {
+      const m = await loader();
+      const b = typeof m.createBoss === 'function' ? await m.createBoss(ctx, { world, player, events }) : null;
+      if (!b) return null;
+      for (const k of ['update', 'spawn', 'takeDamage', 'hurtSpheres', 'hazards', 'reset']) if (typeof b[k] !== 'function') throw new Error(`boss missing ${k}()`);
+      return b;
+    } catch (e) { console.warn('[game] boss module unusable, using placeholder boss', e); return null; }
   }
 
   game.bossActive = () => (game.bossFightOn && game.boss && game.boss.alive ? game.boss : null);
@@ -92,8 +93,8 @@ export async function createGame(ctx, deps) {
 
   // ---------------- events
   events.on('cam:shake', (d) => { try { cam.shake?.(Math.min(1, (d && d.amount) || 0.3)); } catch {} });
-  events.on('boss:died', () => onBossDied());
-  events.on('boss:phase', () => { game.ui.flash(0.45, 2.2, '#ffd9b0'); game.ui.toast('수호자가 분노한다', 'The Guardian rages', 2.2); });
+  events.on('boss:died', () => onBossDissolved());
+  events.on('boss:phase', () => { game.ui.flash(0.45, 2.2, '#ffd9b0'); game.ui.toast('수호자가 분노한다', 'The Guardian rages', 2.2, true); });
 
   function setState(s) {
     if (game.state === s) return;
@@ -110,6 +111,7 @@ export async function createGame(ctx, deps) {
     game.stats = baseStats(); game.stacks = {}; game.run = freshRun();
     game.pendingLevels = 0; game.timeScale = 1; game.slowT = 0;
     game.bossStarted = false; game.bossFightOn = false; game.bossLanded = false; game._afters.length = 0;
+    game.bossDissolved = false; game.resultsShown = false; game.victoryT = 0; bossCam.w = 0;
     game.enemies.clear(); game.shards.clear(); particles.clear(); trail.clear();
     game.lanterns.reset();
     try { game.boss.reset(); } catch (e) { console.warn('[game] boss.reset failed', e); }
@@ -318,25 +320,40 @@ export async function createGame(ctx, deps) {
     game.audio.play('boss');
     game.ui.flash(0.5, 1.2, '#ffd9a8');
     events.emit('cam:shake', { amount: 0.5 });
-    game.ui.toast('일식의 수호자', 'Guardian of the Eclipse', 3.2);
+    game.ui.toast('일식의 수호자', 'Guardian of the Eclipse', 3.2, true);
     let p;
     try { p = game.boss.spawn(); } catch (e) { console.warn('[game] boss.spawn failed', e); }
-    events.emit('boss:spawned', {});
+    if (game.boss.isFallback) events.emit('boss:spawned', { boss: game.boss });
     Promise.resolve(p).then(() => { game.bossLanded = true; }).catch(() => { game.bossLanded = true; });
   }
   game.startBossFight = startBossFight;
 
+  // Victory happens in two beats: the killing blow (boss hp 0 / alive false) starts the slow-mo and
+  // the 'victory' state at once; the results panel follows when the boss reports boss:died (end of
+  // its death dissolve), but never before 2.4 s and never later than 6 s after the blow.
   function onBossDied() {
     if (game.state !== 'boss' && !(game.state === 'upgrade' && game.resumeState === 'boss')) return;
     if (game.state === 'upgrade') { game.ui.clearScreen(); }
-    game.victoryT = 0;
+    game.victoryT = 0; game.bossDissolved = false; game.resultsShown = false;
     game.timeScale = 0.28; game.slowT = 1.8;
     game.ui.flash(0.9, 0.9, '#fff2d6');
     events.emit('cam:shake', { amount: 0.7 });
     game.audio.play('victory');
     setState('victory');
     player.locked = true;
-    after(2.8, () => { if (game.state === 'victory') game.ui.showResults('victory', summary(), () => game.retry()); });
+    game.enemies.killAll();
+  }
+  function onBossDissolved() {
+    if (game.state === 'boss' || (game.state === 'upgrade' && game.resumeState === 'boss')) onBossDied();
+    game.bossDissolved = true;
+  }
+  function updateVictory(dt) {
+    if (game.state !== 'victory' || game.resultsShown) return;
+    game.victoryT += dt;
+    if ((game.bossDissolved && game.victoryT > 2.4) || game.victoryT > 6) {
+      game.resultsShown = true;
+      game.ui.showResults('victory', summary(), () => game.retry());
+    }
   }
   game.onPlayerDeath = () => {
     if (game.state === 'defeat' || game.state === 'victory') return;
@@ -415,6 +432,12 @@ export async function createGame(ctx, deps) {
           // arena boundary
           const dx = p.x - A.center.x, dz = p.z - A.center.z, d = Math.hypot(dx, dz), R = A.radius - 0.6;
           if (d > R && d < R + 6) { p.x = A.center.x + (dx / d) * R; p.z = A.center.z + (dz / d) * R; character.root.position.x = p.x; character.root.position.z = p.z; }
+          // the knight cannot walk through the boss's legs
+          if (B.alive !== false && B.root && B.root.visible) {
+            const br = (B.radius || 2.4) + (player.radius || 0.4);
+            const bx = p.x - B.root.position.x, bz = p.z - B.root.position.z, bd = Math.hypot(bx, bz);
+            if (bd < br && bd > 1e-4) { p.x = B.root.position.x + (bx / bd) * br; p.z = B.root.position.z + (bz / bd) * br; character.root.position.x = p.x; character.root.position.z = p.z; }
+          }
         }
         if (game.state === 'boss' && B.alive === false && game.bossLanded && !game._bossDeadSeen) { game._bossDeadSeen = true; onBossDied(); }
       }
@@ -424,6 +447,8 @@ export async function createGame(ctx, deps) {
       }
     }
     if (!game.bossStarted) game._bossDeadSeen = false;
+    updateVictory(dt);
+    updateBossCam(dt);
 
     particles.update(sdt > 0 ? sdt : 0);
     trail.update(gdt);
@@ -431,6 +456,25 @@ export async function createGame(ctx, deps) {
     if (world.setGrassInteraction) { try { world.setGrassInteraction(game.enemies.grass); } catch {} }
     game.ui.update(dt);
   };
+
+  // Boss framing: the Guardian is ~10 m tall with a ~30 m wingspan. The follow camera exposes its
+  // live tuning object (cam.tuning), so while the boss is on the field the boom is lengthened, the
+  // aim raised and the FOV widened, blended in and out; the base values are restored exactly.
+  const bossCam = { w: 0, base: null };
+  const BOSS_CAM = { distWalk: 7.4, distRun: 8.2, fovWalk: 58, fovRun: 61, frameLift: 1.6, runLift: 0.2, pitchDefault: 0.26, lookHeight: 1.9 };
+  function updateBossCam(dt) {
+    const T = cam && cam.tuning;
+    if (!T) return;
+    if (!bossCam.base) { bossCam.base = {}; for (const k in BOSS_CAM) if (typeof T[k] === 'number') bossCam.base[k] = T[k]; }
+    const B = game.boss;
+    const want = game.visible && game.bossStarted && B && B.root && B.root.visible && (game.state === 'boss' || game.state === 'victory' || game.state === 'upgrade') ? 1 : 0;
+    const prev = bossCam.w;
+    bossCam.w += clamp(want - bossCam.w, -dt / 1.2, dt / 1.6);
+    if (prev === bossCam.w && (bossCam.w === 0 || bossCam.w === 1) && bossCam._applied === bossCam.w) return;
+    const k = easeInOut(bossCam.w);
+    for (const key in bossCam.base) T[key] = lerp(bossCam.base[key], BOSS_CAM[key], k);
+    bossCam._applied = bossCam.w;
+  }
 
   game.stepSim = (frames) => window.__game?.step(frames);
   game.selfTest = () => runSelfTest(game);
