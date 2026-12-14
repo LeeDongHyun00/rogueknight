@@ -5,42 +5,46 @@
    "goal": "Knight model/rig/anims matching the turnaround sheet; Blender source",
    "best": "CHAR r2 (0797c79)",
    "rounds": 2,
-   "status": "r3 building (cape cloth quality)"
+   "status": "r3 finishing (cape) → r4: hi→lo bake, attack secondary motion, Finisher clip, foot lock/IK, no faceting, glb opt"
   },
   {
    "id": "ENV",
    "goal": "Barley field, 석등, 누각, black-sun sky, fog depth",
    "best": "ENV r1 (54d83a3)",
    "rounds": 1,
-   "status": "r2 rejected (2-13); r3 building (hero readability in field, far-field depth)"
+   "status": "r3 building: hero readability, far-field depth, 창살 lattice, 2 cm colliders (box)"
   },
   {
    "id": "MOVE",
    "goal": "Input (kb/mouse/pad/touch), locomotion, AAA follow camera",
    "best": "MOVE r1 (0e41f13)",
    "rounds": 1,
-   "status": "r2 building (camera occlusion, framing)"
+   "status": "r2 building: camera occlusion/framing, shared collide.js"
   },
   {
    "id": "RENDER",
    "goal": "Post pipeline, grade, god rays, quality tiers, dynamic res",
    "best": "RENDER r2 (61e06a3)",
    "rounds": 2,
-   "status": "r3 accepted (14-1); r4 next: field grade/contact shadow/height fog"
+   "status": "r4 building: eclipse light & darkness, field grade, contact shadow, fog"
   },
   {
    "id": "BOSS",
    "goal": "일식의 수호자 model/anims/attacks",
    "best": "BOSS r6 (0b03690)",
    "rounds": 7,
-   "status": "closed — r7 rejected (plateau + round budget); r6 preserved"
+   "status": "reopened r8: hi→lo bake, PBR, no faceting, glb optimize (rig preserved)"
   },
   {
    "id": "GAME",
    "goal": "Title, waves, combat, shards, blessings, lanterns, boss flow, victory/defeat, retry, HUD, touch",
    "best": "GAME r2 (b087a14)",
    "rounds": 3,
-   "status": "r3 building (combat readability, HUD red flags)"
+   "status": "r3 under blind judging; r4 building: finisher, combo/dodge polish, controller → collide.js"
+  },
+  {
+   "id": "QA",
+   "status": "building tools/qa: anim_qa (foot slide ≤2cm, contact ≤2cm, pops), collide_qa (≤2cm)"
   }
  ],
  "rounds": [
@@ -222,6 +226,6 @@
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
  "next": [
-  "Integrate CHAR, ENV, RENDER as they land; judge each blind against the current best."
+  "Phase-3 user spec: attack secondary motion, hi→lo baked PBR glb (knight+boss), no faceting @1080p, no pop/foot slide, 창살 lattice, collision ≤2cm, eclipse light/dark, combo/dodge/finisher, 1080p60 budgets."
  ]
 }
