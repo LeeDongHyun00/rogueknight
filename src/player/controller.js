@@ -1,6 +1,7 @@
 // Locomotion controller — camera-relative movement for a heavy armoured knight.
 // Contract: docs/CONTRACTS.md. Pure dt-driven (no wall clock) so captures are deterministic.
 import * as THREE from 'three';
+import { resolveCircle } from '../core/collide.js';
 
 const TAU = Math.PI * 2;
 const wrap = (a) => { a = (a + Math.PI) % TAU; return a < 0 ? a + Math.PI : a - Math.PI; };
@@ -21,7 +22,9 @@ function smoothDamp(cur, target, st, smoothTime, dt) {
 export const TUNING = {
   walkSpeed: 1.7,
   runSpeed: 5.5,
-  radius: 0.4,
+  // Collision radius = the knight's torso/pauldron half-width measured from knight.glb in bind pose
+  // (body vertices 0.25-1.6 m: p90 0.32-0.37 m, pauldrons p98 0.395 m); arms/cape may overhang.
+  radius: 0.38,
   // smooth times (critically damped): ~2x is the 90% rise time
   tAccelWalk: 0.12,   // 0 -> walk ~0.25 s
   tAccelRun: 0.24,    // 0 -> run  ~0.5 s
@@ -46,7 +49,10 @@ export function createController(ctx, { input, world, cameraYaw }) {
     position: (world.spawn ? world.spawn.clone() : new THREE.Vector3()),
     velocity: new THREE.Vector3(),
     yaw: world.spawnYaw || 0,
-    speed: 0, state: 'idle', turnRate: 0, accel: 0,
+    // speed = the knight's actual horizontal locomotion speed over the ground this frame (m/s):
+    // after collisions, excluding game impulses (dodge/attack steps). Feed it to the clip-rate
+    // scaling (character.setLocomotion) and the feet will not skate. cmdSpeed = commanded speed.
+    speed: 0, cmdSpeed: 0, groundSpeed: 0, state: 'idle', turnRate: 0, accel: 0,
     walkSpeed: T.walkSpeed, runSpeed: T.runSpeed, radius: T.radius,
     moveIntent: 0,      // 0..1 stick magnitude this frame
     pivoting: false,
@@ -111,12 +117,12 @@ export function createController(ctx, { input, world, cameraYaw }) {
     }
 
     // ---- sharp reversal: plant, pivot, go ----
-    if (want && !pivot && c.speed > T.pivotMinSpeed && Math.abs(wrap(want.yaw - c.yaw)) > T.pivotAngle) {
+    if (want && !pivot && c.cmdSpeed > T.pivotMinSpeed && Math.abs(wrap(want.yaw - c.yaw)) > T.pivotAngle) {
       pivot = { yaw: want.yaw };
     }
     if (pivot) {
       if (!want) pivot = null;
-      else { pivot.yaw = want.yaw; if (!pivot.turning && c.speed <= 0.9) pivot.turning = true; }
+      else { pivot.yaw = want.yaw; if (!pivot.turning && c.cmdSpeed <= 0.9) pivot.turning = true; }
     }
 
     // ease off the throttle through tight turns (heavy body, planted feet)
@@ -129,12 +135,12 @@ export function createController(ctx, { input, world, cameraYaw }) {
     let smoothT;
     if (pivot && !pivot.turning) { target = 0; smoothT = T.tPivotBrake; }
     else if (pivot) { target = Math.min(target, 0.7); smoothT = T.tAccelWalk; }
-    else if (target >= c.speed) smoothT = target > T.walkSpeed + 0.2 ? T.tAccelRun : T.tAccelWalk;
-    else smoothT = c.speed > T.walkSpeed + 0.4 ? T.tDecelRun : T.tDecelWalk;
-    let ns = smoothDamp(c.speed, target, spd, smoothT, dt);
+    else if (target >= c.cmdSpeed) smoothT = target > T.walkSpeed + 0.2 ? T.tAccelRun : T.tAccelWalk;
+    else smoothT = c.cmdSpeed > T.walkSpeed + 0.4 ? T.tDecelRun : T.tDecelWalk;
+    let ns = smoothDamp(c.cmdSpeed, target, spd, smoothT, dt);
     if (ns < 0) { ns = 0; spd.v = 0; }
     if (!want && ns < 0.02) { ns = 0; spd.v = 0; }
-    c.speed = ns;
+    c.cmdSpeed = ns;
 
     // ---- facing ----
     let rateTarget = 0;
@@ -148,7 +154,7 @@ export function createController(ctx, { input, world, cameraYaw }) {
     } else if (want) {
       const goal = pivot ? pivot.yaw : want.yaw;
       const diff = wrap(goal - c.yaw);
-      const sn = clamp(c.speed / T.runSpeed, 0, 1);
+      const sn = clamp(c.cmdSpeed / T.runSpeed, 0, 1);
       let maxRate = sn < 0.31 ? lerp(T.turnIdle, T.turnWalk, sn / 0.31) : lerp(T.turnWalk, T.turnRun, (sn - 0.31) / 0.69);
       if (pivot) maxRate = pivot.turning ? T.pivotTurn : 1.2; // hold heading while braking, then whip round
       rateTarget = clamp(diff * T.turnGain, -maxRate, maxRate);
@@ -162,32 +168,20 @@ export function createController(ctx, { input, world, cameraYaw }) {
     // ---- move ----
     prev.copy(c.position);
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
-    c.position.x += fx * c.speed * dt;
-    c.position.z += fz * c.speed * dt;
+    c.position.x += fx * c.cmdSpeed * dt;
+    c.position.z += fz * c.cmdSpeed * dt;
+    let ix = 0, iz = 0;
     for (let i = 0; i < imp.length; i++) {
       const s = imp[i];
       if (s.t <= 0) continue;
       const k = s.t / s.dur;            // linear decay
-      c.position.x += s.vx * k * dt;
-      c.position.z += s.vz * k * dt;
+      ix += s.vx * k * dt; iz += s.vz * k * dt;
       s.t -= dt;
     }
+    c.position.x += ix; c.position.z += iz;
 
-    // colliders (circle push-out, two passes for clusters)
-    const cols = world.colliders || [];
-    for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < cols.length; i++) {
-        const o = cols[i];
-        const dx = c.position.x - o.x, dz = c.position.z - o.z;
-        const rr = o.r + T.radius;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < rr * rr) {
-          const d = Math.sqrt(d2) || 1e-4;
-          c.position.x = o.x + (dx / d) * rr;
-          c.position.z = o.z + (dz / d) * rr;
-        }
-      }
-    }
+    // colliders: shared resolver (circles + oriented boxes, exact push-out to the radius)
+    resolveCircle(c.position, T.radius, world.colliders, { y: c.position.y, height: 1.8 });
     const b = world.bounds;
     if (b) {
       c.position.x = clamp(c.position.x, b.minX + T.radius, b.maxX - T.radius);
@@ -198,22 +192,27 @@ export function createController(ctx, { input, world, cameraYaw }) {
     c.velocity.set((c.position.x - prev.x) / dt, (c.position.y - prev.y) / dt, (c.position.z - prev.z) / dt);
     // blocked movement should not look like running on the spot
     const actual = Math.hypot(c.velocity.x, c.velocity.z);
-    if (actual < c.speed * 0.35 && c.speed > 0.5) { c.speed = lerp(c.speed, actual, Math.min(1, dt * 8)); }
+    if (actual < c.cmdSpeed * 0.35 && c.cmdSpeed > 0.5) { c.cmdSpeed = lerp(c.cmdSpeed, actual, Math.min(1, dt * 8)); }
+    c.groundSpeed = actual;
+    // locomotion part of the real displacement (impulses removed), never above the commanded speed
+    const lx = c.position.x - prev.x - ix, lz = c.position.z - prev.z - iz;
+    const loco = Math.hypot(lx, lz) / dt;
+    c.speed = loco < c.cmdSpeed ? loco : c.cmdSpeed;
 
-    const rawAccel = (c.speed - lastSpeed) / dt;
+    const rawAccel = (c.cmdSpeed - lastSpeed) / dt;
     accelSm = lerp(accelSm, rawAccel, Math.min(1, dt * 20));
     c.accel = accelSm;
-    lastSpeed = c.speed;
+    lastSpeed = c.cmdSpeed;
 
     // ---- state ----
     const prevState = c.state;
     if (pivot && !pivot.turning) c.state = 'stop';
     else if (!want) {
-      if ((prevState === 'run' || prevState === 'stop') && c.speed > T.stopUntil) c.state = 'stop';
-      else if (c.speed > T.stopUntil) c.state = 'walk';
+      if ((prevState === 'run' || prevState === 'stop') && c.cmdSpeed > T.stopUntil) c.state = 'stop';
+      else if (c.cmdSpeed > T.stopUntil) c.state = 'walk';
       else c.state = 'idle';
     } else {
-      const isRun = prevState === 'run' ? c.speed > T.runExit : c.speed > T.runEnter;
+      const isRun = prevState === 'run' ? c.cmdSpeed > T.runExit : c.cmdSpeed > T.runEnter;
       c.state = isRun ? 'run' : 'walk';
     }
     c.pivoting = !!pivot;
@@ -223,7 +222,7 @@ export function createController(ctx, { input, world, cameraYaw }) {
     c.position.copy(pos);
     if (world.heightAt) c.position.y = world.heightAt(pos.x, pos.z);
     if (typeof yaw === 'number') c.yaw = yaw;
-    c.speed = 0; spd.v = 0; trn.v = 0; c.turnRate = 0; c.accel = 0; accelSm = 0; lastSpeed = 0;
+    c.speed = 0; c.cmdSpeed = 0; c.groundSpeed = 0; spd.v = 0; trn.v = 0; c.turnRate = 0; c.accel = 0; accelSm = 0; lastSpeed = 0;
     c.velocity.set(0, 0, 0); pivot = null; c.state = 'idle';
     face = null; c.clearImpulses(); c.moveScale = 1; c.locked = false; c.timeScale = 1;
   };
