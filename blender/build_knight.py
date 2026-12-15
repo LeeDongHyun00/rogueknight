@@ -709,38 +709,35 @@ def build_cloth_textures(N=1024):
 
 
 def build_plume_texture(w=256, h=1024):
-    """Horsehair strip (row h-1 = root at card v=1, row 0 = tip). Many fine individual hairs with their own
-    tone, gaps between them, and staggered lengths so the tips thin out into wisps; solid only in the
-    clamped root. Each card samples a 0.38-wide slice of it."""
+    """Horsehair strip (row h-1 = root at card v=1, row 0 = tip): ~40 separate strands across the strip with
+    visible gaps, staggered lengths so the tips thin out, per-strand tone, darker toward the gathered root
+    (self-shadowed inside the lock), slightly brighter, translucent-looking tips."""
     rng = np.random.default_rng(77)
     rgb = np.zeros((h, w, 3), np.float32)
     alpha = np.zeros((h, w), np.float32)
     ys = np.arange(h, dtype=np.float32)[:, None] / h          # 0 tip .. 1 root
-    # dense locks (wide, long: they keep their coverage when mip-mapped, so the plume never breaks up
-    # into isolated white specks at game distance) with fine hairs on top for close-ups
-    for layer, n in ((0, 95), (1, 120)):
-        for k in range(n):
+    xs_ = np.linspace(5, w - 5, 30)
+    for k, x0 in enumerate(xs_):
+        for layer in range(2):
             cv = Canvas(h, w)
-            x0 = rng.random() * w
-            wid = (4.0 + rng.random() * 3.5) if layer == 0 else (1.6 + rng.random() * 1.6)
-            length = (0.78 + rng.random() * 0.22) if layer == 0 else (0.55 + rng.random() * 0.45)
-            ph, amp = rng.random() * 6.3, 1.5 + rng.random() * 4
+            xx = x0 + rng.normal() * 2.0 + (3.0 if layer else 0.0)
+            wid = (3.8 + rng.random() * 1.6) if layer == 0 else (1.5 + rng.random() * 0.8)
+            length = (0.62 + rng.random() * 0.38) if layer == 0 else (0.40 + rng.random() * 0.5)
+            ph, amp = rng.random() * 6.3, 1.0 + rng.random() * 2.5
             pts = []
             for i in range(48):
                 t = i / 47
                 y = h - 1 - t * length * (h - 1)
-                x = x0 + amp * math.sin(t * 3.0 + ph)
-                pts.append((x, y))
-            cv.poly(pts, wid, taper=(1.0, 0.25))
+                pts.append((xx + amp * math.sin(t * 3.0 + ph), y))
+            cv.poly(pts, wid, taper=(1.0, 0.3))
             m = cv.m
-            shade = 0.70 + rng.random() * 0.30
-            tint = np.array([1.0, 0.985, 0.955]) * shade
-            c = tint[None, None, :] * (0.80 + 0.20 * (1 - np.clip((ys - 0.72) * 3.2, 0, 1)))[..., None]
-            # later (finer, on top) hairs cover earlier ones: visible strand-by-strand tone
+            shade = 0.78 + rng.random() * 0.22
+            root = 0.58 + 0.42 * (1 - np.clip((ys - 0.55) / 0.45, 0, 1)) ** 1.2       # darker toward the root
+            tip = 1 + 0.06 * (1 - np.clip(ys / 0.3, 0, 1))
+            c = np.array([1.0, 0.985, 0.955])[None, None, :] * shade * (root * tip)[..., None]
             rgb = rgb * (1 - m[..., None]) + c * m[..., None]
             alpha = np.maximum(alpha, m)
-    alpha = np.clip(alpha + np.clip((ys - 0.86) * 5, 0, 1) * 0.7, 0, 1)
-    rgba = np.concatenate([np.clip(rgb + (1 - alpha[..., None]) * 0.8, 0, 1), alpha[..., None]], -1)
+    rgba = np.concatenate([np.clip(rgb + (1 - alpha[..., None]) * 0.75, 0, 1), alpha[..., None]], -1)
     return rgba
 
 
@@ -815,9 +812,12 @@ def build_plume_maps(rgba):
 # =============================================================================================
 # Materials
 # =============================================================================================
+EDGE_NODES = {}
+
+
 def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1), metallic=0.0, roughness=0.5,
                   emission=None, emission_strength=0.0, alpha_clip=False, normal_strength=1.0, vcol=False,
-                  occlusion=False):
+                  occlusion=False, edge_wear=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -850,6 +850,45 @@ def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1),
             nt.links.new(t.outputs['Color'], mix.inputs[6])
             nt.links.new(va.outputs['Color'], mix.inputs[7])
             nt.links.new(mix.outputs[2], bsdf.inputs['Base Color'])
+        elif edge_wear:
+            # baked edge wear: convex edges of the high-poly (bevels, plate rims, rivets) rubbed bright and
+            # smoother, concave creases darkened with grime (Cycles pointiness; only meaningful in the bake)
+            geo = nt.nodes.new('ShaderNodeNewGeometry')
+            geo.location = (-800, y + 300)
+            edge = nt.nodes.new('ShaderNodeMapRange')
+            edge.location = (-550, y + 330)
+            edge.inputs['From Min'].default_value = 0.53
+            edge.inputs['From Max'].default_value = 0.585
+            nt.links.new(geo.outputs['Pointiness'], edge.inputs['Value'])
+            cav = nt.nodes.new('ShaderNodeMapRange')
+            cav.location = (-550, y + 520)
+            cav.inputs['From Min'].default_value = 0.485
+            cav.inputs['From Max'].default_value = 0.45
+            nt.links.new(geo.outputs['Pointiness'], cav.inputs['Value'])
+            lit = nt.nodes.new('ShaderNodeMix')
+            lit.data_type = 'RGBA'
+            lit.blend_type = 'SCREEN'
+            lit.location = (-300, y + 200)
+            fk = nt.nodes.new('ShaderNodeMath')
+            fk.operation = 'MULTIPLY'
+            fk.inputs[1].default_value = 0.4
+            nt.links.new(edge.outputs['Result'], fk.inputs[0])
+            nt.links.new(fk.outputs[0], lit.inputs['Factor'])
+            nt.links.new(t.outputs['Color'], lit.inputs[6])
+            lit.inputs[7].default_value = (0.55, 0.58, 0.66, 1)
+            dk = nt.nodes.new('ShaderNodeMix')
+            dk.data_type = 'RGBA'
+            dk.blend_type = 'MULTIPLY'
+            dk.location = (-120, y + 200)
+            fc = nt.nodes.new('ShaderNodeMath')
+            fc.operation = 'MULTIPLY'
+            fc.inputs[1].default_value = 0.5
+            nt.links.new(cav.outputs['Result'], fc.inputs[0])
+            nt.links.new(fc.outputs[0], dk.inputs['Factor'])
+            nt.links.new(lit.outputs[2], dk.inputs[6])
+            dk.inputs[7].default_value = (0.25, 0.22, 0.2, 1)
+            nt.links.new(dk.outputs[2], bsdf.inputs['Base Color'])
+            EDGE_NODES[name] = edge
         else:
             nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
         if alpha_clip:
@@ -867,7 +906,16 @@ def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1),
         sep = nt.nodes.new('ShaderNodeSeparateColor')
         sep.location = (-200, y)
         nt.links.new(t.outputs['Color'], sep.inputs['Color'])
-        nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
+        if name in EDGE_NODES:
+            rr = nt.nodes.new('ShaderNodeMath')
+            rr.operation = 'MULTIPLY_ADD'
+            rr.location = (-50, y)
+            nt.links.new(EDGE_NODES[name].outputs['Result'], rr.inputs[0])
+            rr.inputs[1].default_value = -0.16
+            nt.links.new(sep.outputs['Green'], rr.inputs[2])
+            nt.links.new(rr.outputs[0], bsdf.inputs['Roughness'])
+        else:
+            nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
         nt.links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
         if occlusion:
             # glTF exporter convention: R of the ORM into the 'glTF Material Output' group -> occlusionTexture
@@ -914,7 +962,7 @@ def build_materials():
     p_orm = load_image('plume_orm', 'Non-Color')
     p_nrm = load_image('plume_normal', 'Non-Color')
     return {
-        'armor': make_material('M_Armor', a_base, a_orm, a_nrm, normal_strength=0.8),
+        'armor': make_material('M_Armor', a_base, a_orm, a_nrm, normal_strength=0.8, edge_wear=True),
         'gold': make_material('M_Gold', color=(0.80, 0.56, 0.24, 1), metallic=1.0, roughness=0.27),
         'cloth': make_material('M_Cloth', c_base, c_orm, c_nrm, alpha_clip=True, normal_strength=1.0, vcol=True),
         'plume': make_material('M_Plume', p_base, p_orm, p_nrm, color=(1, 1, 1, 1), roughness=0.55, alpha_clip=True,
@@ -987,8 +1035,8 @@ def skirt_point(a, v, pleat=True):
 
 SKIRT_CHAINS = {'FL': 0.62, 'FR': -0.62, 'L': 1.55, 'R': -1.55, 'BL': 2.35, 'BR': -2.35, 'B': math.pi}
 CAPE_COLS = {'RR': -0.78, 'R': -0.26, 'L': 0.26, 'LL': 0.78}
-PLUME_PTS = [(0, 0.034, 1.872), (0, 0.056, 1.962), (0, 0.120, 2.018), (0, 0.205, 1.992), (0, 0.262, 1.885),
-             (0, 0.284, 1.700), (0, 0.270, 1.480)]
+PLUME_PTS = [(0, 0.034, 1.872), (0, 0.050, 1.990), (0, 0.105, 2.078), (0, 0.205, 2.080), (0, 0.300, 2.000),
+             (0, 0.360, 1.850), (0, 0.380, 1.665)]   # up out of the crest socket, then back and down
 TASSEL_PTS = [(0.062, -0.128, 1.092), (0.062, -0.165, 0.935), (0.062, -0.21, 0.735)]
 SCAB_TOP = Vector((0.262, -0.085, 1.075))
 SCAB_TIP = Vector((0.445, 0.300, 0.455))
@@ -1449,8 +1497,11 @@ def part_helmet():
     A = (Vector(PLUME_PTS[1]) - Vector(PLUME_PTS[0])).normalized()
     e1 = Vector((1, 0, 0))
     e2 = A.cross(e1).normalized()
-    prof = [(-0.010, 0.019), (0.000, 0.026), (0.004, 0.0295), (0.009, 0.0295), (0.013, 0.025), (0.026, 0.0235),
-            (0.036, 0.0245), (0.041, 0.0275), (0.046, 0.0275), (0.050, 0.0235), (0.052, 0.019), (0.050, 0.016)]
+    # raised crest socket: base clamp, a tall waisted stem with two raised lips, and a flared mouth the
+    # horsehair bursts out of
+    prof = [(-0.010, 0.019), (0.000, 0.026), (0.004, 0.0295), (0.009, 0.0295), (0.013, 0.025), (0.026, 0.0215),
+            (0.040, 0.0200), (0.052, 0.0215), (0.057, 0.0250), (0.062, 0.0250), (0.067, 0.0215), (0.078, 0.0220),
+            (0.086, 0.0270), (0.091, 0.0300), (0.093, 0.0270), (0.090, 0.0200)]
     rows = []
     for (o, r) in prof:
         rows.append([C + A * o + (e1 * math.cos(2 * math.pi * i / 20) + e2 * math.sin(2 * math.pi * i / 20)) * r for i in range(20)])
@@ -1514,63 +1565,62 @@ def part_plume():
 
     mb = MB()
     mb.n = []
-    # A horsehair tail: gathered tight inside the gold collar, it springs up out of the clamp, arcs back over
-    # the crown and cascades to the shoulder blades, fanning out into a wide, wispy fall. Each strand clump is a
-    # tapered alpha card with a random (uniform) twist about its own axis so the mass has volume from every view.
-    ncards = 330
+    # A horsehair plume of separate locks: gathered in the crest socket, they burst up out of its mouth, arc
+    # back over the crown and fan out wide as they fall behind the shoulders (clear of the cape emblem).
+    # Each lock is two crossed alpha cards (an X in section, so it has thickness from every view) carrying
+    # a strip of individual strands; a few single thin wisp cards fill the gaps between the locks.
     lat = Vector((1, 0, 0))
-    for c in range(ncards):
-        core = c < 120                     # dense core clumps (long), the rest are looser outer wisps
-        Lk = (0.66 + 0.34 * rng.random() ** 0.8) if core else (0.45 + 0.55 * rng.random() ** 0.7)
-        ang = rng.random() * 6.283
-        rad = (rng.random() ** 0.5) * (0.65 if core else 1.0)
-        rad = rad if core else 0.45 + 0.55 * rad
-        a = math.cos(ang) * rad
-        b = math.sin(ang) * rad
-        tw0 = rng.random() * math.pi
-        tw1 = rng.normal() * 0.8
-        ph = rng.random() * 6.283
-        wav = 0.003 + rng.random() * 0.008
-        width0 = (0.030 + rng.random() * 0.022) if core else (0.016 + rng.random() * 0.020)
-        u0 = rng.random() * 0.62
-        sag = 0.015 + 0.05 * rng.random()
-        dvx, dvy = rng.normal() * (0.6 if core else 1.0), rng.normal() * (0.6 if core else 1.0)
-        nseg = 10
-        rows, wts, nrms = [], [], []
-        for j in range(nseg + 1):
-            s = Lk * j / nseg
-            p, T = curve(s)
-            nn = T.cross(lat).normalized()
-            # bundle radius: clamped in the collar, bursting out just above it, widening along the fall
-            g = smoothstep(0.02, 0.16, s)
-            rl = 0.014 + 0.040 * g + 0.095 * smoothstep(0.30, 1.0, s) ** 0.9
-            rd = 0.013 + 0.026 * g + 0.055 * smoothstep(0.35, 1.0, s)
-            off = lat * (a * rl + wav * math.sin(9 * s + ph) * s * 2.5) + nn * (b * rd)
-            # outer strands droop more (gravity on the loose hair), the core keeps the arc
-            off += Vector((0, 0, -1)) * (sag * s * s * (0.4 + abs(a)))
-            # individual strands stray from the mass towards the ends (wisps)
-            off += (lat * dvx + nn * dvy) * (0.010 * s ** 2.2)
-            p = p + off
-            tw = tw0 + tw1 * s
-            wdir = lat * math.cos(tw) + nn * math.sin(tw)
-            hw = width0 * (0.45 + 0.75 * min(1.0, s / 0.35)) * (1 - 0.6 * (j / nseg) ** 2) * 0.5
-            rows.append([p - wdir * hw, p + wdir * hw])
-            wts.append(wfor(s))
-            cp, _ = curve(s)
-            nrm = (p - cp)
-            nrm = (nrm.normalized() if nrm.length > 1e-4 else nn) + Vector((0, 0, 0.45)) + nn * 0.2
-            nrms.append(nrm.normalized())
+    nlocks, nwisp, nseg = 26, 18, 12
+
+    def card(rows, nrms, wts, u0, uw):
         base = len(mb.v)
-        for j, row in enumerate(rows):
+        for jj, row in enumerate(rows):
             for p in row:
                 mb.v.append(p)
-                mb.w.append(dict(wts[j]))
-                mb.n.append(nrms[j])
-        for j in range(nseg):
-            f = [base + j * 2, base + j * 2 + 1, base + (j + 1) * 2 + 1, base + (j + 1) * 2]
-            v0, v1 = 1 - j / nseg, 1 - (j + 1) / nseg
+                mb.w.append(dict(wts[jj]))
+                mb.n.append(nrms[jj])
+        for jj in range(nseg):
+            f = [base + jj * 2, base + jj * 2 + 1, base + (jj + 1) * 2 + 1, base + (jj + 1) * 2]
+            v0, v1 = 1 - jj / nseg, 1 - (jj + 1) / nseg
             mb.f.append(f)
-            mb.uv.append([(u0, v0), (u0 + 0.38, v0), (u0 + 0.38, v1), (u0, v1)])
+            mb.uv.append([(u0, v0), (u0 + uw, v0), (u0 + uw, v1), (u0, v1)])
+
+    for c in range(nlocks + nwisp):
+        wisp = c >= nlocks
+        k = (c + 0.5) / nlocks if not wisp else rng.random()
+        phi = (k * 2 - 1) * (1.0 if not wisp else 1.15) + rng.normal() * 0.08   # lateral fan position
+        psi = rng.normal() * 0.6                                                  # depth (front/back) spread
+        Lk = (0.80 + 0.20 * rng.random()) if not wisp else (0.55 + 0.4 * rng.random())
+        width0 = (0.034 + 0.016 * rng.random()) if not wisp else (0.010 + 0.008 * rng.random())
+        sag = 0.02 + 0.05 * rng.random()
+        tw0 = rng.random() * math.pi
+        ph = rng.random() * 6.283
+        u0 = rng.random() * 0.5
+        rows_a, rows_b, wts, nrms = [], [], [], []
+        for jj in range(nseg + 1):
+            s = Lk * jj / nseg
+            p, T = curve(s)
+            nn = T.cross(lat).normalized()
+            spread = 0.010 + 0.17 * smoothstep(0.12, 1.0, s) ** 1.15
+            off = lat * (phi * spread + 0.006 * math.sin(7 * s + ph) * s) + nn * (psi * (0.006 + 0.05 * s))
+            off += Vector((0, 0, -1)) * (sag * s * s * (0.3 + abs(phi)))
+            # the plume as a whole sweeps a little toward the knight's right shoulder as it falls
+            off += Vector((-1, 0, 0)) * (0.05 * smoothstep(0.35, 1.0, s))
+            q = p + off
+            hw = width0 * 0.5 * (0.35 + 0.65 * smoothstep(0.0, 0.25, s)) * (1 - 0.55 * (jj / nseg) ** 2)
+            tw = tw0 + 0.6 * s
+            d1 = lat * math.cos(tw) + nn * math.sin(tw)
+            d2 = lat * -math.sin(tw) + nn * math.cos(tw)
+            rows_a.append([q - d1 * hw, q + d1 * hw])
+            rows_b.append([q - d2 * hw, q + d2 * hw])
+            wts.append(wfor(s))
+            cp, _ = curve(s)
+            nr = q - cp
+            nr = (nr.normalized() if nr.length > 1e-4 else nn) + Vector((0, 0, 0.5)) + nn * 0.2
+            nrms.append(nr.normalized())
+        card(rows_a, nrms, wts, u0, 0.5)
+        if not wisp:
+            card(rows_b, nrms, wts, (u0 + 0.25) % 0.5, 0.5)
     finalize('Plume', mb, 'plume', recalc=False)
 
 
@@ -1608,6 +1658,15 @@ def mantle_point(a, t):
     amp = 0.0045 + 0.018 * smoothstep(0.38, 1.0, t) + 0.006 * math.exp(-((t - 0.24) / 0.1) ** 2)
     ry = lerp(ryb, ryf, front)
     r_off = f * amp
+    # front: a looser wrap with layered swags (2-3 overlapping drapes stepping down the chest, each with
+    # a soft roll on top and a shadowed undercut), drooping a little lower on the knight's left
+    fw = smoothstep(0.25, 0.85, front)
+    lay = 3.0 * t + 0.35 * math.sin(a) + 0.15
+    sw = (lay - math.floor(lay))
+    swag = (0.020 * sw ** 1.5 - 0.010) * smoothstep(0.15, 0.4, t) * fw
+    r_off += swag + 0.010 * fw * smoothstep(0.3, 1.0, t)
+    z -= 0.035 * fw * smoothstep(0.5, 1.0, t) * (1 + 0.4 * math.sin(a))
+    f = f * (1 - 0.5 * fw) + (2 * sw - 1) * 0.6 * fw
     p = Vector(((rx + r_off) * math.sin(a), cy - (ry + r_off) * math.cos(a), z + 0.25 * r_off * smoothstep(0.4, 1.0, t)))
     return p, f
 
@@ -1618,7 +1677,7 @@ def part_scarf():
     (solidified), skinned to the chest with the lip following the neck."""
     mb = MB()
     mb.col = []
-    nu, nj = 60, 13
+    nu, nj = 64, 18
     rows = []
     for j in range(nj + 1):
         t = j / nj
@@ -1712,7 +1771,7 @@ def part_torso():
     for j in range(nz + 1):
         z = lerp(1.20, 1.548, j / nz)
         rows.append([cuirass_point(math.pi + 2 * math.pi * i / nu, z) for i in range(nu)])
-    mb.grid(rows, closed=True, rect=inset(A_STEEL), W=lambda i, j, p: torso_w(p.z))
+    mb.grid(rows, closed=True, rect=inset(A_ENGR), W=lambda i, j, p: torso_w(p.z))
     finalize('Cuirass', mb, 'armor', subsurf=1)
 
     # gold trims: bottom edge + plastron V
@@ -2651,7 +2710,7 @@ def idle_params(t):
         P[s + '_clav_e'] = (1.2 * b + 1.0) * D2R
         P[s + '_clav_f'] = 2 * D2R
         P[s + '_flex'] = (4.0 + 1.5 * math.sin(w + 1.0 + sg)) * D2R
-        P[s + '_abd'] = (13.0 if s == 'L' else 8.0) * D2R   # left arm held clear of the sword hilt
+        P[s + '_abd'] = (4.0 if s == 'L' else 0.0) * D2R   # left arm held clear of the sword hilt
         P[s + '_twist'] = 6 * D2R
         P[s + '_el'] = (17.0 + 2.0 * b) * D2R
         P[s + '_pron'] = 10 * D2R
@@ -2730,7 +2789,7 @@ def walk_params(ph):
         cc = math.cos(2 * math.pi * (ph - 0.05) + (0 if s == 'L' else math.pi))
         P[s + '_flex'] = (3.0 - 17.0 * cc) * D2R
         P[s + '_el'] = (17.0 + 12.0 * max(0.0, -cc)) * D2R
-        P[s + '_abd'] = 7.0 * D2R
+        P[s + '_abd'] = 0.0 * D2R
         P[s + '_twist'] = 6 * D2R
         P[s + '_pron'] = 25 * D2R
         P[s + '_hflex'] = (8 + 4 * max(0.0, -cc)) * D2R
@@ -2763,7 +2822,7 @@ def run_params(ph):
         flex = 12.0 - 48.0 * cc
         P[s + '_flex'] = flex * D2R
         P[s + '_el'] = (80.0 + 22.0 * (flex - 12.0) / 48.0) * D2R
-        P[s + '_abd'] = (13.0 - 6.0 * max(0.0, -cc)) * D2R
+        P[s + '_abd'] = (9.0 - 5.0 * max(0.0, -cc)) * D2R
         P[s + '_twist'] = (10 + 10 * max(0.0, -cc)) * D2R
         P[s + '_pron'] = 35 * D2R
         P[s + '_hflex'] = 12 * D2R

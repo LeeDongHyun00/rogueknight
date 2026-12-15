@@ -64,16 +64,18 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 - `--bake` merges the high-poly per material (Cycles syncs the scene once per source object), then bakes selected-to-active per material with its own cage distance (`BAKE_SETS`; cloth uses a short ray so the cape lining never sees the outer layer): tangent normal, AO (16 samples, 9 cm), and base colour / roughness / metal / alpha through temporary emission rewiring of the source materials. Empty atlas space is filled by pull-push so mip-mapping never bleeds black into seams.
 - The source materials' own normal maps are part of the high-poly shading, so the baked normal carries both the geometric detail and the hammered / woven micro-detail.
 
+- **Known issue:** after the bake, a plain rebuild without `--bake` once came out with the cloth atlas scrambled: the cloth `UVBake` layout did not match the saved baked maps. After any change, re-run with `--bake`, or use `--export-only` on the saved `.blend`.
+
 ## Conventions
 
 - **Axes and size:** metres, Z up, feet at the origin, about 1.87 m to the top of the helmet. The knight faces **−Y** in Blender (Blender's Front view), which glTF/three.js maps to **+Z**. Blender +X is the knight's left.
 - **Materials (5), each with base colour + ORM + normal in the GLB:**
-  - `M_Armor`: worn blue-black hammered steel (rubbed patches, grime in the dents, bright worn plate edges; the lamellar plates have one broad gold-lacquered lower rim and an engraved groove instead of thin gold frames), lacquer, leather and jade (source atlas also has the blade region: polished steel with a faint hamon).
+  - `M_Armor`: worn blue-black hammered steel (rubbed patches, grime in the dents, bright worn plate edges; the lamellar plates have one broad gold-lacquered lower rim and an engraved groove instead of thin gold frames), the cuirass is mapped onto the engraved region (gold cloud-scroll and barley filigree, gold bands at waist and neck), lacquer, leather and jade (source atlas also has the blade region: polished steel with a faint hamon). The source `M_Armor` also has a Pointiness edge-wear chain (bright, smoother convex edges, grime in creases) that only matters in the bake.
   - `M_Gold`: metallic gold trim, wings, crown collar, fittings.
   - `M_Cloth`: cape, scarf, skirt and trousers. The baked alpha makes the ragged hem.
-  - `M_Plume`: alpha-clipped horsehair cards (generated strand normal + ORM, not baked).
+  - `M_Plume`: alpha-tested horsehair strand cards (generated strand normal + ORM, not baked). The runtime shades it as hair: hashed (dithered) alpha sharpened to about 1 px, no alpha-to-coverage, a Kajiya-Kay style sheen along the strands and a little backlit translucency.
   - `M_Visor`: emissive jade. The runtime boosts its emissive intensity so it blooms.
-- **Plume:** 330 tapered strand cards with uniformly random twist (volume from every view) clamped in the gold crown collar, rising ~9 cm, arcing back and falling to the shoulder blades; core clumps plus looser outer locks. The strip texture is built from dense, wide locks (fine hairs on top) so it keeps its coverage in the small mips; the runtime also scales the plume alpha by the sampled mip level, so the plume stays a solid mass at game distance instead of breaking into white specks. Bones `plume_01-06`.
+- **Plume:** 26 locks, each two crossed strand cards (an X in section, so it has thickness), plus 18 thin single wisp cards, rising from a raised gold crest socket (`Helmet_Crown_Ring_Gold`). They go up first, arc back over the crown and fan out wide behind the shoulders, clear of the cape emblem (`PLUME_PTS`). The strip texture has about 40 separate strands with gaps, staggered tips, and darkening toward the root. Bones `plume_01-06`.
 - **Bones:**
   - Humanoid set: `root`, `hips`, `spine_01-03`, `neck`, `head`, `shoulder/upperarm/forearm/hand_L/R`, `thigh/shin/foot/toe_L/R`.
   - Spring chains: `cape_{LL,L,R,RR}_01-05`, `plume_01-06`, `skirt_{FL,FR,L,R,BL,BR,B}_01-02`, `tassel_01-02`. Every chain ends in an `_end` bone.
@@ -109,18 +111,18 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
   - The colour is one solid deep crimson wool (no thread-group tone, so no plaid): only soft large-scale dye unevenness and a wear gradient that dulls and desaturates toward the hem. A fine 3 px twill is in the normal and roughness.
   - A gold-thread embroidered border (two couched lines with running cloud scrolls) follows the hem and both front edges. The tears cut through it and the gold is rubbed off in places toward the hem.
   - Emblem: metallic gold satin-stitch with a dark couching outline, raised in the bake.
-- **Scarf (hood mantle, object `Scarf`):** `mantle_point` defines a soft rolled cowl tucked under the helmet rim that falls over the shoulders, low at the back over the top of the cape, shorter at the front so the brooch shows, with deep diagonal folds. After the armour is built, every vertex is pushed clear of the pauldrons, cuirass, sleeves and strap (1.1 cm), and the mesh is solidified (6 mm). The lip follows `neck`; the parts lying on the pauldrons are partly weighted to `shoulder_L/R`. Same crimson wool as the cape.
+- **Scarf (hood mantle, object `Scarf`):** `mantle_point` defines a soft rolled cowl tucked under the helmet rim that falls over the shoulders, low at the back over the top of the cape, shorter at the front so the brooch shows, with deep diagonal folds. The front is a looser wrap of 2-3 layered swags stepping down the chest, drooping lower on the knight's left. After the armour is built, every vertex is pushed clear of the pauldrons, cuirass, sleeves and strap (1.1 cm), and the mesh is solidified (6 mm). The lip follows `neck`; the parts lying on the pauldrons are partly weighted to `shoulder_L/R`. Same crimson wool as the cape.
 - **Spring bones:** the chains carry only a light authored motion in the clips. Cape, plume, skirt and tassel motion comes from the spring simulation in `src/player/character.js` (`CHAIN_DEFS`, `COLLIDERS`).
 
 ## Budgets (current export)
 
 | Item | Value |
 | --- | --- |
-| Triangles | 51.5k |
+| Triangles | 48.3k |
 | Materials | 5 |
 | Textures | 15 embedded WEBP (largest 2048²) |
 | Actions | 14 |
-| GLB size | about 4.9 MB (meshopt + quantized) |
+| GLB size | about 4.86 MB (meshopt + quantized) |
 
 # Boss source: 일식의 수호자 (Guardian of the Eclipse)
 
