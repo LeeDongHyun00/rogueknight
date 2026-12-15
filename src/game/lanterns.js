@@ -104,10 +104,10 @@ export function createLanterns(game) {
       void main(){
         float y = vUv.y;
         float across = exp(-pow(vUv.x * 4.2, 2.0));                      // gaussian, ~0 at the quad edge
-        float core = exp(-pow(vUv.x * 11.0, 2.0)) * 0.6;
+        float core = exp(-pow(vUv.x * 7.5, 2.0)) * 0.32;                  // broad, low core: no hard line
         float fall = smoothstep(0.0, 0.1, y) * exp(-y * 2.6) * (1.0 - smoothstep(0.55, 1.0, y));
         float drift = 0.85 + 0.15 * sin(y * 14.0 - uTime * 1.3 + vUv.x * 6.0);
-        vec3 c = mix(vec3(2.2, 1.45, 0.5), vec3(2.6, 1.9, 1.0), vB.y);
+        vec3 c = mix(vec3(2.2, 1.45, 0.5), vec3(2.3, 1.6, 0.68), vB.y);
         gl_FragColor = vec4(c, (across + core) * fall * drift * vB.x * 0.75);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -181,7 +181,7 @@ export function createLanterns(game) {
         } else {
           const k = smooth(0, 1.2, l.litT);
           deco.add(l.pos.x, l.pos.y + 0.06, l.pos.z, 2.6 + k * 10, 1, 2.0, 1.3, 0.5, (1 - k) * 0.9, 0, 0.04);
-          deco.add(l.pos.x, l.pos.y + 0.06, l.pos.z, 1.6, 1, 1.2, 0.65, 0.2, 0.3, 0, 0.6);
+          deco.add(l.pos.x, l.pos.y + 0.06, l.pos.z, 2.1, 1, 1.2, 0.65, 0.2, 0.3, 0, 0.95); // soft warm pool, centre-weighted
         }
       }
     }

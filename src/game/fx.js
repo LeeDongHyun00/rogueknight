@@ -226,19 +226,21 @@ export function createDecals(ctx, max = 48) {
         float d = length(vUv);
         if (d > 1.0) discard;
         float kind = vD.x, prog = vD.y, alpha = vD.z, th = max(0.005, vD.w);
+        // feather the quad's outer edge so wide glow rings (the lantern pool) never end in a hard circle
+        float rim = smoothstep(1.0, 1.0 - clamp(th * 0.8, 0.02, 0.45), d);
         vec4 o = vec4(0.0);
         if (kind < 0.5) {
           float a = smoothstep(1.0, 0.0, d); a *= a;
           o = vec4(0.0, 0.0, 0.0, a * alpha);
         } else if (kind < 1.5) {
-          float r = 1.0 - th; float a = exp(-pow((d - r) / th, 2.0) * 2.0) + smoothstep(1.0, 0.0, d) * 0.08;
+          float r = 1.0 - th; float a = (exp(-pow((d - r) / th, 2.0) * 2.0) + smoothstep(1.0, 0.0, d) * 0.08) * rim;
           o = vec4(vC * a * alpha, 0.0);
         } else if (kind < 2.5) {
           float r = 1.0 - th;
           float ring = exp(-pow((d - r) / th, 2.0) * 2.0);
           float ang = atan(vUv.x, -vUv.y) / 6.2831853 + 0.5;
           float filled = step(ang, prog);
-          float a = ring * (0.25 + 0.75 * filled) + smoothstep(1.0, 0.0, d) * 0.06 * (0.4 + prog);
+          float a = (ring * (0.25 + 0.75 * filled) + smoothstep(1.0, 0.0, d) * 0.06 * (0.4 + prog)) * rim;
           o = vec4(vC * a * alpha, 0.0);
         } else if (kind < 3.5) {
           // soft telegraph that sits in the trampled straw: a feathered rim, a soft advancing front
@@ -261,7 +263,7 @@ export function createDecals(ctx, max = 48) {
           o = vec4(vC * glow * 0.42 + vec3(0.05, 0.0, 0.0) * a, a * 0.45);
         } else {
           float r = 1.0 - th;
-          float a = exp(-pow((d - r) / th, 2.0) * 2.5);
+          float a = exp(-pow((d - r) / th, 2.0) * 2.5) * rim;
           float flick = 0.75 + 0.25 * sin(atan(vUv.x, vUv.y) * 24.0 + uTime * 1.5);
           o = vec4(vC * a * alpha * flick, 0.0);
         }

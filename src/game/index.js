@@ -401,22 +401,53 @@ export async function createGame(ctx, deps) {
     const B = game.boss; let hs = [];
     try { hs = (B && B.hurtSpheres && B.hurtSpheres()) || []; } catch {}
     if (!hs.length && B && B.root) hs = [{ center: brk.copy(B.root.position).setY(B.root.position.y + 4), r: 1.5 }];
-    const n = Math.min(14, Math.ceil(gdt * 220 * (1 - game.breakT / 3.4)));
+    // small saturated gold embers (kept well under the bloom clip so they never read as white blobs)
+    const n = Math.min(10, Math.ceil(gdt * 150 * (1 - game.breakT / 3.4)));
     for (let i = 0; i < n && hs.length; i++) {
       const h = hs[Math.floor(game.rng() * hs.length)], a = game.rng() * 6.283, e = (game.rng() - 0.25) * 1.4, sp = 3 + game.rng() * 7;
       particles.spawn(h.center.x + Math.cos(a) * h.r * 0.6, h.center.y + (game.rng() - 0.5) * h.r, h.center.z + Math.sin(a) * h.r * 0.6,
-        Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 1.5, Math.sin(a) * Math.cos(e) * sp, 0.7 + game.rng() * 0.6, 0.12 + game.rng() * 0.16, 3.0, 2.3, 1.2, 1, 0, -0.6, 1.2, -0.3);
+        Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 1.5, Math.sin(a) * Math.cos(e) * sp, 0.7 + game.rng() * 0.6, 0.06 + game.rng() * 0.08, 1.3, 0.6, 0.12, 1, 0, -0.6, 1.2, -0.3);
     }
-    if (t0 === 0 && hs.length) { const c = hs[0].center; game.fx.flare(c.x, c.y, c.z, 5, 3, 2.4, 1.4); }
+    if (t0 === 0 && hs.length) { const c = hs[0].center; game.fx.flare(c.x, c.y, c.z, 2.6, 1.5, 0.95, 0.35); }
     const A = world.arena;
     if (A && game.breakT < 1.6) {
       const k = game.breakT / 1.6;
       decals.add(A.center.x, heightAt(A.center.x, A.center.z) + 0.09, A.center.z, 2 + k * (A.radius + 4), 1, 2.8, 2.0, 0.9, (1 - k) * 1.6, 0, 0.03);
     }
   }
+  // the wings come apart first: gold embers shed along each wing's fan spines (wing root -> fan tip),
+  // sparse right after the blow, then a dense shedding while the guardian dissolves
+  const wingBones = { root: null, list: [] }, wa = new THREE.Vector3(), wb = new THREE.Vector3();
+  function updateWingAsh(dt) {
+    const B = game.boss;
+    if (game.state !== 'victory' || game.bossDissolved || !B || !B.root || game.victoryT > 6 || dt <= 0) return;
+    if (wingBones.root !== B.root) {
+      wingBones.root = B.root; wingBones.list.length = 0;
+      for (const side of ['L', 'R']) {
+        const w = B.root.getObjectByName(`wing_${side}`);
+        if (!w) continue;
+        for (let i = 0; i < 4; i++) { const f = B.root.getObjectByName(`fan${i}_${side}`); if (f) wingBones.list.push(w, f); }
+      }
+    }
+    const L = wingBones.list;
+    if (!L.length) return;
+    const rate = game.victoryT < 1.9 ? 30 : 170, n = Math.min(12, Math.floor(rate * dt + game.rng()));
+    for (let i = 0; i < n; i++) {
+      const j = Math.floor(game.rng() * (L.length / 2)) * 2;
+      L[j].getWorldPosition(wa); L[j + 1].getWorldPosition(wb);
+      const u = 0.15 + game.rng() * 0.95;
+      wa.lerp(wb, u);
+      const hot = game.rng() < 0.7;
+      particles.spawn(wa.x + (game.rng() - 0.5) * 0.5, wa.y + (game.rng() - 0.5) * 0.5, wa.z + (game.rng() - 0.5) * 0.5,
+        (wb.x - wa.x) * 0.15 + (game.rng() - 0.5) * 1.2, 0.8 + game.rng() * 1.6, (wb.z - wa.z) * 0.15 + (game.rng() - 0.5) * 1.2,
+        1.0 + game.rng() * 0.9, hot ? 0.07 + game.rng() * 0.07 : 0.1 + game.rng() * 0.08,
+        hot ? 1.35 : 0.03, hot ? 0.64 : 0.022, hot ? 0.13 : 0.015, hot ? 1 : 0.85, hot ? 0 : 2, -0.35, 0.9, hot ? -0.5 : 0.3);
+    }
+  }
   function updateVictory(dt) {
     if (game.state !== 'victory' || game.resultsShown) return;
     game.victoryT += dt;
+    updateWingAsh(dt);
     if ((game.bossDissolved && game.victoryT > 2.4) || game.victoryT > 6) {
       game.resultsShown = true;
       game.ui.showResults('victory', summary(), () => game.retry());
