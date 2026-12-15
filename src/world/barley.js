@@ -305,6 +305,12 @@ float bl = length(bend);
 if (bl > 0.92) { bend *= 0.92 / bl; bl = 0.92; }
 // pressed stalks are also lower: a soft, low swath instead of tall splayed planes
 Ht *= 1.0 - 0.32 * vPush;
+{
+  // pressed stalks never lie across the stone path (no slivers on the paving): shorten those whose tip lands on it
+  vec2 tipXZ = wxz + bend * Ht * 0.9;
+  float pT = textureLod(uMask, (tipXZ + uHalf) / (2.0 * uHalf), 0.0).g;
+  Ht *= 1.0 - 0.9 * pT * smoothstep(0.05, 0.4, vPush);
+}
 float curve = hN * hN * (0.6 + 0.4 * hN);
 vec3 bTransformed = vec3(wxz.x + lp.x + bend.x * curve * Ht, baseY + hN * Ht * (1.0 - 0.5 * bl * bl * hN), wxz.y + lp.y + bend.y * curve * Ht);
 vec3 upN = vec3(0.0, 1.0, 0.0);
@@ -313,6 +319,8 @@ if (uBillboard > 0.5) {
   upN = normalize(vec3(terrainH(wxz - vec2(2.0, 0.0)) - terrainH(wxz + vec2(2.0, 0.0)), 4.0, terrainH(wxz - vec2(0.0, 2.0)) - terrainH(wxz + vec2(0.0, 2.0))));
 }
 vec3 objectNormal = normalize(mix(cn, upN, uNormUp) + vec3(bend.x, 0.0, bend.y) * 0.7 * hN * (1.0 - uNormUp));
+// flattened straw faces the sky: lit like a straw bed, not a shadowed pit
+objectNormal = normalize(mix(objectNormal, vec3(0.0, 1.0, 0.0), vPush * 0.75));
 float tv = fract(seed * 13.37);
 vTint = mix(vec3(1.0), vec3(0.78, 0.92, 0.62), smoothstep(0.75, 1.0, tv)) * (0.82 + 0.3 * fract(seed * 5.13));
 vTint *= mix(vec3(1.0), vec3(1.08, 1.0, 0.86), step(tv, 0.18)); // a few warmer, riper clumps
@@ -369,11 +377,11 @@ export function createBarley(ctx, terrain) {
   const layers = hi ? [
     { name: 'near', size: 36, perM2: 22, segs: [0, 0.3, 0.55, 0.78, 1], crossed: true, width: 0.55, fade: [-2, -1, 12, 20], ahead: 11, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
     { name: 'mid', size: 124, perM2: 3.0, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [10, 18, 52, 80], ahead: 50, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
-    { name: 'far', size: 330, perM2: 0.9, segs: [0, 1], crossed: false, width: 0.78, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.2, aoMin: 0.95, boost: 1.8 },
+    { name: 'far', size: 330, perM2: 0.9, segs: [0, 1], crossed: false, width: 0.7, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 0.8, aoMin: 0.95, boost: 1.8 },
   ] : [
     // mobile tiers: smaller near ring with fewer segments; mid/far thinned harder (they are cheap to lose)
-    { name: 'near', size: 30, perM2: 19, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 9, 15], ahead: 9, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
-    { name: 'mid', size: 120, perM2: 1.25, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
+    { name: 'near', size: 30, perM2: 18, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 9, 15], ahead: 9, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
+    { name: 'mid', size: 120, perM2: 1.1, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
     { name: 'far', size: 320, perM2: 0.3, segs: [0, 1], crossed: false, width: 1.1, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.3, aoMin: 0.95, boost: 1.8 },
   ];
   const meshes = [];
@@ -427,7 +435,8 @@ export function createBarley(ctx, terrain) {
   // AO toward the base; trampled stalks settle to an even, shadowed mid-tone (a darker swath, no bright
   // flat cards and no black pit)
   float ao = mix(uAOMin, 1.0, smoothstep(0.0, 0.8, vH));
-  ao = mix(ao, 0.7, vPush * 0.85);
+  ao = mix(ao, 1.0, vPush);
+  diffuseColor.rgb *= 1.0 + 0.3 * vPush; // pale flattened straw
   diffuseColor.rgb *= mix(ao, 1.0, dFar * 0.8);
   // bases slightly cooler/darker than the sunlit heads; a touch less saturation overall
   diffuseColor.rgb *= mix(vec3(0.88, 0.9, 0.97), vec3(1.0), smoothstep(0.0, 0.75, vH));
@@ -447,7 +456,7 @@ export function createBarley(ctx, terrain) {
     // continuous surface under the mist (no bright stipple, no ragged top edge)
     vec2 r = vBWPos.xz - cameraPosition.xz;
     float ph = 0.5 + 0.5 * dot(normalize(r + 1e-4), normalize(SUN_DIR.xz));
-    diffuseColor.rgb *= mix(1.0, uFarMatch, smoothstep(55.0, 110.0, length(r)) * (1.0 - ph * ph));
+    diffuseColor.rgb *= mix(1.0, uFarMatch, smoothstep(30.0, 130.0, length(r)) * (1.0 - ph * ph));
   }
   {
     vec2 tdx = dFdx(vMapUv * uTexSize), tdy = dFdy(vMapUv * uTexSize);
@@ -468,7 +477,7 @@ export function createBarley(ctx, terrain) {
     vec3 V = normalize(vBWPos - cameraPosition);
     float fs = pow(max(dot(V, SUN_DIR), 0.0), 3.0);
     float tip = smoothstep(0.35, 1.0, vH);
-    outgoingLight += uSunColor * diffuseColor.rgb * (fs * 1.1 + 0.05) * tip * (0.6 + 0.8 * vGust) * mix(0.3, 1.0, vCloud) * sMask * (1.0 - 0.85 * vPush);
+    outgoingLight += uSunColor * diffuseColor.rgb * (fs * 1.1 + 0.05) * tip * (0.6 + 0.8 * vGust) * mix(0.3, 1.0, vCloud) * sMask * (1.0 - 0.5 * vPush);
     // match the ground carpet's canopy glow so far stalks melt into it instead of reading as cards
     float dF = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
     outgoingLight += diffuseColor.rgb * uSunColor * 2.2 * (0.05 * max(-dot(V, SUN_DIR), 0.0) + 0.06) * dF * uGlow * mix(0.35, 1.0, sMask);

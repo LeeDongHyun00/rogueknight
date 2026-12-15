@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLSL_ATMOS } from './atmosphere.js';
 import { BOUNDS, SPAWN, SITES, pathX, PATH_Z0, PATH_Z1 } from './config.js';
 import { inCompound } from './compound.js';
+import { nearTemple } from './temple.js';
 const pathXf = (z) => pathX(Math.max(Math.min(z, PATH_Z0), PATH_Z1));
 
 const SLOTS = 9; // 256x512 each (8 = low shrub)
@@ -181,10 +182,14 @@ const VERT_MAIN = /* glsl */ `
 vec2 toC = normalize(cameraPosition.xz - aOff.xz + 1e-4);
 vec3 right = vec3(-toC.y, 0.0, toC.x);
 float Hh = aOff.w, Ww = aOff.w * aInfo.y;
-float sway = sin(uTime * 0.7 + aInfo.w * 17.0) * 0.012 * position.y * position.y * Hh;
+// gentle wind: slow lean with the travelling gusts + a little out-of-phase rocking per tree
+float gw = windGust(aOff.xz, uTime);
+float sway = (sin(uTime * 0.7 + aInfo.w * 17.0) * 0.6 + gw * 0.9) * 0.014 * position.y * position.y * Hh * (0.6 + 0.4 * sign(dot(WIND_DIR, vec2(right.x, right.z))));
 vec3 fwp = aOff.xyz + right * (position.x * Ww + sway) + vec3(0.0, position.y * Hh, 0.0);
 vec3 objectNormal = normalize(vec3(toC.x, 0.0, toC.y) * 0.55 + right * position.x * 0.9 + vec3(0.0, 0.75, 0.0));
-vTint = vec3(aInfo.z);
+// per-tree tint: value + a warm/cool hue shift, so repeated sprites read as different trees
+float hs = fract(aInfo.w * 7.31);
+vTint = vec3(aInfo.z) * mix(vec3(0.9, 1.0, 1.08), vec3(1.1, 1.0, 0.84), hs);
 vQ = position.xy;
 vWP = fwp;
 `;
@@ -227,7 +232,7 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] }) 
     if (fm > 0.55 || fm < 0.02 && fo < 0.05 && rand() < 0.7) continue;
     if (Math.abs(x - pathXf(z)) < 4 || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 8) continue;
     if (x > -33 && x < 33 && z > -113 && z < -37) continue; // walled precinct
-    if (inCompound([SITES.hallA, SITES.hallB], x, z, 1.5)) continue;
+    if (inCompound([SITES.hallB], x, z, 1.5) || nearTemple(x, z, 2.5)) continue;
     bushes.push({ x, z, h: 1.0 + rand() * 1.6, slot: 8 });
   }
   for (const b of bushes) {
@@ -257,7 +262,7 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] }) 
       .replace('#include <begin_vertex>', 'vec3 transformed = fwp;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>
 #ifdef USE_MAP
-vMapUv = vec2((uv.x + aInfo.x) / ${SLOTS.toFixed(1)}, uv.y);
+vMapUv = vec2(((fract(aInfo.w * 3.7) < 0.5 ? 1.0 - uv.x : uv.x) + aInfo.x) / ${SLOTS.toFixed(1)}, uv.y); // random mirror
 #endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uSunColor;\nuniform float uTime;\nvarying vec3 vTint;\nvarying vec2 vQ;\nvarying vec3 vWP;\n' + GLSL_ATMOS)
@@ -277,7 +282,7 @@ vMapUv = vec2((uv.x + aInfo.x) / ${SLOTS.toFixed(1)}, uv.y);
   }
   #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'forest-imp-v3';
+  mat.customProgramCacheKey = () => 'forest-imp-v4';
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.name = 'forest_impostors';

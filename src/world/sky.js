@@ -6,16 +6,21 @@ import { GLSL_ATMOS } from './atmosphere.js';
 
 const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
+varying vec3 vClip;
 void main(){
   vDir = position;
   vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vClip = p.xyw;
   gl_Position = p.xyww; // on the far plane: drawn only where nothing else is
 }`;
 
 const SKY_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uEnvPass; // 1 when rendering the environment map (no dithering, softer sun)
+uniform vec3 uSunScr;   // sun position in NDC (xy) + 1 when it is in front of the camera
+uniform vec2 uScrK;     // viewport aspect, tan(vfov / 2)
 varying vec3 vDir;
+varying vec3 vClip;
 ${GLSL_ATMOS}
 const vec3 SKY_TOP = ${glslVec3(lin(PAL.skyTop, 1.25))};
 const vec3 STORM = ${glslVec3(lin(PAL.storm, 1.0))};
@@ -41,6 +46,20 @@ void main(){
   vec3 sUp = cross(sRight, SUN_DIR);
   vec3 tv = rd - SUN_DIR * sunCos;
   float sAz = atan(dot(tv, sUp), dot(tv, sRight));
+  // Screen-space sun frame: the disc, corona, streamers and flare are measured on the screen (offset
+  // from the sun's projected centre, scaled to the angle it subtends at the view centre), so they stay
+  // perfectly round at any FOV, roll or screen position instead of stretching with the perspective.
+  vec2 sOff = vec2(dot(tv, sRight), dot(tv, sUp)); // angular offset (radians-ish), for the env pass
+  if (uEnvPass < 0.5 && uSunScr.z > 0.5) {
+    vec2 ndc = vClip.xy / vClip.z;
+    sOff = (ndc - uSunScr.xy) * vec2(uScrK.x, 1.0) * uScrK.y;
+    sAz = atan(sOff.y, sOff.x);
+    float a2 = atan(length(sOff));
+    // far from the disc fall back to the true angle (only the near-sun features need to be round)
+    float wS = 1.0 - smoothstep(0.35, 0.6, ang);
+    ang = mix(ang, a2, wS);
+    sunCos = mix(sunCos, cos(a2), wS);
+  }
 
   // ---- base gradient: amber horizon -> storm -> indigo zenith
   vec3 hz = hazeColor(vec3(rd.x, max(y, 0.0) * 0.2, rd.z));
@@ -103,10 +122,9 @@ void main(){
   sky += sunAdd * step(0.0, edge);
   float disc = 1.0 - smoothstep(-0.0012, 0.0002, edge);
   // diamond-ring flare at the lower-right rim
-  vec3 drDir = normalize(SUN_DIR * cos(SUN_R) + (sRight * 0.62 - sUp * 0.78) * sin(SUN_R));
-  float dd = acos(clamp(dot(rd, drDir), -1.0, 1.0));
-  vec3 dv = rd - drDir * dot(rd, drDir);
-  float dx = dot(dv, sRight), dy = dot(dv, sUp);
+  vec2 dv = sOff - vec2(0.62, -0.78) * SUN_R;
+  float dd = length(dv);
+  float dx = dv.x, dy = dv.y;
   float core = exp(-dd / 0.0016) * 30.0;
   float flare = exp(-dd / 0.007) * 2.5 + exp(-dd / 0.025) * 0.4;
   flare += exp(-abs(dy) / 0.0006) * exp(-abs(dx) / 0.05) * 2.5; // horizontal streak
@@ -125,7 +143,17 @@ void main(){
 
 export function createSky(ctx) {
   const { renderer, scene } = ctx;
-  const uniforms = { uTime: { value: 0 }, uEnvPass: { value: 0 } };
+  const uniforms = { uTime: { value: 0 }, uEnvPass: { value: 0 }, uSunScr: { value: new THREE.Vector3() }, uScrK: { value: new THREE.Vector2(16 / 9, 0.5) } };
+  const tmp = new THREE.Vector4();
+  // project the sun for the camera that renders the dome (called from onBeforeRender as well as update)
+  const projectSun = (cam) => {
+    const e = cam.projectionMatrix.elements;
+    if (!cam.isPerspectiveCamera || !e[0]) return;
+    tmp.set(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z, 0).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+    const w = tmp.w;
+    uniforms.uSunScr.value.set(w > 1e-4 ? tmp.x / w : 0, w > 1e-4 ? tmp.y / w : 0, w > 1e-4 ? 1 : 0);
+    uniforms.uScrK.value.set(e[5] / e[0], 1 / e[5]);
+  };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, depthWrite: false, side: THREE.BackSide, fog: false });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), mat);
   dome.frustumCulled = false;
@@ -135,7 +163,7 @@ export function createSky(ctx) {
 
   // Environment map (PMREM) from the sky so metal armour picks up the storm/amber reflections.
   try {
-    const envUniforms = { uTime: { value: 0 }, uEnvPass: { value: 1 } };
+    const envUniforms = { uTime: { value: 0 }, uEnvPass: { value: 1 }, uSunScr: { value: new THREE.Vector3() }, uScrK: { value: new THREE.Vector2(1, 1) } };
     const envMat = new THREE.ShaderMaterial({ uniforms: envUniforms, vertexShader: SKY_VERT.replace('gl_Position = p.xyww;', 'gl_Position = p;'), fragmentShader: SKY_FRAG, depthWrite: false, side: THREE.BackSide, fog: false, toneMapped: false });
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), envMat));
@@ -152,11 +180,14 @@ export function createSky(ctx) {
   const sunScreenTarget = SUN_DIR.clone().multiplyScalar(800);
   return {
     dome,
+    projectSun,
     sunScreenTarget,
     update(t, camera) {
       uniforms.uTime.value = t;
       dome.position.copy(camera.position);
       sunScreenTarget.copy(camera.position).addScaledVector(SUN_DIR, 800);
+      camera.updateMatrixWorld();
+      projectSun(camera);
     },
   };
 }

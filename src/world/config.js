@@ -68,14 +68,27 @@ export function glslVec3(a) {
   return `vec3(${a.map((v) => v.toFixed(5)).join(', ')})`;
 }
 
+// Korean hall proportions (5 x 2 bays + open front 툇간, 1 m 기단, deep 팔작 roof with strongly upswept eaves);
+// pats = [door lattice, transom lattice] per front bay (0 띠살, 1 빗살, 2 완자살, 3 정자살)
+const HALL = { nx: 5, bay: 3.3, nz: 2, dbay: 3.0, toe: 1.5, margin: 1.6, P: 1.0, steps: 5, colH: 3.6, eave: 2.1, lift: 1.2, ridge: 4.2 };
+
 // Secondary structures that keep every view direction inhabited (see structures.js).
 export const SITES = {
   hongsal: { z: 58 }, // 홍살문 red arrow gate across the path behind the spawn
   iljumun: { z: 90 }, // 일주문 roofed gate where the path begins
   jeongja: { x: 46, z: 116, r: 7, rot: -0.55 }, // 정자 small pavilion on the knoll behind the spawn (right)
   village: { x: -62, z: 182, r: 34 },
-  // mid-ground walled compounds at real scale (40-80 m from the spawn): a 중층 hall ahead-left of the
-  // spawn view, a single-storey hall behind (seen from the front / orbit views), both facing the path
-  hallA: { x: -33, z: -18, rot: 0, wx: 15, wz: 13, nx: 5, nz: 3, bay: 3.6, P: 1.8, storeys: 2, glow: 0.95 },
-  hallB: { x: 25, z: 80, rot: Math.PI, wx: 13.5, wz: 11, nx: 5, nz: 3, bay: 3.3, P: 1.3, storeys: 1, glow: 0.85 }, // hamlet of tiled and thatched roofs on the rise (left)
+  // temple precinct across the path (mid-ground depth plane): front wall with a 솟을삼문 the path runs
+  // through, side walls back toward the plaza, two halls flanking the path facing it
+  precinct: { z: -6, x0: -27, x1: 27, zBack: -42.81, GW: 3.6 }, // side walls meet the plaza court's walls (x = ±27)
+  hallL: { x: -19.5, z: -24, rot: Math.PI / 2, ...HALL, glow: 1.25, pats: [[1, 2], [0, 3], [2, 2], [0, 3], [1, 2]] },
+  hallR: { x: 20.5, z: -30.5, rot: -Math.PI / 2, ...HALL, glow: 1.2, pats: [[0, 2], [3, 3], [1, 2], [3, 3], [0, 2]] },
+  // low wall corner right of the path near the spawn (mid-ground depth, below the camera line)
+  // open 정자 in the mid-ground left of the path (~19 m off it), lamp-lit, inside a low giwa-capped wall corner
+  midJeongja: { x: -20, z: 4, rot: Math.PI / 2, wall: { x: -27, z0: 14, x1: -20.5, z1: -5.69 } },
+  frameWall: { x: 6.8, z: 12.5, ax: 4.5, az: 5.0 },
+  // walled compound behind the spawn (seen in the front / orbit views)
+  hallB: { x: 25, z: 80, rot: Math.PI, wx: 13.5, wz: 11, ...HALL, glow: 1.1, pats: [[2, 2], [0, 3], [1, 2], [0, 3], [2, 2]] },
+  // far rooflines beyond the play area: [x, z, rot, A, B]
+  farRoofs: [[-70, -178, 0.2, 7, 4.5], [-38, -198, -0.1, 9, 5.5], [-50, -190, 0.05, 5, 3.5], [55, -186, 0.15, 8, 5], [92, -162, -0.4, 6, 4], [-16, -222, 0, 10, 6], [146, -84, 1.3, 7, 4.5], [-146, -64, -1.4, 7, 4.5], [-108, -152, 0.5, 6, 4], [-150, 20, -1.5, 6, 4]],
 };

@@ -50,7 +50,7 @@ float farFieldDim(vec3 wp, vec3 cam){
   vec2 r = wp.xz - cam.xz;
   float d = length(r);
   float ph = 0.5 + 0.5 * dot(r / max(d, 1e-3), normalize(SUN_DIR.xz));
-  return mix(1.0, 0.62, smoothstep(45.0, 120.0, d) * (1.0 - ph * ph));
+  return mix(1.0, 0.62, smoothstep(25.0, 140.0, d) * (1.0 - ph * ph));
 }
 // Colour of the haze / horizon seen along direction d (linear, HDR).
 vec3 hazeColor(vec3 d){

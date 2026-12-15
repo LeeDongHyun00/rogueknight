@@ -6,6 +6,7 @@ import { fbm, vnoise } from './noise.js';
 import { GLSL_ATMOS } from './atmosphere.js';
 import { PATH_Z0, PATH_Z1, PATH_HALF, pathX, PLAZA, TERRACE, BOUNDS, SPAWN, SITES } from './config.js';
 import { inCompound } from './compound.js';
+import { nearTemple } from './temple.js';
 
 // ------------------------------------------------------------------ path flagstones
 export function createPath(ctx, { heightAt, terrainHeight, mats }) {
@@ -154,7 +155,7 @@ export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
   // field / path-side rocks
   for (let i = 0; i < 70; i++) {
     const x = (rand() - 0.5) * 220, z = -100 + rand() * 210;
-    if (!pathClear(x, z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6 || inCompound([SITES.hallA, SITES.hallB], x, z, 2)) continue;
+    if (!pathClear(x, z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6 || inCompound([SITES.hallB], x, z, 2) || nearTemple(x, z, 2)) continue;
     let s = 0.35 + Math.pow(rand(), 2.5) * 1.6;
     // inside the play bounds only knee-low stones (step-over, no collider): an irregular boulder can't be
     // matched to 2 cm by a circle/box, so the big ones live outside the playable area
@@ -207,7 +208,7 @@ const PINE_BASE = 3.8, PINE_R = 0.34 * 1.15;
 const pineRS = (detail) => (detail ? 12 : 10);
 // collider radius: mean of the ring polygon's circumradius and apothem (error <= R(1-cos(pi/RS))/2)
 const pineColR = (detail, s) => PINE_R * s * (1 + Math.cos(Math.PI / pineRS(detail))) / 2;
-function pineVariant(rand, seed, detail = 1) {
+function pineVariant(rand, seed, detail = 1, opt = {}) {
   const trunk = [], foliage = [];
   const height = 9 + rand() * 5;
   // twisted, leaning trunk
@@ -240,12 +241,15 @@ function pineVariant(rand, seed, detail = 1) {
   tube.computeVertexNormals();
   trunk.push(tube);
   // branches with flat "cloud" foliage pads
-  const nB = 4 + Math.floor(rand() * 3);
+  // branches start lower and alternate round the trunk (golden-angle spiral + jitter), so the crown is a
+  // layered, asymmetric spread of pads down the upper two thirds of the trunk, not a ball on a stick
+  const nB = 5 + Math.floor(rand() * 4);
+  const a0 = rand() * Math.PI * 2;
   for (let b = 0; b < nB; b++) {
-    const t = 0.5 + (b / nB) * 0.5;
+    const t = 0.4 + (b / nB) * 0.58 + (rand() - 0.5) * 0.05;
     const start = curve.getPointAt(Math.min(0.98, t));
-    const ang = rand() * Math.PI * 2;
-    const len = (2.2 + rand() * 2.2) * (1.15 - t * 0.6);
+    const ang = a0 + b * 2.4 + (rand() - 0.5) * 0.9;
+    const len = (2.0 + rand() * 2.6) * (1.2 - t * 0.65);
     const end = start.clone().add(new THREE.Vector3(Math.cos(ang) * len, 0.4 + rand() * 0.9, Math.sin(ang) * len));
     const mid = start.clone().lerp(end, 0.5).add(new THREE.Vector3(0, -0.3, 0));
     const bc = new THREE.QuadraticBezierCurve3(start, mid, end);
@@ -254,6 +258,34 @@ function pineVariant(rand, seed, detail = 1) {
     trunk.push(bt);
     foliage.push({ c: end.clone().add(new THREE.Vector3(0, 0.25, 0)), r: 1.4 + len * 0.35 });
     if (detail && len > 2.6) foliage.push({ c: bc.getPoint(0.6).add(new THREE.Vector3(0, 0.35, 0)), r: 0.9 + len * 0.2 });
+  }
+  // a long, low horizontal bough (framing pine): reaches out over the path in a slow drooping arc,
+  // needle pads all along it
+  if (opt.bough) {
+    const start = curve.getPointAt(0.36);
+    const { ang, len } = opt.bough;
+    const dir = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
+    const pts = [start.clone()];
+    for (let i = 1; i <= 6; i++) { const u = i / 6; pts.push(start.clone().addScaledVector(dir, len * u).add(new THREE.Vector3((vnoise(seed + i, 2) - 0.5) * 0.8, 0.9 * Math.sin(u * 2.2) - 0.9 * u * u, (vnoise(seed - i, 5) - 0.5) * 0.8))); }
+    const bc = new THREE.CatmullRomCurve3(pts);
+    const bt = new THREE.TubeGeometry(bc, 14, 0.2, 6, false);
+    const bp = bt.attributes.position;
+    for (let i = 0; i < bp.count; i++) {
+      const ring = Math.floor(i / 7), u = ring / 14, c = bc.getPointAt(Math.min(1, u)), k = 1.0 - 0.7 * u;
+      bp.setXYZ(i, c.x + (bp.getX(i) - c.x) * k, c.y + (bp.getY(i) - c.y) * k, c.z + (bp.getZ(i) - c.z) * k);
+    }
+    const buv = bt.attributes.uv; for (let i = 0; i < buv.count; i++) buv.setXY(i, buv.getX(i), 3.0 + buv.getY(i) * 1.5);
+    bt.computeVertexNormals();
+    trunk.push(bt);
+    for (let i = 2; i <= 6; i++) {
+      const p = bc.getPointAt(i / 6.4);
+      foliage.push({ c: p.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 1.3 + 0.35 * i });
+      // twigs off the bough carrying the pads
+      const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar((i % 2 ? 1 : -1) * (0.8 + rand() * 0.8));
+      const end = p.clone().add(side).add(new THREE.Vector3(0, 0.4, 0));
+      trunk.push(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(p, p.clone().lerp(end, 0.5).add(new THREE.Vector3(0, -0.15, 0)), end), 3, 0.06, 4, false));
+      foliage.push({ c: end.clone().add(new THREE.Vector3(0, 0.2, 0)), r: 1.0 + 0.2 * i });
+    }
   }
   const top = curve.getPointAt(1);
   foliage.push({ c: top.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 2.3 + rand() * 0.8 });
@@ -354,12 +386,29 @@ const PINE_VERT_PARS = /* glsl */ `
 attribute vec2 aCorner;
 varying vec3 vSunView;
 `;
+export const PINE_TIME = { value: 0 };
 export function makePineCardMaterial(tex, sunColor) {
   const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uSunColor = { value: sunColor };
+    sh.uniforms.uTime = PINE_TIME;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + PINE_VERT_PARS + GLSL_ATMOS)
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\n' + PINE_VERT_PARS + GLSL_ATMOS)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+{
+  // gentle wind: the crown leans downwind with the passing gusts, pads flutter a little out of phase
+  #ifdef USE_INSTANCING
+  vec3 ip = instanceMatrix[3].xyz;
+  #else
+  vec3 ip = vec3(0.0);
+  #endif
+  float hg = max(transformed.y - 3.0, 0.0);
+  float g = windGust(ip.xz, uTime);
+  float ph = dot(ip.xz, vec2(0.13, 0.071)) + transformed.x * 0.4 + transformed.z * 0.3;
+  vec2 sw = WIND_DIR * (0.25 + 0.75 * g) * (0.75 + 0.25 * sin(uTime * 0.8 + ph)) * 0.014 * hg;
+  sw += vec2(sin(uTime * 1.9 + ph * 3.1), cos(uTime * 1.6 + ph * 2.3)) * (0.004 + 0.01 * g) * hg;
+  transformed.xz += sw;
+}`)
       .replace('#include <normal_vertex>', '#include <normal_vertex>\nvNormal = normalize(vec3(normalize(aCorner + 1e-4) * 0.7, 0.7));\nvSunView = normalize((viewMatrix * vec4(SUN_DIR, 0.0)).xyz);')
       .replace('#include <project_vertex>', `
 vec4 mvPosition = vec4(transformed, 1.0);
@@ -381,14 +430,15 @@ gl_Position = projectionMatrix * mvPosition;`);
   }
   #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'pine-card-v1';
+  mat.customProgramCacheKey = () => 'pine-card-v2';
   return mat;
 }
 
 export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
   const { scene, rand } = ctx;
   // framing pines near the precinct and along the field edges (detailed, cast shadows)
-  const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-13, -31, 0.9]].map(([x, z, s]) => ({ x, z, s }));
+  const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-8.5, -36, 0.9], [9.5, -18, 0.85], [-34, -30, 1.1], [34, -8, 1.0]]
+    .map(([x, z, s]) => ({ x, z, s })).filter((p) => !nearTemple(p.x, p.z, 3.5));
   // hills: groves receding into fog (low detail, no shadow casting)
   const far = [];
   const nHill = ctx.quality.tier === 'high' ? 140 : ctx.quality.tier === 'med' ? 50 : 30;
@@ -404,8 +454,8 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
   const nBack = ctx.quality.tier === 'high' ? 70 : 25;
   for (let i = 0; i < nBack; i++) { const x = (rand() - 0.5) * 260, z = 105 + rand() * 150; if (maskAt(x, z) < 0.3) far.push({ x, z, s: 0.85 + rand() * 0.6 }); }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion();
-  const place = (spots, detail, nVar, shadow) => {
-    const variants = Array.from({ length: nVar }, (_, i) => pineVariant(rand, i * 11.3 + 2 + detail * 50, detail));
+  const place = (spots, detail, nVar, shadow, opt) => {
+    const variants = Array.from({ length: nVar }, (_, i) => pineVariant(rand, i * 11.3 + 2 + detail * 50, detail, opt));
     const groups = variants.map(() => []);
     spots.forEach((s, i) => groups[i % nVar].push(s));
     variants.forEach((v, k) => {
@@ -415,7 +465,8 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
       const fol = v.foliage ? new THREE.InstancedMesh(v.foliage, mats.pine, L.length) : null;
       const cards = new THREE.InstancedMesh(v.cards, mats.pineCard, L.length);
       L.forEach((s, i) => {
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28);
+        const r = rand() * 6.28;
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.rot ?? r);
         m.compose(new THREE.Vector3(s.x, heightAt(s.x, s.z) - 0.2, s.z), q, new THREE.Vector3(s.s, s.s * (0.9 + rand() * 0.25), s.s));
         trunk.setMatrixAt(i, m); cards.setMatrixAt(i, m); if (fol) fol.setMatrixAt(i, m);
         if (inBounds(s.x, s.z, 5)) colliders.push({ x: s.x, z: s.z, r: pineColR(detail, s.s) });
@@ -424,17 +475,18 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
       trunk.receiveShadow = cards.receiveShadow = true;
       cards.castShadow = false;
       trunk.computeBoundingSphere(); cards.computeBoundingSphere();
-      trunk.name = 'pine_trunk' + detail + k; cards.name = 'pine_cards' + detail + k;
+      const tag = opt ? 'b' : '';
+      trunk.name = 'pine_trunk' + tag + detail + k; cards.name = 'pine_cards' + tag + detail + k;
       scene.add(trunk, cards);
       if (fol) {
         fol.castShadow = shadow && ctx.quality.tier === 'high';
         fol.receiveShadow = true;
         fol.computeBoundingSphere();
-        fol.name = 'pine_core' + detail + k;
+        fol.name = 'pine_core' + tag + detail + k;
         scene.add(fol);
       }
     });
   };
-  place(near, 1, 3, true);
+  place(near, 1, ctx.quality.tier === 'high' ? 5 : 3, true);
   place(far, 0, 3, false);
 }
