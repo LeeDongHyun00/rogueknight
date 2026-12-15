@@ -34,7 +34,7 @@ export function patchBossMaterials(model, U, envMap) {
     const kind = /Gold|Feather/.test(m.name) ? 'gold' : /Glow/.test(m.name) ? 'glow' : 'base';
     if (envMap) {
       m.envMap = envMap;
-      m.envMapIntensity = feather ? 1.0 : kind === 'gold' ? 1.0 : kind === 'glow' ? 0.3 : /Armor/.test(m.name) ? 0.9 : 0.9;
+      m.envMapIntensity = feather ? 1.0 : kind === 'gold' ? 1.1 : kind === 'glow' ? 0.3 : /Armor/.test(m.name) ? 0.9 : 0.9;
     }
     if (kind === 'glow') {
       m.userData.baseEmissive = m.emissiveIntensity;
@@ -62,7 +62,8 @@ export function patchBossMaterials(model, U, envMap) {
           ${kind === 'gold' ? `
             float bossSw = pow(max(0.0, sin(dot(vBossP, vec3(0.33, 0.21, 0.07)) * 2.3 - uBossTime * 1.8)), 16.0);
             bossSw += pow(max(0.0, sin(dot(vBossP, vec3(-0.27, 0.3, 0.0)) * 1.7 - uBossTime * 1.1 + 1.7)), 22.0) * 0.6;
-            totalEmissiveRadiance += diffuseColor.rgb * bossSw * uShimmer * ${feather ? '0.12' : '0.42'};` : ''}
+            // a travelling glint, not a flat glow: the metal's look comes from the env/backlight specular
+            totalEmissiveRadiance += diffuseColor.rgb * bossSw * uShimmer * ${feather ? '0.06' : '0.14'};` : ''}
           ${kind === 'glow' ? `float bossVoid = 1.0 - step(0.004, dot(totalEmissiveRadiance, vec3(1.0)));
           // attack tells only pump the red chest rim; the halo corona line stays thin so bloom never floods the void
           float bossRed = step(totalEmissiveRadiance.g * 3.0, totalEmissiveRadiance.r);
@@ -98,6 +99,8 @@ export function getBossEnv(renderer) {
         c += vec3(1.0, 0.82, 0.55) * pow(max(dot(d, normalize(vec3(-0.6, 0.55, 0.75))), 0.0), 18.0) * 3.2;
         c += vec3(0.6, 0.68, 0.95) * pow(max(dot(d, normalize(vec3(-0.7, 0.4, -0.6))), 0.0), 10.0) * 1.6;
         c += vec3(1.0, 0.7, 0.45) * pow(max(dot(d, normalize(vec3(0.7, 0.4, -0.6))), 0.0), 10.0) * 1.6;
+        // eclipse corona behind the boss: a bright, near-white rim source for strong grazing gold specular
+        c += vec3(1.0, 0.86, 0.62) * pow(max(dot(d, normalize(vec3(0.0, 0.45, -1.0))), 0.0), 24.0) * 2.6;
         gl_FragColor = vec4(c, 1.0);
       }`,
   });

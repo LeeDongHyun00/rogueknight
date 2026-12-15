@@ -29,6 +29,11 @@ def opt(name, default=None):
 EXPORT_ONLY = '--export-only' in argv
 ONLY = opt('--only', ','.join(bb.BAKED)).split(',')
 AO_SAMPLES = int(opt('--ao-samples', 16))
+# split a material's high-poly into N bake passes (peak memory ~1/N of its subdivided mesh), merged per UV island.
+# Only for atlases with unique UVs: the feathers share slots, so they bake in one pass.
+BATCHES = {'armor': 2, 'gold': 2, 'cloth': 1, 'feather': 1}
+if opt('--batches'):
+    BATCHES.update({k: int(opt('--batches')) for k in ('armor', 'gold')})
 QUALITY = int(opt('--quality', 88))
 AO_DIST = 0.9
 T0 = time.time()
@@ -44,9 +49,9 @@ def img_array(img):
     return a.reshape(img.size[1], img.size[0], 4)
 
 
-def bake_lp(key):
+def bake_lp(key, src=None):
     """Temporary bake target: join of the material's L + centre low-poly parts, bk=1 faces only."""
-    src = bb.parts_objects(side=('L', 'C'), mat=key)
+    src = src if src is not None else bb.parts_objects(side=('L', 'C'), mat=key)
     dups = []
     for o in src:
         d = o.copy(); d.data = o.data.copy(); d.modifiers.clear(); d.parent = None
@@ -72,8 +77,8 @@ def bake_lp(key):
     return ob
 
 
-def set_hp_visibility(target):
-    """Full render levels for the target material's high-poly, cheap occluders for the rest."""
+def set_hp_visibility(target, only=None):
+    """Full render levels for the target material's high-poly (or just the names in `only`), cheap occluders for the rest."""
     for o in bpy.data.collections['Boss_HighPoly'].objects:
         for m in o.modifiers:
             m.show_viewport = False
@@ -81,7 +86,7 @@ def set_hp_visibility(target):
     bpy.context.view_layer.layer_collection.children['Boss_HighPoly'].hide_viewport = False
     for o in bpy.data.collections['Boss_HighPoly'].objects:
         o.hide_render = False; o.hide_viewport = False; o.hide_set(False)
-        full = o['mat'] == target and o['side'] != 'R'
+        full = o['mat'] == target and o['side'] != 'R' and (only is None or o.name in only)
         for m in o.modifiers:   # occluders: shape only (no bevel / displacement), one subdivision level
             if m.type in ('BEVEL', 'DISPLACE'):
                 m.show_render = full
@@ -93,12 +98,56 @@ def set_hp_visibility(target):
         o.hide_render = True
 
 
-def bake_material(key, D):
-    sc = bpy.context.scene
-    N = D['N']
-    set_hp_visibility(key)
-    lp = bake_lp(key)
+def grow(mask, n):
+    """Binary dilation by n texels (4-neighbourhood)."""
+    m = mask.copy()
+    for _ in range(n):
+        m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+    return m
+
+
+def bake_batches(key):
+    """Group the material's high-poly targets by low-poly part into BATCHES sets of similar subdivided size."""
     targets = [o for o in bpy.data.collections['Boss_HighPoly'].objects if o['mat'] == key and o['side'] != 'R']
+    lps = bb.parts_objects(side=('L', 'C'), mat=key)
+    by_lp = {o.name: [] for o in lps}
+    for t in targets:
+        by_lp.setdefault(t['lp'], []).append(t)
+    cost = {n: sum(len(t.data.polygons) * 4 ** t['hp_level'] for t in ts) for n, ts in by_lp.items()}
+    n = max(1, min(BATCHES.get(key, 1), len(lps)))
+    groups = [[] for _ in range(n)]; load = [0] * n
+    for name in sorted(cost, key=lambda k: -cost[k]):
+        i = load.index(min(load)); groups[i].append(name); load[i] += cost[name]
+    return [([o for o in lps if o.name in g], [t for nm in g for t in by_lp[nm]]) for g in groups if g]
+
+
+def bake_material(key, D):
+    """Selected-to-active bake, in batches of low-poly parts (+ their high-poly); results merged by UV island."""
+    N = D['N']
+    batches = bake_batches(key)
+    if len(batches) == 1:
+        return bake_pass(key, N, *batches[0])
+    out, owner = None, None
+    for bi, (lps, targets) in enumerate(batches):
+        B = bake_pass(key, N, lps, targets)
+        S = bb.rasterize(bb.lp_tris(lps), N)
+        m = np.zeros((N, N), np.float32); m[S['ys'], S['xs']] = 1.0
+        reach = grow(m > 0, bb.PAD * 3).astype(np.float32)
+        if out is None:
+            out = {k: v.copy() for k, v in B.items()}; owner = np.where(m > 0, 2, np.where(reach > 0.5, 1, 0))
+        else:
+            mine = (m > 0) | ((reach > 0.5) & (owner == 0))
+            for k in out:
+                out[k][mine] = B[k][mine]
+            owner = np.maximum(owner, np.where(m > 0, 2, np.where(reach > 0.5, 1, 0)))
+        log('%s batch %d/%d: %d parts, %d high-poly' % (key, bi + 1, len(batches), len(lps), len(targets)))
+    return out
+
+
+def bake_pass(key, N, src, targets):
+    sc = bpy.context.scene
+    set_hp_visibility(key, {t.name for t in targets})
+    lp = bake_lp(key, src)
     imgs = {}
     for kind in ('normal', 'ao'):
         img = bpy.data.images.new('BAKE_%s_%s' % (key, kind), N, N, alpha=False, float_buffer=True)
@@ -170,7 +219,8 @@ def compose(key, D, B):
         n[sl] = dn / np.linalg.norm(dn, axis=-1, keepdims=True)
         ao[sl] = 0.65 + 0.35 * ao[sl]
     ao = 0.08 + 0.92 * ao
-    alb = D['albedo'] * (0.7 + 0.3 * ao[..., None])
+    # metals keep their F0: AO lives in ORM.R (indirect only); only a light tint here so gold does not go muddy
+    alb = D['albedo'] * ((0.85 + 0.15 * ao[..., None]) if key == 'gold' else (0.7 + 0.3 * ao[..., None]))
     orm = np.stack([ao, np.clip(D['rough'], 0.04, 1), np.clip(D['metal'], 0, 1)], -1)
     if OUT_SIZE.get((key, 'normal'), N) < N:
         n = half(n); n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)

@@ -128,7 +128,7 @@ blender -b blender/boss.blend -P blender/bake_boss.py    # design + bake + compo
 - `--quality 88`: WEBP quality.
 - `--no-meshopt`
 
-Cost: the bake runs on CPU with 3 threads. It peaks at about 7.7 GB RAM and takes 15 to 25 minutes for all four atlases, depending on machine load.
+Cost: the bake runs on CPU with 3 threads. Armor and gold bake in 2 batches of parts (`--batches N` changes that), merged per UV island, so the peak is about 6.8 GB RAM. All four atlases take 12 to 20 minutes, depending on machine load.
 
 ## How the bake works
 

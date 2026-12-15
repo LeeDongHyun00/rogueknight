@@ -426,7 +426,9 @@ def torus(R, r, segs=32, rsegs=8, sx=1.0, sy=1.0, arc=None, z=0.0):
 
 
 def band(rin, rout, z0, z1, segs=32, p=1.0, sx=1.0, sy=1.0, arc=None):
-    return lathe([(rin, z0), (rout, z0), (rout, z1), (rin, z1)], segs, p=p, sx=sx, sy=sy, arc=arc, closed=True)
+    """Gold edge lip: a raised band with chamfered outer edges (reads as a thick bevelled rim, not a flat strip)."""
+    c = min(0.4 * (rout - rin), 0.3 * (z1 - z0))
+    return lathe([(rin, z0), (rout - c, z0), (rout, z0 + c), (rout, z1 - c), (rout - c, z1), (rin, z1)], segs, p=p, sx=sx, sy=sy, arc=arc, closed=True)
 
 
 def cyl(r, z0, z1, segs=24, p=1.0, sx=1.0, sy=1.0):
@@ -730,7 +732,7 @@ def build_parts():
     pec = Geo(); pect = Geo()
     for sx_ in (1, -1):
         PM = T(0.78 * sx_, -1.62, 5.95) @ R(90) @ R(0, -16 * sx_, 0)
-        pec.add(lathe(spl([(0.0, -0.05), (0.66, -0.04), (0.7, 0.04), (0.55, 0.16), (0.0, 0.22)], 2), 28, p=0.8, sx=1.15, sy=0.62).xf(PM))
+        pec.add(lathe([(0.0, -0.05), (0.66, -0.04), (0.71, 0.03), (0.6, 0.1), (0.3, 0.135), (0.0, 0.14)], 28, p=0.55, sx=1.15, sy=0.62).xf(PM))   # flat, squared plate
         pect.add(torus(0.69, 0.04, 40, 8, sx=1.15, sy=0.62, z=0.02).xf(PM))
     part('Pectorals', pec, 'armor', 'chest')
     part('PecTrim', pect, 'gold', 'chest')
@@ -740,8 +742,19 @@ def build_parts():
     PK = T(0, -1.62, 4.9) @ R(90)
     part('Plackart', lathe(spl([(1.12, -0.05), (1.14, 0.12), (1.02, 0.3)], 2), 32, p=0.9, sx=1.22, sy=0.6, arc=(200, 340), caps=False).xf(PK), 'armor', 'chest', solid=0.05, shellw=0.35)
     part('PlackartTrim', torus(1.15, 0.05, 40, 8, sx=1.22, sy=0.6, z=0.0, arc=(200, 340)).xf(PK), 'gold', 'chest')
-    # back plate ridge + gold spine studs
-    part('BackPlate', lathe(spl([(1.0, -0.05), (1.04, 0.03), (0.9, 0.16), (0.5, 0.26), (0.0, 0.29)], 2), 32, p=0.85, sx=1.1, sy=0.95).xf(T(0, 1.3, 5.45) @ R(-90)), 'armor', 'chest')
+    # backplate: three overlapping lames over the back of the barrel (upper lame outside the lower one),
+    # real thickness (solidify), raised gold lip on each lower edge, rivets along the lips
+    bk = Geo(); bkt = Geo(); bkr = []
+    BA = (28, 152)   # +Y = the back
+    for (z0, z1, r0, r1) in [(4.82, 5.42, 1.3, 1.36), (5.3, 5.92, 1.38, 1.4), (5.8, 6.38, 1.41, 1.3)]:
+        zm = 0.5 * (z0 + z1)
+        bk.add(lathe(spl([(r0 + 0.04, z0), (0.5 * (r0 + r1) + 0.05, zm), (r1, z1)], 2), 28, p=0.7, sx=1.42, sy=1.3, arc=BA, caps=False))
+        bkt.add(lathe([(r0 + 0.01, z0 - 0.02), (r0 + 0.065, z0 - 0.02), (r0 + 0.085, z0 + 0.01), (r0 + 0.085, z0 + 0.05), (r0 + 0.06, z0 + 0.07), (r0 + 0.02, z0 + 0.07)],
+                      28, p=0.7, sx=1.42, sy=1.3, arc=BA, closed=True))
+        bkr += lathe_ring(T(0, -0.12, 0), r0 + 0.085, z0 + 0.025, 9, p=0.7, sx=1.42, sy=1.3, arc=(BA[0] + 8, BA[1] - 8))
+    part('Backplate', bk.xf(T(0, -0.12, 0)), 'armor', 'chest', solid=0.05, shellw=0.35,
+         hp=rivets_at(bkr, 0.03))
+    part('BackplateTrim', bkt.xf(T(0, -0.12, 0)), 'gold', 'chest')
     # eclipse ensemble on chest
     E = T(0, -2.07, 5.2) @ R(90) @ S(0.92)
     part('ChestDisc', glow(cyl(0.5, -0.05, 0.05, 48).xf(E), SW_BLACK), 'glow', 'chest')
@@ -798,8 +811,8 @@ def build_parts():
     # black-sun void: a shallow drum (dished black faces) inside a deep gold rim band, thin corona lines on both faces
     void = lathe([(0.0, -0.1), (0.6, -0.12), (1.0, -0.17), (1.036, -0.2), (1.036, 0.2), (1.0, 0.17), (0.6, 0.12), (0.0, 0.1)], 72)  # black inner wall hides the band's inside at grazing angles
     part('HaloDisc', glow(void.xf(H), SW_BLACK), 'glow', 'halo')
-    part('HaloRim', glow(torus(0.985, 0.026, 80, 6, z=0.19).add(torus(0.985, 0.026, 80, 6, z=-0.19)).xf(H), SW_RIM), 'glow', 'halo')
-    hs = torus(1.15, 0.045, 72, 8)
+    part('HaloRim', glow(torus(0.985, 0.026, 72, 6, z=0.19).add(torus(0.985, 0.026, 72, 6, z=-0.19)).xf(H), SW_RIM), 'glow', 'halo')
+    hs = torus(1.15, 0.045, 56, 8)
     # drum band in dark steel: a bright gold band right at the void's edge would bloom into it
     part('HaloBand', lathe(spl([(1.03, -0.22), (1.1, -0.24), (1.14, -0.12), (1.15, 0.0), (1.14, 0.12), (1.1, 0.24), (1.03, 0.22)], 2, closed=True), 80, closed=True).xf(H), 'armor', 'halo',
          hp=rivets_at([(H @ Vector((1.15 * math.cos(rad(11.25 + 22.5 * k)), 1.15 * math.sin(rad(11.25 + 22.5 * k)), zz)),
@@ -1003,7 +1016,7 @@ def build_parts():
     RM = T(*(RW + front * 0.28)) @ zframe(front, out)
     def gear_hub(Ro, teeth):
         k = max(0.55, Ro / 1.3)
-        g = torus(Ro, 0.12 * Ro / 1.3 + 0.02, int(48 * k), 8)
+        g = torus(Ro, 0.12 * Ro / 1.3 + 0.02, int(44 * k), 6)
         g.add(torus(Ro * 0.83, 0.065, int(52 * k), 8, z=0.05))
         g.add(torus(Ro * 0.52, 0.08 * Ro / 1.3 + 0.015, int(40 * k), 8, z=0.09))
         for k in range(teeth):
@@ -1019,7 +1032,7 @@ def build_parts():
     part('WingHub_L', cyl(1.2, -0.16, 0.04, 48).xf(RM), 'armor', 'wing_L', mirror=True)
     # inner ring near the neck linking the hub to the back
     RM2 = T(1.75, 0.72, 6.55) @ zframe(front, out)
-    m2 = torus(0.46, 0.06, 36, 8).add(torus(0.3, 0.045, 28, 8))
+    m2 = torus(0.46, 0.06, 32, 8).add(torus(0.3, 0.045, 24, 8))
     for k in range(10):
         a = rad(36 * k); d = Vector((math.cos(a), math.sin(a), 0))
         m2.add(spike(0.13, 0.08, 0.04, 2).xf(T(*(d * 0.5)) @ frame(d, (0, 0, 1))))
@@ -1083,10 +1096,10 @@ def build_parts():
             sv = s0 + (s1 - s0) * k / (n - 1)
             L = max(1.0 if ti == 2 else 1.6, _interp(LEN_T, sv) * ls) * WS * rngw.uniform(0.95, 1.04)
             add_feather(sv, _interp(PHI_T, sv) + da + rngw.uniform(-1.5, 1.5), L, L * ratio, back, k,
-                        nseg=9 if ti < 2 else 7, tw=rngw.uniform(-6, 6), roll=(-9, 2, 10)[ti] + rngw.uniform(-5, 5),
+                        nseg=8 if ti < 2 else 6, tw=rngw.uniform(-6, 6), roll=(-9, 2, 10)[ti] + rngw.uniform(-5, 5),
                         slot='t%d' % ti, rep=(k == (9, 7, 6)[ti]))
     for k, (sv, deg, L) in enumerate([(0.42, 58, 1.7), (0.55, 50, 2.1), (0.68, 42, 2.3), (0.8, 34, 2.0), (0.92, 26, 1.6)]):  # upper coverts on the arm
-        add_feather(sv, deg, L * WS, L * WS / 9.0, -0.12, k, nseg=6, bend=-0.04, slot='cv', rep=(k == 2))
+        add_feather(sv, deg, L * WS, L * WS / 9.0, -0.12, k, nseg=5, bend=-0.04, slot='cv', rep=(k == 2))
     for b, g in feathers.items():
         part('Feathers_%s' % b, g, 'feather', b, mirror=True)
     # soft cream down clustered at the blade roots (all puffs share one atlas slot)
@@ -1684,10 +1697,12 @@ def design_gold(S, tris):
     g, dots = apply_decals(S, dec, w, SurfIndex(P, 0.2))
     eng = g * (dots == 0); bead = g * (dots == 1)
     gm = smooth01(eng * 3.0)
-    gold = C(0.96, 0.76, 0.40) * (0.86 + 0.26 * big[:, None]) * (0.95 + 0.1 * mid[:, None])
-    alb = gold + (C(0.36, 0.23, 0.10) - gold) * (gm * 0.6)[:, None]   # engraving reads mostly through relief + roughness
-    alb = alb * (1.0 + 0.08 * bead[:, None])
-    rough = 0.18 + 0.22 * gm + 0.1 * big + 0.04 * mid - 0.06 * bead
+    # metallic gold: base ~ (1.0, 0.80, 0.42) sRGB (a paler, 'physical' (1, .89, .61) reads champagne after the game's
+    # filmic tone map), mild large-scale variation, dark engraved crevices
+    gold = np.minimum(C(1.0, 0.80, 0.42) * (0.9 + 0.12 * big[:, None]) * (0.97 + 0.06 * mid[:, None]), 1.0)
+    alb = gold + (C(0.30, 0.19, 0.07) - gold) * (gm * 0.7)[:, None]
+    alb = np.minimum(alb * (1.0 + 0.05 * bead[:, None]), 1.0)
+    rough = 0.2 + 0.24 * gm + 0.16 * big + 0.06 * mid - 0.07 * bead
     metal = 1.0 - 0.2 * gm
     height = -0.0035 * eng ** 0.6 + 0.006 * bead
     micro = (fbm3(P, 16.0, 2, 34) - 0.5) * 0.00025
