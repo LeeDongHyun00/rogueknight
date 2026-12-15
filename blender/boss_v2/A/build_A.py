@@ -1039,7 +1039,7 @@ def build_torso(rng):
 HC = V((0, -0.1, 7.1))
 def build_head(rng):
     hd = MB()
-    vs, fs, uvs = ellipsoid(HC + V((0, 0.07, 0.0)), 0.29, 0.35, 0.33, 24, 14); hd.add(vs, fs, uvs)
+    vs, fs, uvs = ellipsoid(HC + V((0, 0.07, 0.0)), 0.29, 0.35, 0.33, 40, 24); hd.add(vs, fs, uvs)
     head = hd.obj('A_head_core', M_FBLACK, col('head'), smooth_ang=60); reg(head, 'head')
     # small black head feathers over the back of the skull
     hf = MB()
@@ -1081,42 +1081,154 @@ def build_head(rng):
         p = p + rad * (0.025 * max(0.0, 1 - abs(th) / 0.18) ** 2 * smooth(1.2, 0.4, phi))            # crest on the crown
         return HC + p
     TH = 1.55
-    def fm(u, v):
-        th = (u - 0.5) * 2 * TH; phi = 0.3 + v * (phi_edge(th) - 0.3)
-        return mask_pt(th, phi)
+    # eye openings: almond outline in (th, phi), slanting up toward the temple. rho = 1 on the outline.
+    EYE_C, EYE_A, EYE_B, EYE_TILT = (0.78, 1.38), 0.26, 0.17, -0.3
+    ct, st = cos(EYE_TILT), sin(EYE_TILT)
+    def eye_rho(sx, th, phi):
+        p_ = sx * (th - sx * EYE_C[0]); q_ = phi - EYE_C[1]
+        pp = (p_ * ct + q_ * st) / EYE_A; qq = (-p_ * st + q_ * ct) / EYE_B
+        al = atan2(qq, pp); R = 1 + 0.1 * cos(2 * al)
+        return sqrt(pp * pp + qq * qq) / R, al
+    def eye_edge(sx, al, rho=1.0):
+        R = (1 + 0.1 * cos(2 * al)) * rho
+        pp = EYE_A * R * cos(al); qq = EYE_B * R * sin(al)
+        p_ = pp * ct - qq * st; q_ = pp * st + qq * ct
+        return sx * p_ + sx * EYE_C[0], q_ + EYE_C[1]
+    def Pm(th, phi, infl=0.0):
+        """Mask surface plus a raised bony margin around each opening."""
+        p = mask_pt(th, phi, infl)
+        r = min(eye_rho(1, th, phi)[0], eye_rho(-1, th, phi)[0])
+        return p + (p - HC).normalized() * (0.009 * exp(-((r - 1.2) / 0.24) ** 2))
+    def thphi(u, v):
+        th = (u - 0.5) * 2 * TH; return th, 0.3 + v * (phi_edge(th) - 0.3)
+    def fm(u, v): return Pm(*thphi(u, v))
     ms = orient(Surf(fm), 0.5, 0.5, V((0, -1, 0)))
     NU, NV = 90, 60
-    def mmask(i, j):
-        u = (i + 0.5) / NU; v = (j + 0.5) / NV
-        th = (u - 0.5) * 2 * TH; phi = 0.3 + v * (phi_edge(th) - 0.3)
-        for sx in (-1, 1):
-            if ((th - sx * 0.78) / 0.24) ** 2 + ((phi - 1.38) / 0.17) ** 2 < 1: return False   # eye sockets
-        return True
-    vs, fs, uvs = grid(ms.f, NU, NV, flip=ms.flip, mask=mmask)
-    mb = MB(); mb.add(vs, fs, uvs)
-    mask = mb.obj('A_mask', M_MASK, col('head')); plate_mods(mask, 0.03, bev=0.01, ang=40); reg(mask, 'head')
-    # dark sockets behind the eye holes + gold rims
-    sk = MB(); tr = MB()
+    RHO_CUT = 1.55
+    cols = NU + 1
+    def vtp(idx): return thphi((idx % cols) / NU, (idx // cols) / NV)
+    kept = set()
+    for j in range(NV):
+        for i in range(NU):
+            th, phi = thphi((i + 0.5) / NU, (j + 0.5) / NV)
+            if all(eye_rho(sx, th, phi)[0] >= RHO_CUT for sx in (-1, 1)): kept.add((i, j))
+    def cell_face(i, j):
+        fc = (j * cols + i, j * cols + i + 1, (j + 1) * cols + i + 1, (j + 1) * cols + i)
+        return fc[::-1] if ms.flip else fc
+    def eye_loop(sx):
+        """Border the kept cells leave around one eye, in the kept faces' winding order, plus the cell owning each edge."""
+        own = {}
+        for c in kept:
+            fc = cell_face(*c)
+            for a_, b_ in zip(fc, fc[1:] + fc[:1]): own[(a_, b_)] = c
+        nxt = {a_: b_ for (a_, b_) in own if (b_, a_) not in own and eye_rho(sx, *vtp(a_))[0] < 2.2}
+        start = min(nxt); loop = [start]; cur = nxt[start]
+        while cur != start: loop.append(cur); cur = nxt[cur]
+        assert len(loop) == len(nxt), 'eye border is not a single loop'
+        return loop, own
+    def unwrap(al):
+        for k in range(1, len(al)):
+            while al[k] - al[k - 1] > pi: al[k] -= 2 * pi
+            while al[k] - al[k - 1] < -pi: al[k] += 2 * pi
+        return al
+    # the border must be star-shaped around the eye (angles strictly monotonic), or shrinking it along rays folds
+    # faces: drop the kept cell behind every edge that steps backward, until none does
     for sx in (-1, 1):
-        c = mask_pt(sx * 0.78, 1.38, -0.02)
-        nrm = (c - HC).normalized(); t1 = nrm.orthogonal().normalized(); t2 = nrm.cross(t1)
-        cup = []
-        for k in range(7):
-            a = (pi / 2) * k / 6
-            cup.append(ring_pts(c - nrm * (0.2 * sin(a)), t1, t2, 0.14 * cos(a) + 0.01, 0.11 * cos(a) + 0.01, 16))
-        vs, fs, uvs = loft(cup, cap1=True, flip=True); sk.add(vs, fs, uvs)
-        ring = []
-        for i in range(33):
-            a = 2 * pi * i / 32
-            ring.append((sx * 0.78 + 0.235 * cos(a), 1.38 + 0.165 * sin(a)))
-        P = [mask_pt(t, p_, -0.005) for (t, p_) in ring]
-        N_ = [(q - HC).normalized() for q in P]
-        vs, fs, uvs = sweep(P, N_, circle_prof(0.02, 8, 0.7)); tr.add(vs, fs, uvs)
-        # carved lines sweeping back from the eye toward the temple
+        for _ in range(40):
+            loop, own = eye_loop(sx)
+            al = unwrap([eye_rho(sx, *vtp(i))[1] for i in loop])
+            sg = 1 if al[-1] > al[0] else -1
+            back = [own[(loop[k], loop[(k + 1) % len(loop)])] for k in range(len(loop) - 1)
+                    if (al[k + 1] - al[k]) * sg < 2e-3]
+            if not back: break
+            kept -= set(back)
+    vs, fs, uvs = grid(ms.f, NU, NV, flip=ms.flip, mask=lambda i, j: (i, j) in kept)
+    vs = list(vs); fs = list(fs); uvs = list(uvs)
+    dark_from = []; cavity = []; cav_axis = []
+    for sx in (-1, 1):
+        loop, _ = eye_loop(sx)
+        n = len(loop)
+        # outline angles: each border vertex's own angle, lightly relaxed (still monotonic) so the clean outline is
+        # evenly enough sampled. Every ring uses the same angle, so the annulus rings run on straight lines in (th, phi).
+        al = unwrap([eye_rho(sx, *vtp(i))[1] for i in loop])
+        span = 2 * pi if al[-1] > al[0] else -2 * pi
+        for _ in range(8):
+            al = [0.5 * al[k] + 0.25 * ((al[k - 1] if k else al[-1] - span) + (al[k + 1] if k < n - 1 else al[0] + span))
+                  for k in range(n)]
+        q = [V(vtp(i) + (0.0,)) for i in loop]
+        e = [V(eye_edge(sx, a_) + (0.0,)) for a_ in al]
+        rings = [loop]
+        NR = 14   # annulus on the mask surface: stair border -> exact outline (all points on the smooth surface)
+        for r in range(1, NR + 1):
+            t = (1 - r / NR) ** 1.2
+            ring = []
+            for k in range(n):
+                pp = e[k].lerp(q[k], t); ring.append(len(vs)); vs.append(Pm(pp.x, pp.y))
+            rings.append(ring)
+        # rolled bony lip, then an undercut cavity that bends down and back into the skull
+        Ec = [vs[i] for i in rings[-1]]; Pv = [vs[i] for i in rings[-2]]
+        cth, cph = eye_edge(sx, 0.0, 0.0)
+        rad_c = (Pm(cth, cph) - HC).normalized()
+        A1 = (-rad_c * 0.8 + V((0, 0.35, 0.0))).normalized()
+        Bv = V((0, 0, -1)) - A1 * (-A1.z); Bv.normalize()
+        RL = 0.02
+        base = []
+        for k in range(n):
+            tin = (Ec[k] - Pv[k]).normalized()
+            P1 = Ec[k] + tin * RL; base.append(P1 + A1 * RL)
+        for t in (0.25, 0.5, 0.75, 1.0):
+            ring = []
+            for k in range(n):
+                tin = (Ec[k] - Pv[k]).normalized(); P1 = Ec[k] + tin * RL; P2 = P1 + A1 * RL
+                ring.append(len(vs)); vs.append(Ec[k] * (1 - t) ** 2 + P1 * 2 * t * (1 - t) + P2 * t * t)
+            rings.append(ring)
+        cb = sum(base, V()) / n
+        W_ = [(b_ - cb) - A1 * (b_ - cb).dot(A1) for b_ in base]
+        lip_end = len(rings) - 1
+        cav0 = len(vs)
+        cav_axis.extend(cb + A1 * d + Bv * (1.0 * d * d) for d in [0.22 * i / 12 for i in range(13)])
+        for (d, s_) in ((0.02, 1.06), (0.045, 1.18), (0.08, 1.26), (0.12, 1.26), (0.155, 1.12), (0.185, 0.85), (0.205, 0.55),
+                        (0.22, 0.25)):
+            ring = []
+            for k in range(n):
+                ring.append(len(vs)); vs.append(base[k] + A1 * d + W_[k] * (s_ - 1) + Bv * (1.0 * d * d))
+            rings.append(ring)
+        cap = len(vs); vs.append(sum((vs[i] for i in rings[-1]), V()) / n + A1 * 0.008)
+        f0 = len(fs)
+        for r in range(len(rings) - 1):
+            if r == lip_end: dark_from.append(len(fs))
+            R0, R1 = rings[r], rings[r + 1]
+            for k in range(n):
+                k1 = (k + 1) % n
+                fs.append((R0[k1], R0[k], R1[k], R1[k1])); uvs.append(((0, 0),) * 4)
+        for k in range(n):
+            fs.append((rings[-1][(k + 1) % n], rings[-1][k], cap)); uvs.append(((0, 0),) * 3)
+        dark_from[-1] = (dark_from[-1], len(fs)); cavity.append((cav0, len(vs)))
+    mb = MB(); mb.add(vs, fs, uvs)
+    mask = mb.obj('A_mask', M_MASK, col('head'))
+    mask.data.materials.append(M_DARK)   # the cavity walls behind the lip
+    mi = [0] * len(mask.data.polygons)
+    for (a_, b_) in dark_from:
+        for i in range(a_, b_): mi[i] = 1
+    mask.data.polygons.foreach_set('material_index', mi)
+    plate_mods(mask, 0.03, bev=0.01, ang=40); reg(mask, 'head')
+    # open the (hidden) head core only where the eye cavities pass through it
+    import bmesh
+    bmc = bmesh.new(); bmc.from_mesh(head.data)
+    cut = [f for f in bmc.faces if any(min((v.co - a_).length for a_ in cav_axis) < 0.13 for v in f.verts)]
+    bmesh.ops.delete(bmc, geom=cut, context='FACES'); bmc.to_mesh(head.data); bmc.free()
+    # the cavity walls take almost no thickness, so the shell never pushes out through the mask
+    vg = mask.vertex_groups.new(name='shell')
+    shell = set(range(len(mask.data.vertices)))
+    for (a_, b_) in cavity: shell -= set(range(a_, b_))
+    vg.add(sorted(shell), 1.0, 'REPLACE')
+    so = mask.modifiers['Thickness']; so.vertex_group = 'shell'; so.thickness_vertex_group = 0.05
+    # carved gilt lines sweeping back from the eye toward the temple
+    tr = MB()
+    for sx in (-1, 1):
         for k in range(3):
-            line = [mask_pt(sx * (1.02 + 0.4 * t), 1.3 + 0.1 * k + 0.05 * t, 0.006) for t in [i / 10 for i in range(11)]]
-            vs, fs, uvs = sweep(line, [(q - HC).normalized() for q in line], bead_prof(0.012, 0.006), scales=[1 - 0.6 * i / 10 for i in range(11)], cap=True); tr.add(vs, fs, uvs)
-    child_obj(sk, 'A_mask_sockets', M_DARK, mask)
+            line = [Pm(sx * (1.16 + 0.32 * t), 1.24 + 0.09 * k + 0.05 * t, 0.006) for t in [i / 10 for i in range(11)]]
+            vs, fs, uvs = sweep(line, [(q_ - HC).normalized() for q_ in line], bead_prof(0.012, 0.006), scales=[1 - 0.6 * i / 10 for i in range(11)], cap=True); tr.add(vs, fs, uvs)
     child_obj(tr, 'A_mask_gilt', M_GILT, mask)
     # ---- long dark beak (upper + lower mandible)
     B0 = mask_pt(0, 1.62, -0.02)
@@ -1302,66 +1414,115 @@ def build_arms(rng):
         if s > 0:
             D = (D + V((-0.15, -0.1, 0.25))).normalized(); back = V((0.75, -0.35, -0.2))
         else:
-            D = (D + V((0.1, -0.2, -0.5))).normalized(); back = V((-0.7, -0.6, 0.1))
+            D = (D + V((0.1, -0.2, -0.5))).normalized(); back = V((-0.9, -0.15, -0.4))   # palm turned toward the body: the claw curl reads from the front
         back = (back - D * back.dot(D)).normalized()
-        build_hand(sd, W, D, back, rng, curl=1.0 if s > 0 else 1.05, spread=0.5 if s > 0 else 0.3)
+        build_hand(sd, W, D, back, rng, curl=1.0 if s > 0 else 1.05, spread=0.5 if s > 0 else 0.3, ts=1 if s > 0 else -1)
 
-def build_hand(sd, W, D, back, rng, curl=0.7, spread=0.35):
-    across = D.cross(back).normalized()
-    sk = MB(); tal = MB()
-    # palm
+def bone(mb, P0, d, L, r0, up, head=1.0, base=1.12, scutes=4):
+    """One phalanx: flared base, waisted shaft, wide condyle head with a dorsal knuckle, rounded ends that
+    overlap the neighbouring bones so every joint reads as a separate articulation."""
+    z = (up - d * up.dot(d)).normalized(); x = d.cross(z)
+    cb = 0.55 * r0 / L; ch = 0.95 * r0 * head / L
+    ss = [-cb * c for c in (0.97, 0.85, 0.6, 0.3)] + [i / 15 for i in range(16)] + [1 + ch * c for c in (0.3, 0.6, 0.85, 0.97)]
     rings = []
-    for i in range(9):
-        t = i / 8
-        c = W + D * (0.36 * t)
-        rings.append(ring_pts(c, across, back, 0.085 + 0.025 * sin(pi * t * 0.9), 0.04, 14))
-    vs, fs, uvs = loft(rings, cap0=True, cap1=True); sk.add(vs, fs, uvs)
-    # scutellate fingers: long, four jointed + thumb, each ending in a gold talon
-    for fi in range(5):
-        if fi < 4:
-            off = (fi - 1.5); base = W + D * 0.33 + across * (off * 0.055)
-            d = (D + across * off * spread * 0.2).normalized()
-            lens = [0.28, 0.22, 0.17]; r0 = 0.024
-            cl = [0.25 * curl + 0.06 * fi, 0.45 * curl, 0.5 * curl]
+    for s_ in ss:
+        if s_ < 0: k = sqrt(max(0.0, 1 - (s_ / cb) ** 2)); r = r0 * base * k; sc = 0.0
+        elif s_ > 1: k = sqrt(max(0.0, 1 - ((s_ - 1) / ch) ** 2)); r = r0 * head * k; sc = 0.0
         else:
-            base = W + D * 0.08 + across * 0.09
-            d = (D * 0.5 + across * 0.8).normalized(); lens = [0.2, 0.16]; r0 = 0.027; cl = [0.3 * curl, 0.4 * curl]
-        axis = d.cross(back).normalized()
-        joints = [base]; p = base
-        for (ln, c_) in zip(lens, cl):
-            d = (Matrix.Rotation(-c_, 3, axis) @ d).normalized()
-            p = p + d * ln; joints.append(p)
-        # one continuous, slender digit: knuckle swellings, scute rings, tapering to the claw
-        dense = []; rad = []
-        total = sum(lens); acc = 0.0
-        for si in range(len(lens)):
-            A_, B_ = joints[si], joints[si + 1]
-            for k in range(10):
-                t = k / 10
-                dense.append(A_.lerp(B_, t))
-                x = (acc + lens[si] * t) / total
-                r = r0 * (1 - 0.35 * x)
-                r *= 1 + 0.32 * exp(-(t / 0.11) ** 2) + 0.32 * exp(-((1 - t) / 0.11) ** 2) - 0.12 * sin(pi * t)
-                r *= 1 + 0.06 * cos(t * 12 * pi)
-                rad.append(r)
-            acc += lens[si]
-        dense.append(joints[-1]); rad.append(r0 * 0.62)
-        for _ in range(2):
-            dense = [dense[0]] + [(dense[i - 1] + dense[i] * 2 + dense[i + 1]) / 4 for i in range(1, len(dense) - 1)] + [dense[-1]]
-        ups = [back] * len(dense)
-        vs, fs, uvs = sweep(dense, ups, circle_prof(1.0, 10, 0.85), scales=rad, cap=True); sk.add(vs, fs, uvs)
-        p = joints[-1]
-        rings = []
-        for k in range(10):
-            t = k / 9
-            dd = (Matrix.Rotation(-1.0 * t, 3, axis) @ d).normalized()
-            c = p + d * (0.17 * t) + (dd - d) * 0.06 * t
-            rr = r0 * 0.66 * (1 - t) ** 0.85 + 0.002
-            bk = (back - d * back.dot(d)).normalized()
-            rings.append(ring_pts(c, bk, bk.cross(d), rr, rr * 0.75, 10))
-        vs, fs, uvs = loft(rings, cap1=True); tal.add(vs, fs, uvs)
-    ho = sk.obj('A_hand_%s' % sd, M_SKIN, col('body'), smooth_ang=60); reg(ho, 'upper')
-    child_obj(tal, 'A_hand_%s_talons' % sd, M_GILT, ho, 50)
+            r = r0 * (0.8 + (base - 0.8) * exp(-(s_ / 0.18) ** 2) + (head - 0.8) * exp(-((1 - s_) / 0.2) ** 2))
+            sc = 0.06 * max(0.0, cos(2 * pi * s_ * scutes)) ** 6 * smooth(0.1, 0.3, s_) * smooth(0.9, 0.7, s_)
+        ss_ = min(max(s_, 0.0), 1.0)
+        wx = r * (1 + 0.2 * exp(-((1 - ss_) / 0.14) ** 2))                 # condyles: wider side to side
+        top = r * (1 + 0.24 * exp(-((ss_ - 0.98) / 0.1) ** 2) + sc)          # knuckle + scutes on the back
+        bot = r * 0.8
+        ring = []
+        for i in range(20):
+            a = 2 * pi * i / 20; ca = cos(a); sa = sin(a)
+            zz = (top * sgnpow(ca, 0.85) + r * 0.05 * max(0.0, ca) ** 8) if ca >= 0 else bot * ca
+            ring.append(P0 + d * (s_ * L) + x * (wx * sgnpow(sa, 0.9)) + z * zz)
+        rings.append(ring)
+    vs, fs, uvs = loft(rings, cap0=True, cap1=True); mb.add(vs, fs, uvs)
+    return P0 + d * L
+
+def talon(mb, P0, d, up, rb, L, hook=1.15):
+    """Curved, laterally compressed claw with a sharp tip, hooking toward the palm."""
+    z0 = (up - d * up.dot(d)).normalized(); ax = d.cross(z0).normalized()
+    rings = []; p = P0 - d * rb * 0.6; N = 18
+    for k in range(N + 1):
+        t = k / N
+        dd = Matrix.Rotation(-hook * t ** 1.3, 3, ax) @ d
+        zz = Matrix.Rotation(-hook * t ** 1.3, 3, ax) @ z0
+        if k: p = p + dd * (L / N)
+        f = (1 - t) ** 0.85
+        rx = rb * 0.72 * f + 0.0008; rt = rb * 1.18 * f + 0.0012; rbot = rb * 0.75 * f + 0.0008
+        ring = []
+        for i in range(16):
+            a = 2 * pi * i / 16; ca = cos(a); sa = sin(a)
+            zc = rt * sgnpow(ca, 0.7) if ca >= 0 else rbot * ca
+            ring.append(p + ax * (rx * sa) + zz * zc)
+        rings.append(ring)
+    vs, fs, uvs = loft(rings, cap0=True, cap1=True); mb.add(vs, fs, uvs)
+
+def build_hand(sd, W, D, back, rng, curl=0.7, spread=0.35, ts=1):
+    """Long black clawed hand: flat palm with metacarpal, tendon and knuckle relief; four bony fingers and an
+    opposed thumb, every phalanx a separate jointed bone, curling to gold talons. ts: thumb side along `across`."""
+    across = D.cross(back).normalized()
+    sk = MB(); tal = MB(); hr = random.Random(sd)   # own stream: keeps the rest of the build's randomness unchanged
+    Lp = 0.3
+    KX = [ts * (1.5 - f) * 0.055 for f in range(4)]          # knuckle offsets across, index finger next to the thumb
+    def palm_pt(y, th):
+        t = clamp(y / Lp)
+        w = lerp(0.064, 0.112, smooth(0.0, 0.75, t)); h = lerp(0.042, 0.026, smooth(0.0, 0.8, t))
+        end = sqrt(max(0.0, 1 - ((y - Lp) / 0.035) ** 2)) if y > Lp else 1.0
+        sa, ca = sin(th), cos(th)
+        x = w * sa * end; zz = h * sgnpow(ca, 0.45) * end * (0.85 if ca < 0 else 1.0)   # flat-topped, evenly sampled across
+        zz -= 1.2 * x * x                                       # the palm cups, edges curl toward the palm side
+        if ca > 0:
+            rel = 0.0
+            for f, kx in enumerate(KX):
+                xf = lerp(kx * 0.25, kx, t ** 0.7)
+                rel += 0.014 * exp(-((x - xf) / 0.0065) ** 2) * smooth(0.02, 0.3, t) * (1 - smooth(0.8, 0.97, t))  # tendon
+                rel += 0.011 * exp(-((x - xf) / 0.016) ** 2) * smooth(0.15, 0.4, t)                                    # metacarpal
+                rel += 0.036 * exp(-((x - kx) / 0.019) ** 2 - ((y - 0.93 * Lp) / 0.028) ** 2)                         # knuckle
+                if f < 3:   # sunken grooves between the metacarpals
+                    xg = lerp((kx + KX[f + 1]) * 0.125, (kx + KX[f + 1]) * 0.5, t ** 0.7)
+                    rel -= 0.008 * exp(-((x - xg) / 0.01) ** 2) * smooth(0.25, 0.55, t) * (1 - smooth(0.85, 0.95, t))
+            rel += 0.012 * exp(-((x + ts * 0.062) / 0.018) ** 2 - (y / 0.03) ** 2)                                    # wrist bone
+            zz += rel * end * ca ** 0.5
+        return W + across * x + D * y + back * zz
+    rings = []
+    ys = [lerp(-0.06, Lp, i / 64) for i in range(65)] + [Lp + 0.035 * c for c in (0.35, 0.65, 0.85, 0.97)]
+    for y in ys:
+        rings.append([palm_pt(y, 2 * pi * i / 120) for i in range(120)])
+    vs, fs, uvs = loft(rings, cap0=True, cap1=True); sk.add(vs, fs, uvs)
+    # four fingers: graded curl (the little finger curls most), slight fan
+    LENS = (0.27, 0.2, 0.135); SC = (0.95, 1.0, 0.93, 0.78)
+    FLEX = ((0.30, 0.55, 0.45), (0.38, 0.62, 0.5), (0.48, 0.72, 0.55), (0.6, 0.8, 0.6))
+    for f in range(4):
+        off = KX[f] / 0.055
+        K = W + D * (0.92 * Lp - 0.01 * abs(off) ** 1.6) + across * KX[f] - back * (0.006 * off * off)
+        d = (Matrix.Rotation(-off * 0.09 * spread * 2, 3, back) @ D).normalized()
+        ax = d.cross(back).normalized()
+        p = K
+        for j, (ln, r0) in enumerate(zip(LENS, (0.022, 0.019, 0.016))):
+            d = (Matrix.Rotation(-(FLEX[f][j] * curl + hr.uniform(-0.05, 0.05)), 3, ax) @ d).normalized()
+            p = bone(sk, p, d, ln * SC[f], r0, back, head=1.0 if j < 2 else 0.9)
+        talon(tal, p, d, back, 0.016, 0.2 * (0.8 + 0.2 * SC[f]))
+    # thumb: opposed, low on the side of the palm
+    p = W + D * 0.04 + across * (ts * 0.07) - back * 0.015
+    d = (D * 1.0 + across * (ts * 0.25) - back * 0.35).normalized()
+    tup = (back + across * (ts * 0.6)); tup = (tup - d * tup.dot(d)).normalized()
+    ax = d.cross(tup).normalized()
+    for j, (ln, r0, fl) in enumerate(((0.12, 0.028, 0.3), (0.105, 0.023, 0.6), (0.085, 0.019, 0.65))):
+        d = (Matrix.Rotation(-fl * curl, 3, ax) @ d).normalized()
+        p = bone(sk, p, d, ln, r0, tup, base=1.05 if j == 0 else 1.12, scutes=3)
+    talon(tal, p, d, tup, 0.018, 0.19)
+    ho = sk.obj('A_hand_%s' % sd, M_SKIN, col('body'))
+    sub = ho.modifiers.new('Sub', 'SUBSURF'); sub.levels = 1; sub.render_levels = 1
+    add_smooth(ho, 75); reg(ho, 'upper')
+    to = child_obj(tal, 'A_hand_%s_talons' % sd, M_GILT, ho, None)
+    sub = to.modifiers.new('Sub', 'SUBSURF'); sub.levels = 1; sub.render_levels = 1
+    add_smooth(to, 75)
 
 # ---- crossed robe collar (깃): wide band from the back of the neck, crossing at the chest, under the sash
 def build_collar_band(rng):
