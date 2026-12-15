@@ -436,6 +436,16 @@
    "perf": "high 134 calls / 1.61M; med 112 / 590k (builder)",
    "accepted": true,
    "gap": "Architecture still sits as small silhouettes on one horizon band; no structures in the 10-40 m mid-ground along camera paths, so dancheong/brackets/lattice never read up close. Wants a tile-capped wall run, a daemun the path passes through, jeongja beside the field, lantern clusters near buildings, raised platforms/terraces, height fog between planes. Secondary: boss arena a featureless dark disc; blocky stair-stepped far treeline/mountain banding and repeated pine cutouts; some halls still read Japanese (grid windows on a multi-storey box); foreground barley blades fill the lower third."
+  },
+  {
+   "id": "R39",
+   "track": "RENDER",
+   "candidate": "RENDER r8 (ae6b5f5/1b44bd1): TAA, HDR cap 8, field falloff away from sun, armor sheen, med-tier tri budget",
+   "against": "main 453e5a9",
+   "verdict": "blind pairs: candidate 0, best 17, tie 7 (medium)",
+   "smoke": "58/58",
+   "accepted": false,
+   "gap": "Candidate crushes foreground barley/legs into near-black (≈16% near-black px vs 9%) and dulls the field; critic preferred the brighter best in 17/17 decided pairs. Underlying gap vs target persists: eclipse does not light characters (no corona rim/edge light, armor lacks sky/corona reflections, no lit height fog/haze for depth); falloff away from sun should come from direction-aware shading and haze, not global darkening. Secondary: blocky far treeline cards, plaid cape texture moire at mid distance, chromatic fringing on grass edges."
   }
  ],
  "open": [
@@ -444,5 +454,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "Accepted GAME r6. Queue: ENV r5, RENDER r7, MOVE r4 verification + blind A/B; BOSS r9, CHAR r5 building."
+ "next": "Rejected RENDER r8 (0-17-7). RENDER r9: corona rim/backlight + armor env reflection + lit height fog without crushing foreground. Queue: combined main check, MOVE r5, CHAR r6, GAME r8, BOSS r10, ENV r7 verification."
 }
