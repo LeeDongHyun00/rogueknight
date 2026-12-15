@@ -350,6 +350,16 @@
    "animQA": "foot sliding PASS (max 1.48cm dodge, <=0.22 elsewhere; main fails up to 104cm), ground contact PASS, secondary PASS, popping FAIL (4.2% bone-frames over, 116 events; dodge skirt/legs 18%, combo weapon_tip jitter up to 37cm, turn180 10%)",
    "accepted": false,
    "gap": "REJECTED: lost visual A/B. Shoulder mantle reads as a fuzzy knitted ruff (best has draped hood folds); plume sprays white alpha specks over cape and changes shape between frames. Candidate wins: no duplicate sword (lead-verified: main shows a 2nd blade in combat/combat_heavy), fuller plume in HD back, cleaner turn. Largest gap (both): cape is a flat stiff sheet with tartan/plaid albedo; needs deep crimson wool, gold embroidered hem, raised emblem, edge thickness, modelled folds. Red flags: main duplicate sword (functional, CHAR must fix); orange slab at cape hem in combat (likely GAME fire decal); candidate cape not visible in one combat_heavy frame."
+  },
+  {
+   "id": "R31",
+   "track": "GAME",
+   "candidate": "GAME r6 (d76c5ae): gaunt hooded wraith redesign (3 looks), readable wind-ups + enemy trails, directional knockback/smoke/cloth hit reactions, outlined damage numbers pinned to impact, death/victory pose timing, text backing plates, soft telegraph decal",
+   "against": "main cfce242",
+   "verdict": "blind pairs: candidate 8, best 0, tie 16 (medium; ties are unchanged locomotion views)",
+   "smoke": "58/58",
+   "accepted": true,
+   "gap": "Wraiths still low-detail near-black silhouettes; arm/weapon planks read as flat red placeholder quads; telegraph is a red plank. Wants tattered cloth geometry, real blade mesh, ember-crack emissive, curved crimson-to-gold wind-up arc snapping white at strike, stagger pose + gold flash + ember spray. Secondary: damage numbers merge ('1011'); boss victory lacks a wing dissolve; enemy rim (RENDER suggests halving ember edge in wraithMesh.js)."
   }
  ],
  "open": [
@@ -358,5 +368,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "Combined main dd2005b (GAME r5 + RENDER r6 + MOVE r3 + ENV r4) verified: smoke 58/58, collision QA 118/118 within 2cm (100%), 0 ghosts, 0 phantoms. Pending: CHAR r4 blind judging (R30), GAME r6, BOSS r9, RENDER r7, MOVE r4, ENV r5."
+ "next": "Accepted GAME r6. Queue: ENV r5, RENDER r7, MOVE r4 verification + blind A/B; BOSS r9, CHAR r5 building."
 }
