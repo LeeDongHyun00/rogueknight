@@ -1,9 +1,17 @@
 // Input — keyboard + mouse (pointer lock), gamepad, touch (floating stick, drag look, buttons).
 // Contract: docs/CONTRACTS.md. All devices write into one state object; setScript() overrides
 // every device so scripted captures run through exactly the same downstream path.
+//
+// Actions: attack (J / LMB / pad X / touch 베기), dodge (Space, K / pad A / touch 회피),
+// interact (E / pad B / touch 조사), finisher (F / RMB / pad Y / touch: hold 베기 for 0.38 s).
+// RMB: finisher while the pointer is locked; unlocked, a right-drag orbits and a right-click
+// (no drag) is the finisher. setHint('finisher', ready) lights the touch attack button (처단) so a
+// touch player knows the long-press is available; holding attack also keeps `attack` held, so
+// GAME's own hold-attack trigger sees the same hold.
 import { createTouchUI, isTouchDevice } from './touchUI.js';
 
-const ACTIONS = ['attack', 'dodge', 'interact'];
+const ACTIONS = ['attack', 'dodge', 'interact', 'finisher'];
+const FINISHER_HOLD = 0.38;    // s: touch long-press on attack emits finisher
 const PAD_DEAD = 0.16;          // radial dead zone for sticks
 const PAD_LOOK_PX = 1150;       // right stick full deflection = this many "mouse px" per second
 const TOUCH_LOOK_SCALE = 1.45;  // touch drag px -> mouse-px equivalent
@@ -19,7 +27,7 @@ function radialDead(x, y, dz) {
 export function createInput(domElement, ctx = {}) {
   const s = {
     move: { x: 0, y: 0 }, run: false, look: { dx: 0, dy: 0 },
-    attack: false, dodge: false, interact: false, pressed: new Set(),
+    attack: false, dodge: false, interact: false, finisher: false, pressed: new Set(), hints: {},
     device: 'keyboard', pointerLocked: false,
   };
 
@@ -27,16 +35,16 @@ export function createInput(domElement, ctx = {}) {
   const keys = new Set();
   const lookAcc = { dx: 0, dy: 0 };
   const pendingPress = new Set();   // edge presses that happened since last update
-  const held = { attack: false, dodge: false, interact: false }; // non-keyboard held flags (mouse, touch buttons)
-  let mouseAttack = false;
+  const held = { attack: false, dodge: false, interact: false, finisher: false }; // non-keyboard held flags (mouse, touch buttons)
+  let mouseAttack = false, mouseFinisher = false, touchAttackT = -1;
   let shiftHeldT = -1, runLock = false, idleT = 0;
   let script = null, scriptT = 0;
-  const prevScript = { attack: false, dodge: false, interact: false };
+  const prevScript = { attack: false, dodge: false, interact: false, finisher: false };
   const listeners = [];
   const on = (el, ev, fn, opt) => { el.addEventListener(ev, fn, opt); listeners.push([el, ev, fn, opt]); };
 
   // ---------- keyboard ----------
-  const KEY_ACTION = { KeyJ: 'attack', Space: 'dodge', KeyK: 'dodge', KeyE: 'interact' };
+  const KEY_ACTION = { KeyJ: 'attack', Space: 'dodge', KeyK: 'dodge', KeyE: 'interact', KeyF: 'finisher' };
   const isTyping = (e) => { const t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); };
   on(window, 'keydown', (e) => {
     if (isTyping(e)) return;
@@ -55,7 +63,7 @@ export function createInput(domElement, ctx = {}) {
       shiftHeldT = -1;
     }
   });
-  on(window, 'blur', () => { keys.clear(); mouseAttack = false; shiftHeldT = -1; for (const a of ACTIONS) held[a] = false; });
+  on(window, 'blur', () => { keys.clear(); mouseAttack = false; mouseFinisher = false; touchAttackT = -1; shiftHeldT = -1; for (const a of ACTIONS) held[a] = false; });
 
   // ---------- mouse + pointer lock ----------
   const canLock = !!(domElement && domElement.requestPointerLock) && !ctx.capture;
@@ -70,15 +78,20 @@ export function createInput(domElement, ctx = {}) {
       if (e.button === 0) {
         if (locked || !canLock) { mouseAttack = true; pendingPress.add('attack'); }
         else { try { const p = domElement.requestPointerLock({ unadjustedMovement: true }); p?.catch?.(() => { try { domElement.requestPointerLock(); } catch {} }); } catch { try { domElement.requestPointerLock(); } catch {} } }
-      } else if (e.button === 2 && !locked) {
-        dragLook = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      } else if (e.button === 2) {
+        if (locked) { mouseFinisher = true; pendingPress.add('finisher'); }
+        else dragLook = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
       }
     });
   }
   on(window, 'pointerup', (e) => {
     if (e.pointerType !== 'mouse') return;
     if (e.button === 0) mouseAttack = false;
-    if (dragLook && e.pointerId === dragLook.id && e.button === 2) dragLook = null;
+    if (e.button === 2) mouseFinisher = false;
+    if (dragLook && e.pointerId === dragLook.id && e.button === 2) {
+      if (dragLook.moved < 6) pendingPress.add('finisher'); // a right-click, not an orbit drag
+      dragLook = null;
+    }
   });
   on(window, 'mousemove', (e) => {
     if (document.pointerLockElement === domElement) {
@@ -87,23 +100,28 @@ export function createInput(domElement, ctx = {}) {
       lookAcc.dx += e.movementX; lookAcc.dy += e.movementY;
     } else if (dragLook) {
       lookAcc.dx += e.clientX - dragLook.x; lookAcc.dy += e.clientY - dragLook.y;
+      dragLook.moved += Math.abs(e.clientX - dragLook.x) + Math.abs(e.clientY - dragLook.y);
       dragLook.x = e.clientX; dragLook.y = e.clientY;
     }
   });
-  on(document, 'pointerlockchange', () => { s.pointerLocked = document.pointerLockElement === domElement; if (!s.pointerLocked) mouseAttack = false; });
+  on(document, 'pointerlockchange', () => { s.pointerLocked = document.pointerLockElement === domElement; if (!s.pointerLocked) mouseAttack = mouseFinisher = false; });
 
   // ---------- touch ----------
   const touch = createTouchUI({
     domElement, ctx,
     onLook: (dx, dy) => { lookAcc.dx += dx * TOUCH_LOOK_SCALE; lookAcc.dy += dy * TOUCH_LOOK_SCALE; },
-    onButton: (name, down) => { held[name] = down; if (down) pendingPress.add(name); },
+    onButton: (name, down) => { held[name] = down; if (down) pendingPress.add(name); if (name === 'attack') touchAttackT = down ? 0 : -1; },
     onActivity: () => { s.device = 'touch'; },
     listen: on,
   });
   if (isTouchDevice() && !ctx.capture) touch.show(true);
+  // menus (title, upgrade cards, results) take their own taps: hide the stick and buttons there
+  if (ctx.events && ctx.events.on) {
+    ctx.events.on('game:state', (d) => { const st = d && d.state; touch.setSuppressed?.(!!st && st !== 'playing' && st !== 'boss'); });
+  }
 
   // ---------- gamepad ----------
-  const padPrev = { attack: false, dodge: false, interact: false };
+  const padPrev = { attack: false, dodge: false, interact: false, finisher: false };
   function readPad() {
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads || []) {
@@ -112,8 +130,9 @@ export function createInput(domElement, ctx = {}) {
       const bv = (i) => (b[i] ? (typeof b[i] === 'object' ? (b[i].pressed ? Math.max(b[i].value, 1) : b[i].value) : b[i]) : 0);
       const l = radialDead(ax[0] || 0, ax[1] || 0, PAD_DEAD);
       const r = radialDead(ax[2] || 0, ax[3] || 0, PAD_DEAD);
-      const act = { attack: bv(2) > 0.5, dodge: bv(0) > 0.5, interact: bv(3) > 0.5 };
-      const any = l.m > 0 || r.m > 0 || act.attack || act.dodge || act.interact || bv(7) > 0.3 || bv(5) > 0.5;
+      // standard mapping: 0 A/cross, 1 B/circle, 2 X/square, 3 Y/triangle
+      const act = { attack: bv(2) > 0.5, dodge: bv(0) > 0.5, interact: bv(1) > 0.5, finisher: bv(3) > 0.5 };
+      const any = l.m > 0 || r.m > 0 || act.attack || act.dodge || act.interact || act.finisher || bv(7) > 0.3 || bv(5) > 0.5;
       return { move: { x: l.x, y: -l.y }, lookX: r.x * r.m, lookY: r.y * r.m, run: bv(7) > 0.3 || bv(5) > 0.5, act, any };
     }
     return null;
@@ -154,7 +173,14 @@ export function createInput(domElement, ctx = {}) {
       attack: keys.has('KeyJ') || mouseAttack || held.attack,
       dodge: keys.has('Space') || keys.has('KeyK') || held.dodge,
       interact: keys.has('KeyE') || held.interact,
+      finisher: keys.has('KeyF') || mouseFinisher || held.finisher,
     };
+    // touch: a long-press on attack is the finisher (attack stays held throughout)
+    if (touchAttackT >= 0) {
+      const t0 = touchAttackT; touchAttackT += dt;
+      if (t0 < FINISHER_HOLD && touchAttackT >= FINISHER_HOLD) pendingPress.add('finisher');
+      if (touchAttackT >= FINISHER_HOLD) act.finisher = true;
+    }
 
     // touch stick
     const ts = touch.stick();
@@ -196,6 +222,9 @@ export function createInput(domElement, ctx = {}) {
     for (const a of ACTIONS) prevScript[a] = false;
     if (script) touch.reset();
   };
+
+  // setHint('finisher', true|false): GAME signals the finisher is ready (touch attack button glows, 처단)
+  s.setHint = (name, on) => { s.hints[name] = !!on; touch.setHint?.(name, !!on); };
 
   s.touchUI = touch;
   s.dispose = () => { for (const [el, ev, fn, opt] of listeners) el.removeEventListener(ev, fn, opt); touch.dispose(); };

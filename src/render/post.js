@@ -16,6 +16,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOShader, generateMagicSquareNoise } from 'three/addons/shaders/GTAOShader.js';
 import * as S from './shaders.js';
+import { markGradeExempt } from './gradeMask.js';
 
 const DEFAULT_SETTINGS = {
   exposure: 1.0,
@@ -309,9 +310,22 @@ export function createPost(ctx, world) {
   const stats = { scale, sceneCalls: 0, sceneTris: 0, postCalls: 0, tier: quality.tier, fx };
   ctx.renderStats = stats;
 
+  // Grade-exempt subjects: the boss (gold wings / trim must stay bright against the dark sky) is
+  // found through the game objects main.js exposes and its opaque materials are tagged once (and
+  // re-checked now and then for meshes added later). Other tracks can call post.markGradeExempt.
+  let exemptRoot = null, exemptTick = 0;
+  function autoExempt() {
+    if (!fx.integrate) return;
+    const G = typeof window !== 'undefined' ? window.__game : null;
+    const root = G && G.game && G.game.boss && G.game.boss.root;
+    if (!root) return;
+    if (root !== exemptRoot || (++exemptTick % 120) === 0) { exemptRoot = root; markGradeExempt(root); }
+  }
+
   function render(dt) {
     renderer.info.reset();
     updateDynRes();
+    autoExempt();
     const s = settings;
     const prevTarget = renderer.getRenderTarget();
 
@@ -473,6 +487,8 @@ export function createPost(ctx, world) {
       allocate();
     },
     setCasters(fn) { casterFn = fn; },
+    /** Keep an object's opaque materials out of the scene grade (boss, set pieces). See gradeMask.js. */
+    markGradeExempt(object3D, opts) { return markGradeExempt(object3D, opts); },
     setTonemap(kind) { settings.tonemap = kind; applyDefines(); },
     get renderScale() { return scale; },
     dispose() {

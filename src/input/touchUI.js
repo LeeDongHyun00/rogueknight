@@ -15,29 +15,34 @@ export function isTouchDevice() {
 const CSS = `
 .rk-touch{position:absolute;inset:0;pointer-events:none;display:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;--g:201,161,78;--gl:240,214,138}
 .rk-touch.on{display:block}
-.rk-stick{position:absolute;left:0;top:0;width:var(--d);height:var(--d);margin:calc(var(--d)/-2) 0 0 calc(var(--d)/-2);border-radius:50%;
+.rkt-stick{position:absolute;left:0;top:0;width:var(--d);height:var(--d);margin:calc(var(--d)/-2) 0 0 calc(var(--d)/-2);border-radius:50%;
   background:radial-gradient(circle,rgba(8,9,14,.10) 0,rgba(8,9,14,.34) 62%,rgba(8,9,14,.46) 100%);
   box-shadow:inset 0 0 0 1.5px rgba(var(--g),.55),inset 0 0 0 5px rgba(8,9,14,.22),0 0 18px rgba(0,0,0,.35);
   opacity:.26;transition:opacity .25s ease;will-change:transform}
-.rk-stick.live{opacity:1;transition:opacity .08s ease}
-.rk-stick::before{content:"";position:absolute;inset:7.5%;border-radius:50%;border:1px dashed rgba(var(--g),.28)}
-.rk-stick::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:rgba(var(--g),.5)}
-.rk-stick.run{box-shadow:inset 0 0 0 1.5px rgba(var(--gl),.9),inset 0 0 0 5px rgba(8,9,14,.22),0 0 22px rgba(var(--g),.35)}
-.rk-stick.run::before{border-style:solid;border-color:rgba(var(--gl),.55)}
-.rk-knob{position:absolute;left:50%;top:50%;width:var(--k);height:var(--k);margin:calc(var(--k)/-2) 0 0 calc(var(--k)/-2);border-radius:50%;
+.rkt-stick.live{opacity:1;transition:opacity .08s ease}
+.rkt-stick::before{content:"";position:absolute;inset:7.5%;border-radius:50%;border:1px dashed rgba(var(--g),.28)}
+.rkt-stick::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:rgba(var(--g),.5)}
+.rkt-stick.run{box-shadow:inset 0 0 0 1.5px rgba(var(--gl),.9),inset 0 0 0 5px rgba(8,9,14,.22),0 0 22px rgba(var(--g),.35)}
+.rkt-stick.run::before{border-style:solid;border-color:rgba(var(--gl),.55)}
+.rkt-knob{position:absolute;left:50%;top:50%;width:var(--k);height:var(--k);margin:calc(var(--k)/-2) 0 0 calc(var(--k)/-2);border-radius:50%;
   background:radial-gradient(circle at 42% 36%,rgba(var(--gl),.55),rgba(150,112,46,.42) 55%,rgba(40,30,14,.55) 100%);
   box-shadow:inset 0 0 0 1.5px rgba(var(--gl),.8),0 2px 8px rgba(0,0,0,.45);will-change:transform}
-.rk-stick.run .rk-knob{box-shadow:inset 0 0 0 1.5px rgba(255,236,180,.95),0 0 14px rgba(var(--gl),.6)}
-.rk-btns{position:absolute;right:calc(env(safe-area-inset-right,0px) + 22px);bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:0;height:0}
-.rk-btn{position:absolute;right:0;bottom:0;width:var(--s);height:var(--s);border-radius:50%;pointer-events:auto;touch-action:none;
+.rkt-stick.run .rkt-knob{box-shadow:inset 0 0 0 1.5px rgba(255,236,180,.95),0 0 14px rgba(var(--gl),.6)}
+.rk-touch.off .rkt-btns,.rk-touch.off .rkt-stick{display:none}
+.rkt-btns{position:absolute;right:calc(env(safe-area-inset-right,0px) + 22px);bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:0;height:0}
+.rkt-btn{position:absolute;right:0;bottom:0;width:var(--s);height:var(--s);border-radius:50%;pointer-events:auto;touch-action:none;
   display:flex;align-items:center;justify-content:center;box-sizing:border-box;
   background:radial-gradient(circle at 50% 34%,rgba(52,44,30,.50),rgba(10,11,17,.62) 70%);
   box-shadow:inset 0 0 0 1.5px rgba(var(--g),.78),inset 0 0 0 5px rgba(8,9,14,.30),inset 0 0 0 6px rgba(var(--g),.22),0 3px 12px rgba(0,0,0,.45);
   -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);transition:transform .08s ease,box-shadow .12s ease,background .12s ease;-webkit-tap-highlight-color:transparent}
-.rk-btn svg{width:46%;height:46%;stroke:rgba(var(--gl),.92);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
-.rk-btn.down{transform:scale(.92);background:radial-gradient(circle at 50% 40%,rgba(120,92,40,.55),rgba(14,13,16,.7) 72%);
+.rkt-btn svg{width:46%;height:46%;stroke:rgba(var(--gl),.92);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+.rkt-btn.down{transform:scale(.92);background:radial-gradient(circle at 50% 40%,rgba(120,92,40,.55),rgba(14,13,16,.7) 72%);
   box-shadow:inset 0 0 0 1.5px rgba(255,232,170,.95),inset 0 0 0 5px rgba(8,9,14,.25),inset 0 0 0 6px rgba(var(--gl),.4),0 0 16px rgba(var(--g),.5)}
-.rk-btn .lbl{position:absolute;bottom:-1.35em;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.18em;color:rgba(var(--gl),.6);white-space:nowrap;text-shadow:0 1px 2px #000}
+.rkt-btn .lbl{position:absolute;bottom:-1.35em;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.18em;color:rgba(var(--gl),.6);white-space:nowrap;text-shadow:0 1px 2px #000}
+.rkt-btn.ready{box-shadow:0 0 0 1.5px rgba(var(--gl),.95),0 0 18px rgba(214,168,80,.55),inset 0 0 14px rgba(214,168,80,.25);animation:rkReady 1.1s ease-in-out infinite}
+.rkt-btn.ready .lbl{color:rgba(var(--gl),.95)}
+.rkt-btn.ready .lbl::after{content:" · 처단";color:#f3d08a}
+@keyframes rkReady{50%{box-shadow:0 0 0 1.5px rgba(var(--gl),.6),0 0 8px rgba(214,168,80,.3),inset 0 0 8px rgba(214,168,80,.12)}}
 `;
 
 const ICONS = {
@@ -55,9 +60,9 @@ export function createTouchUI({ domElement, onLook, onButton, onActivity, listen
     const st = document.createElement('style'); st.id = 'rk-touch-css'; st.textContent = CSS; document.head.appendChild(st);
   }
   const root = document.createElement('div'); root.className = 'rk-touch';
-  const stickEl = document.createElement('div'); stickEl.className = 'rk-stick';
-  const knob = document.createElement('div'); knob.className = 'rk-knob'; stickEl.appendChild(knob);
-  const btnWrap = document.createElement('div'); btnWrap.className = 'rk-btns';
+  const stickEl = document.createElement('div'); stickEl.className = 'rkt-stick';
+  const knob = document.createElement('div'); knob.className = 'rkt-knob'; stickEl.appendChild(knob);
+  const btnWrap = document.createElement('div'); btnWrap.className = 'rkt-btns';
   root.append(stickEl, btnWrap);
   host.appendChild(root);
 
@@ -71,7 +76,7 @@ export function createTouchUI({ domElement, onLook, onButton, onActivity, listen
   ];
   for (const d of BTN_DEF) {
     const b = document.createElement('div');
-    b.className = 'rk-btn'; b.setAttribute('role', 'button'); b.setAttribute('aria-label', d.aria); b.dataset.action = d.name;
+    b.className = 'rkt-btn'; b.setAttribute('role', 'button'); b.setAttribute('aria-label', d.aria); b.dataset.action = d.name;
     b.innerHTML = ICONS[d.name] + `<span class="lbl">${d.label}</span>`;
     btnWrap.appendChild(b);
     btns[d.name] = { el: b, def: d, ids: new Set() };
@@ -112,6 +117,7 @@ export function createTouchUI({ domElement, onLook, onButton, onActivity, listen
 
   const isTouchPtr = (e) => e.pointerType === 'touch' || e.pointerType === 'pen';
   function down(e) {
+    if (root.classList.contains('off')) return;
     if (!isTouchPtr(e)) return;
     if (!visible) show(true);
     onActivity?.();
@@ -189,6 +195,13 @@ export function createTouchUI({ domElement, onLook, onButton, onActivity, listen
     show,
     get visible() { return visible; },
     stick: () => ({ active: stick.active, x: stick.x, y: stick.y, run: stick.m > RUN_AT, mag: stick.m }),
+    setSuppressed(on) {
+      root.classList.toggle('off', !!on);
+      if (on) { up({ pointerId: stick.id }); look = null; for (const name in btns) { const b = btns[name]; if (b.ids.size) { b.ids.clear(); b.el.classList.remove('down'); onButton(name, false); } } }
+    },
+    setHint(name, on) {
+      if (name === 'finisher' && btns.attack) btns.attack.el.classList.toggle('ready', !!on);
+    },
     reset() {
       up({ pointerId: stick.id }); look = null;
       for (const name in btns) { const b = btns[name]; if (b.ids.size) { b.ids.clear(); b.el.classList.remove('down'); onButton(name, false); } }
