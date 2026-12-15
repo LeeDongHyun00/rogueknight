@@ -33,7 +33,7 @@ const CHAIN_DEFS = [
   ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.35, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
   // horsehair tail: softer than the cloth so it lags and streams behind, whips on turns and swings;
   // the bend between links is limited relative to the authored arc (no folding back on itself / flips)
-  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 19, drag: 1.3, grav: 0.85, wind: 0.9, maxAngle: 1.0, damping: 0.97, maxBendRel: 0.6, follow: 0.55 },
+  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 24, drag: 2.4, grav: 0.85, wind: 0.7, maxAngle: 0.85, damping: 0.95, maxBendRel: 0.6, follow: 0.55 },
   ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 42, drag: 0.8, grav: 0.5, wind: 0.25, maxAngle: 0.55, damping: 0.955 })),
   { id: 'tassel', group: 'tassel', names: seq('tassel_', 2, 'tassel_end'), stiff: 30, drag: 1.0, grav: 1.0, wind: 0.4, maxAngle: 1.3, damping: 0.97 },
 ];
@@ -122,6 +122,11 @@ export async function createCharacter(ctx) {
   const POSE_OMEGA = 52;
   const sm = { init: false, q: allBones.map((b) => b.quaternion.clone()), w: allBones.map(() => new THREE.Vector3()), p: allBones.map((b) => b.position.clone()), v: allBones.map(() => new THREE.Vector3()) };
   const _sq = new THREE.Quaternion(), _sv = new THREE.Vector3();
+  // angular speed caps (rad/s) for the sword arm: wrist turns at the start of a draw or between two
+  // combo clips are authored as one fast flick; capping the filter's angular speed spreads them over a
+  // few more frames (the sword arm never spins faster than ~20 deg per 60 Hz frame per joint)
+  const W_CAP = { shoulder_R: 14, upperarm_R: 18, forearm_R: 16, hand_R: 15 };
+  const wCap = allBones.map((b) => W_CAP[b.name] || 0);
   function smoothPose(dt) {
     if (!sm.init || dt <= 0) {
       for (let i = 0; i < allBones.length; i++) { sm.q[i].copy(snapQ[i]); sm.p[i].copy(snapP[i]); sm.w[i].set(0, 0, 0); sm.v[i].set(0, 0, 0); }
@@ -139,6 +144,7 @@ export async function createCharacter(ctx) {
         const ang = 2 * Math.atan2(sn, _sq.w);
         if (sn > 1e-9) _sv.set(_sq.x, _sq.y, _sq.z).multiplyScalar(ang / sn); else _sv.set(0, 0, 0);
         w.addScaledVector(_sv, om * om * h).multiplyScalar(1 / (1 + 2 * om * h)); // implicit damping
+        if (wCap[i] && w.length() > wCap[i]) w.setLength(wCap[i]);
         const wl = w.length() * h;
         if (wl > 1e-9) { _sq.setFromAxisAngle(_sv.copy(w).normalize(), wl); q.premultiply(_sq).normalize(); }
       }
@@ -365,6 +371,9 @@ export async function createCharacter(ctx) {
     for (let it = 0; it < 2; it++) {
       for (const c of chains) {
         constrainChain(c);
+        // tucked legs in a roll sweep through the skirt capsules from inside: pushing the skirt out
+        // would flip it from one side of a shin to the other in one frame (it follows the pin instead)
+        if (c.group === 'skirt' && st.pin > 0.3) continue;
         for (let i = 1; i < c.n; i++) collide(c.pos[i], c.group);
       }
       // keep cape columns from drifting apart (soft lateral distance constraints)
@@ -494,14 +503,59 @@ export async function createCharacter(ctx) {
   }
 
   const _m = new THREE.Matrix4(), _mp = new THREE.Vector3(), _ms = new THREE.Vector3(), _mq = new THREE.Quaternion();
+  // The sword changes holder in one frame when the hand closes on the hilt (scabbard -> hand) or lets
+  // go of it at the scabbard mouth (hand -> scabbard); the two holds differ by a roll about the blade.
+  // That switch is inertialized in the new holder's space: the previous frame's placement relative to
+  // the new holder fades onto the new hold over WB_T seconds (no single-frame 70-80 deg flip).
+  const WB_T = 0.16;
+  const wb = { prev: null, holder: null, t: 1, oq: new THREE.Quaternion(), op: new THREE.Vector3() };
+  const _wm = new THREE.Matrix4(), _wm2 = new THREE.Matrix4(), _wq = new THREE.Quaternion(), _wp = new THREE.Vector3(), _ws = new THREE.Vector3();
+  let scabRest = null; // weapon placement relative to the scabbard bone in the bind pose
+  function relTo(holderBone, out) { return out.copy(holderBone.matrixWorld).invert().multiply(weaponBone.matrixWorld); }
   function applyWeaponOverride() {
-    if (!weaponBone || !gripBone || weap.ow <= 0) return;
+    if (!weaponBone || !gripBone) return;
     root.updateMatrixWorld(true);
-    _m.copy(weaponBone.parent.matrixWorld).invert().multiply(gripBone.matrixWorld);
-    _m.decompose(_mp, _mq, _ms);
-    weaponBone.position.lerp(_mp, weap.ow);
-    weaponBone.quaternion.slerp(_mq, weap.ow);
-    weaponBone.updateMatrixWorld(true);
+    if (weap.ow > 0) {
+      _m.copy(weaponBone.parent.matrixWorld).invert().multiply(gripBone.matrixWorld);
+      _m.decompose(_mp, _mq, _ms);
+      weaponBone.position.lerp(_mp, weap.ow);
+      weaponBone.quaternion.slerp(_mq, weap.ow);
+      weaponBone.updateMatrixWorld(true);
+    }
+    if (!scabBone) return;
+    // which holder is the sword in this frame?
+    relTo(gripBone, _wm).decompose(_wp, _wq, _ws);
+    let holder = null;
+    if (_wp.length() < 0.01 && 2 * Math.acos(Math.min(1, Math.abs(_wq.w))) < 0.05) holder = gripBone;
+    else if (scabRest) {
+      relTo(scabBone, _wm).decompose(_wp, _wq, _ws);
+      if (_wp.distanceTo(scabRest.p) < 0.01 && _wq.angleTo(scabRest.q) < 0.05) holder = scabBone;
+    }
+    if (holder && wb.prev && wb.holder && holder !== wb.holder) {
+      // offset = previous placement relative to the new holder (both measured last frame) vs now
+      const prevRel = holder === gripBone ? wb.prev.grip : wb.prev.scab;
+      relTo(holder, _wm).decompose(_wp, _wq, _ws);
+      prevRel.decompose(_mp, _mq, _ms);
+      wb.oq.copy(_wq).invert().premultiply(_mq); // prevQ * nowQ^-1
+      wb.op.copy(_mp).sub(_wp);
+      wb.t = 0; wb.on = holder;
+    }
+    if (holder) wb.holder = holder;
+    if (wb.t < 1 && wb.on) {
+      wb.t = Math.min(1, wb.t + wb.dt / WB_T);
+      const k = 1 - wb.t * wb.t * (3 - 2 * wb.t);
+      relTo(wb.on, _wm).decompose(_wp, _wq, _ws);
+      _mq.identity().slerp(wb.oq, k);
+      _wq.premultiply(_mq);
+      _wp.addScaledVector(wb.op, k);
+      _wm.compose(_wp, _wq, _ws);
+      _wm2.copy(weaponBone.parent.matrixWorld).invert().multiply(wb.on.matrixWorld).multiply(_wm);
+      _wm2.decompose(weaponBone.position, weaponBone.quaternion, _ws);
+      weaponBone.updateMatrixWorld(true);
+    }
+    if (!wb.prev) wb.prev = { grip: new THREE.Matrix4(), scab: new THREE.Matrix4() };
+    relTo(gripBone, wb.prev.grip);
+    relTo(scabBone, wb.prev.scab);
   }
 
   function updateFlash(dt) {
@@ -786,6 +840,7 @@ export async function createCharacter(ctx) {
     // rolls / death: the feet leave the ground plane on purpose -> no planting (the end of the roll
     // lands on the feet and plants normally)
     const free = st.shots.reduce((m, o) => ((o.name === 'Dodge' && o.t < 0.36) || o.name === 'Die' ? Math.max(m, o.w) : m), 0);
+    const rolling = st.shots.some((o) => o.name === 'Dodge' && o.w > 0.05);
     // actual horizontal root speed (the game moves the root directly for lunges and rolls)
     if (ik.px === undefined) { ik.px = root.position.x; ik.pz = root.position.z; ik.rv = 0; }
     ik.rv = dt > 0 ? Math.hypot(root.position.x - ik.px, root.position.z - ik.pz) / dt : 0;
@@ -865,9 +920,10 @@ export async function createCharacter(ctx) {
           const yields = other && other.mode === 'locked' && other.far && other.O.length() > l.O.length() && !other.step;
           // must go: beyond the twist limit, far beyond the stretch limit, or rolling away
           const must = Math.abs(psiNeed) > 0.85 || l.O.length() > (otherOk ? 0.3 : 0.45) || free >= 0.5;
-          if ((far && otherOk && !yields) || must) release(l, true, free >= 0.5);
+          // the game shoving the root (lunge, roll) carries a released foot along at once: snap it up
+          if ((far && otherOk && !yields) || must) release(l, true, free >= 0.5 || ik.rv > 1.5);
         }
-      } else if (down && !l.step && (!gateH || vc < 2.5) && (!gateV || vcy < 0.4)) {
+      } else if (down && !l.step && (!gateH || vc < 2.5) && (!gateV || vcy < 0.4 || (heelDown && ballDown && !rolling))) {
         // touch-down: pin where the foot is drawn right now (continuous with any fading offset)
         drawn(l, _A, _Pc, l.psi, _T, _rel);
         l.mode = 'locked'; l.contact = cNow; l.lockC.set(_rel.x, 0, _rel.z);
@@ -946,7 +1002,7 @@ export async function createCharacter(ctx) {
     }
     // rolls and the death fall: cloth follows the animated chain more closely so it cannot whip through the body
     const roll = st.shots.reduce((m, o) => (o.name === 'Dodge' ? Math.max(m, o.w * 0.9) : o.name === 'Die' ? Math.max(m, o.w * 0.6 * smooth01((o.t - 1.0) / 0.3)) : m), 0);
-    st.pin = roll > st.pin ? roll : damp(st.pin, roll, 8, dt);
+    st.pin = damp(st.pin, roll, roll > st.pin ? 16 : 8, dt);
     if (st.pin > 0.01) {
       for (const c of chains) {
         for (let i = 1; i < c.n; i++) { c.pos[i].lerp(c.anim[i], st.pin); c.prev[i].lerp(c.anim[i], st.pin); }
@@ -959,6 +1015,13 @@ export async function createCharacter(ctx) {
   // ---------------------------------------------------------------- sockets
   const weaponBone = bone('weapon');
   const gripBone = bone('grip_R');
+  const scabBone = bone('scabbard');
+  if (weaponBone && scabBone) { // bind pose: the sword rests in the scabbard
+    model.updateMatrixWorld(true);
+    const m = new THREE.Matrix4().copy(scabBone.matrixWorld).invert().multiply(weaponBone.matrixWorld);
+    scabRest = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+    m.decompose(scabRest.p, scabRest.q, new THREE.Vector3());
+  }
   const tipBone = bone('weapon_tip');
   // sockets.weapon: at the guard, local +Y along the blade toward the tip (follows the sword in hand or sheath)
   const weaponSocket = new THREE.Object3D();
@@ -1010,6 +1073,7 @@ export async function createCharacter(ctx) {
         for (const m of materials) if (m.envMap === ownEnv) { m.envMap = null; m.needsUpdate = true; }
       }
       updateLocomotion(dt);
+      wb.dt = dt;
       applyWeaponOverride();
       updateSprings(dt);
       updateFlash(dt);

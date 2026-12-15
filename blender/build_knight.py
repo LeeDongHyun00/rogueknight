@@ -3032,8 +3032,10 @@ def dodge_fn():
         (0.55, pose(base, feet_idle(), sp=(4 * D2R, 0, 0), hz=0.90, hp=(360 + 4) * D2R, head_p=-4 * D2R,
                     **{s + k: v for s in 'LR' for k, v in (('_flex', 8 * D2R), ('_abd', 12 * D2R), ('_el', 28 * D2R))})),
     ]
-    roll_w = lambda t: smoothstep(0.09, 0.14, t) * (1 - smoothstep(0.34, 0.42, t))
-    tuck_w = lambda t: smoothstep(0.08, 0.15, t) * (1 - smoothstep(0.31, 0.40, t))
+    # wide blend windows: the hips path hands over to the ball centre (and the legs tuck) over 6-8
+    # frames, not 3, so the legs do not snap into the tuck
+    roll_w = lambda t: smoothstep(0.06, 0.16, t) * (1 - smoothstep(0.32, 0.45, t))
+    tuck_w = lambda t: smoothstep(0.05, 0.17, t) * (1 - smoothstep(0.29, 0.43, t))
 
     def post(P, t):
         R = hips_R(P)
