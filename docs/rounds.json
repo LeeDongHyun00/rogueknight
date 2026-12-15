@@ -360,6 +360,17 @@
    "smoke": "58/58",
    "accepted": true,
    "gap": "Wraiths still low-detail near-black silhouettes; arm/weapon planks read as flat red placeholder quads; telegraph is a red plank. Wants tattered cloth geometry, real blade mesh, ember-crack emissive, curved crimson-to-gold wind-up arc snapping white at strike, stagger pose + gold flash + ember spray. Secondary: damage numbers merge ('1011'); boss victory lacks a wing dissolve; enemy rim (RENDER suggests halving ember edge in wraithMesh.js)."
+  },
+  {
+   "id": "R32",
+   "track": "ENV",
+   "candidate": "ENV r5 (e95b966): temple compound (2 flanking halls + rear hall on 기단, 팔작 roofs w/ 앙곡, dancheong brackets, varied lattice, 솟을삼문 + 홍살, giwa-capped walls), foreground framing (pine bough, wall corner, big lantern), screen-space eclipse, lit trample, tree variation",
+   "against": "main cfce242",
+   "verdict": "blind pairs: candidate 5, best 12, tie 7 (medium)",
+   "smoke": "58/58",
+   "collision": "127/127 within 2cm (100%), 0 ghosts, 0 phantoms (lead-measured)",
+   "accepted": false,
+   "gap": "REJECTED (5-12-7). The added compound reads as a dark, cluttered silhouette mass against the eclipse; near-camera framing pieces (big lantern, pine) block the backdrop in combat/combo/turn shots; eclipse hidden behind roofs or skewered on a finial. Best's single lit hall reads clearer. Largest gap: still no mid-ground at 15-40 m; halls are flat dark silhouettes with uniform bright panes; two-storey hall reads Japanese. Wants lit facades (lantern bounce, visible dancheong), varied paper glow, mid-ground walls/ilju gate/jeongja, fading near-camera occluders. Also: thin horizontal lens streak across the eclipse (RENDER), strong chromatic aberration at edges (RENDER), lantern banner over eclipse (MOVE)."
   }
  ],
  "open": [
