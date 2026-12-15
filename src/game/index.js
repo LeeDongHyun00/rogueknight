@@ -101,7 +101,7 @@ export async function createGame(ctx, deps) {
   game.lanterns = createLanterns(game);
   game.audio = createAudio(ctx);
   game.combat = createCombat(game);
-  group.add(game.enemies.mesh, game.shards.mesh, decals.mesh, crescents.mesh, trail.mesh, particles.points, game.lanterns.group);
+  group.add(game.enemies.mesh, game.enemies.trailMesh, game.shards.mesh, decals.mesh, crescents.mesh, trail.mesh, particles.points, game.lanterns.group);
   game.ui = createUI(game);
   game.boss = await realBossP;
   if (!game.boss) { game.boss = await createFallbackBoss(ctx, { world, player, events, game }); game.boss.isFallback = true; }
@@ -472,7 +472,9 @@ export async function createGame(ctx, deps) {
       if (active) game.run.time += gdt;
       const frozen = game.combat.update(gdt, dt);
       if (frozen) sdt = 0;
-      else player.timeScale = game.timeScale;
+      // the world crawls in the death slow-mo but the knight's fall plays near full speed, so the
+      // collapse reads before the panel
+      else player.timeScale = game.state === 'defeat' ? Math.max(game.timeScale, 0.9) : game.timeScale;
     } else player.timeScale = 1;
     if (game.state === 'upgrade' || game.state === 'title') sdt = 0;
     if (active || ending) {
@@ -493,7 +495,9 @@ export async function createGame(ctx, deps) {
         if (Math.hypot(p.x - A.center.x, p.z - A.center.z) < A.radius - 1) startBossFight();
       }
       if (game.bossStarted) {
-        if (game.state !== 'upgrade') { try { B.update(sdt); } catch (e) { if (!game._bossErr) { game._bossErr = true; console.warn('[game] boss.update threw', e); } } }
+        // in the victory slow-mo the guardian's death (stagger, collapse) still plays near full speed
+        const bdt = game.state === 'victory' && sdt > 0 ? dt * Math.max(game.timeScale, 0.85) : sdt;
+        if (game.state !== 'upgrade') { try { B.update(bdt); } catch (e) { if (!game._bossErr) { game._bossErr = true; console.warn('[game] boss.update threw', e); } } }
         if (game.state === 'boss' && !game.combat.st.dead) {
           let dmg = 0;
           try { dmg = B.hazards(p, player.radius || 0.4) || 0; } catch {}

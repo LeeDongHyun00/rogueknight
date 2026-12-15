@@ -1,14 +1,15 @@
 // Shadow wraith enemies (그림자 무사): pooled, one InstancedMesh, simple readable AI.
 // States: rise -> chase -> circle -> windup (>=0.45 s, red glint) -> strike -> recover; stagger on
 // hit (interrupts wind-ups); dying = burning dissolve into ash. Variants: 0 blade, 1 lunger, 2 archer.
-import { buildWraithGeometry, createWraithMaterial } from './wraithMesh.js';
+import { buildWraithGeometry, createWraithMaterial, createWraithTrail } from './wraithMesh.js';
 import { clamp, lerp, wrap, damp, easeOut, smooth } from './util.js';
 
 const V_MELEE = 0, V_LUNGE = 1, V_ARCHER = 2;
+const FLOAT = 0.3;           // the shade hovers: its smoking hem drifts above the barley
 const DEF = [
   { hp: 26, speed: 2.7, ring: 2.15, windup: 0.55, dmg: 12, drops: [1, 2], blade: 1.0 },
-  { hp: 34, speed: 2.5, ring: 4.6, windup: 0.72, dmg: 13, drops: [2, 3], blade: 1.35 },
-  { hp: 20, speed: 2.3, ring: 8.0, windup: 0.85, dmg: 9, drops: [2, 2], blade: 1.0 },
+  { hp: 34, speed: 2.5, ring: 4.6, windup: 0.6, dmg: 13, drops: [2, 3], blade: 1.45 },
+  { hp: 20, speed: 2.3, ring: 8.0, windup: 0.78, dmg: 9, drops: [2, 2], blade: 1.0 },
 ];
 
 export function createEnemies(game, maxAlive) {
@@ -24,6 +25,7 @@ export function createEnemies(game, maxAlive) {
   const mesh = new THREE.InstancedMesh(geo, mat, MAX);
   mesh.frustumCulled = false; mesh.count = 0;
   mesh.name = 'wraiths';
+  const trail = createWraithTrail(THREE, 8);
 
   const list = [];
   for (let i = 0; i < MAX; i++) {
@@ -32,6 +34,7 @@ export function createEnemies(game, maxAlive) {
       variant: 0, seed: 0, dissolve: 1, flash: 0, glint: 0, rise: 0, ra: -0.35, rw: -0.45, la: -0.3, lean: 0.12, twist: 0,
       attackCd: 0, strafe: 1, token: false, swingHit: -1, waveHit: -1, cutHit: -1, struck: false, scale: 1, smokeT: 0,
       pos: new THREE.Vector3(), radius: 0.45, def: DEF[0], lx: 0, lz: 0, hover: 0, dmgMul: 1,
+      look: 0, lift: 0, spd: 0, trailA: 0, trail0: 0, sx: 0, sz: 0, hitSide: 1, roll: 0,
     });
   }
   const bolts = [];
@@ -41,7 +44,7 @@ export function createEnemies(game, maxAlive) {
   const grass = [];
   let aliveCount = 0;
   let meleeTokens = 0, rangedTokens = 0;
-  const api = { list, bolts, mesh, aliveCount: 0, grass, maxAlive };
+  const api = { list, bolts, mesh, trailMesh: trail.mesh, aliveCount: 0, grass, maxAlive };
 
   const P = () => game.player.position;
 
@@ -55,7 +58,9 @@ export function createEnemies(game, maxAlive) {
       attackCd: 1.2 + game.rng() * 1.6, strafe: game.rng() < 0.5 ? -1 : 1, token: false,
       swingHit: -1, waveHit: -1, cutHit: -1, struck: false, seed: game.rng(), scale: 0.95 + game.rng() * 0.12, smokeT: 0,
       ra: -0.35, rw: -0.45, la: -0.3, lean: 0.12, twist: 0, dmgMul: 1 + (difficulty - 1) * 0.5,
+      lift: 0, spd: 0, trailA: 0, roll: 0,
     });
+    e.look = Math.floor(e.seed * 21.37) % 3;   // void cowl / bone mask / gat (no extra rng draw)
     e.hp = e.maxHp;
     e.yaw = Math.atan2(P().x - x, P().z - z);
     e.pos.set(x, e.y, z);
@@ -70,6 +75,23 @@ export function createEnemies(game, maxAlive) {
     return e;
   };
 
+  // world-space blade tip (mirrors the vertex shader's arm pose), for the strike's ember streak
+  const tip = { x: 0, y: 0, z: 0 };
+  function bladeTip(e) {
+    const L = 0.86 + e.def.blade * 0.9;
+    let x = 0, y = -L, z = 0, c, s, t;
+    c = Math.cos(e.ra); s = Math.sin(e.ra); t = y * c - z * s; z = y * s + z * c; y = t;        // rotX(ra)
+    c = Math.cos(e.roll); s = Math.sin(e.roll); t = x * c - y * s; y = x * s + y * c; x = t;    // rotZ(roll)
+    x += -0.3; y += 1.56;
+    c = Math.cos(e.twist); s = Math.sin(e.twist); t = x * c + z * s; z = -x * s + z * c; x = t; // rotY(twist)
+    y -= 0.8; c = Math.cos(e.lean * 0.85); s = Math.sin(e.lean * 0.85); t = y * c - z * s; z = y * s + z * c; y = t + 0.8;
+    c = Math.cos(e.lean * 0.3); s = Math.sin(e.lean * 0.3); t = y * c - z * s; z = y * s + z * c; y = t;
+    x *= e.scale; y *= e.scale; z *= e.scale;
+    c = Math.cos(e.yaw); s = Math.sin(e.yaw);
+    tip.x = e.x + x * c + z * s; tip.z = e.z - x * s + z * c; tip.y = e.y + (FLOAT + e.lift) * e.rise + y;
+    return tip;
+  }
+
   function releaseToken(e) {
     if (!e.token) return;
     e.token = false;
@@ -77,13 +99,19 @@ export function createEnemies(game, maxAlive) {
   }
 
   // soft = damage-over-time (flame aura): faint flash, no knockback, no stagger
-  api.damage = (e, amount, fromX, fromZ, knock = 3, heavy = false, soft = false) => {
+  // dirX/dirZ: the swing direction (knockback and the smoke/shred burst follow the blade)
+  api.damage = (e, amount, fromX, fromZ, knock = 3, heavy = false, soft = false, dirX = 0, dirZ = 0) => {
     if (!e.alive || e.state === 'dying' || (e.state === 'rise' && e.t < 0.55)) return false;
     e.hp -= amount;
     e.flash = Math.max(e.flash, soft ? 0.3 : 1);
     if (soft) { if (e.hp <= 0) kill(e); return true; }
-    const dx = e.x - fromX, dz = e.z - fromZ, d = Math.hypot(dx, dz) || 1;
-    e.kx += (dx / d) * knock; e.kz += (dz / d) * knock;
+    let dx = e.x - fromX, dz = e.z - fromZ, d = Math.hypot(dx, dz) || 1;
+    dx /= d; dz /= d;
+    if (dirX || dirZ) { const dl = Math.hypot(dirX, dirZ) || 1; dx = dirX / dl; dz = dirZ / dl; }
+    e.kx += dx * knock; e.kz += dz * knock;
+    // which way the blow turns the body (cross of facing and push)
+    e.hitSide = Math.sin(e.yaw) * dz - Math.cos(e.yaw) * dx > 0 ? 1 : -1;
+    hitBurst(e, dx, dz, heavy);
     if (e.hp <= 0) { kill(e); return true; }
     // lungers mid-dash have super armour; everything else recoils (and loses its wind-up)
     if (!(e.variant === V_LUNGE && e.state === 'strike')) {
@@ -94,12 +122,35 @@ export function createEnemies(game, maxAlive) {
     return true;
   };
 
+  // a blow tears black smoke and crimson cloth shreds out of the shade, thrown along the swing
+  function hitBurst(e, dx, dz, heavy) {
+    const fx = game.fx.particles, cy = e.y + FLOAT + 1.25 * e.scale;
+    const n = heavy ? 10 : 7;
+    for (let k = 0; k < n; k++) {
+      const s = 1.2 + game.rng() * 2.4, u = (game.rng() - 0.5) * 1.2;
+      fx.spawn(e.x + dx * 0.15, cy + u * 0.5, e.z + dz * 0.15, dx * s + (game.rng() - 0.5), 0.3 + game.rng() * 0.9, dz * s + (game.rng() - 0.5),
+        0.6 + game.rng() * 0.5, 0.2 + game.rng() * 0.16, 0.012, 0.009, 0.014, 0.85, 1, -0.1, 2.6, 1.3);
+    }
+    for (let k = 0; k < (heavy ? 9 : 6); k++) {
+      const s = 2.5 + game.rng() * 3.5;
+      fx.spawn(e.x, cy + (game.rng() - 0.5) * 0.6, e.z, dx * s + (game.rng() - 0.5) * 1.5, 1 + game.rng() * 2, dz * s + (game.rng() - 0.5) * 1.5,
+        0.55 + game.rng() * 0.4, 0.06 + game.rng() * 0.04, 0.32, 0.025, 0.03, 1, 2, 4.5, 1.5, 0);
+    }
+  }
+
   function kill(e) {
     releaseToken(e);
     e.state = 'dying'; e.t = 0; e.hp = 0;
     game.run.kills++;
     pv.set(e.x, e.y + 1, e.z);
     game.events.emit('enemy:killed', { enemy: e, pos: pv });
+    // the shade bursts into a plume of black smoke as it starts to burn away
+    const fx = game.fx.particles;
+    for (let k = 0; k < 14; k++) {
+      const a = game.rng() * 6.283, r = game.rng() * 0.3;
+      fx.spawn(e.x + Math.cos(a) * r, e.y + FLOAT + 0.4 + game.rng() * 1.5, e.z + Math.sin(a) * r, Math.cos(a) * 0.9, 0.4 + game.rng() * 1.1, Math.sin(a) * 0.9,
+        1.0 + game.rng() * 0.8, 0.3 + game.rng() * 0.25, 0.01, 0.008, 0.012, 0.8, 1, -0.25, 1.4, 1.1);
+    }
     const [a, b] = e.def.drops;
     game.shards.drop(e.x, e.z, a + Math.floor(game.rng() * (b - a + 1)));
   }
@@ -141,9 +192,11 @@ export function createEnemies(game, maxAlive) {
       const d = e.def;
       let mvx = 0, mvz = 0, turn = 6;
       // pose targets (rest)
-      let tra = -0.35 + Math.sin(t * 1.3 + e.seed * 9) * 0.08, trw = -0.45, tla = -0.28 + Math.sin(t * 1.1 + e.seed * 5) * 0.06, tlean = 0.14, ttw = 0;
+      // rest: hunched forward, long arms hanging with a slow sway, blade trailing low
+      let tra = -0.22 + Math.sin(t * 1.3 + e.seed * 9) * 0.08, trw = -0.5, tla = -0.18 + Math.sin(t * 1.1 + e.seed * 5) * 0.07;
+      let tlean = 0.24 + Math.sin(t * 0.9 + e.seed * 4) * 0.04, ttw = 0, tlift = 0, troll = 0;
       if (e.variant === V_ARCHER) { tla = -0.75; }
-      if (e.variant === V_LUNGE) { tra = -0.9; trw = -0.35; }
+      if (e.variant === V_LUNGE) { tra = -0.75; trw = -0.3; tlean = 0.3; }
       switch (e.state) {
         case 'rise': {
           e.rise = smooth(0, 1.1, e.t);
@@ -178,11 +231,18 @@ export function createEnemies(game, maxAlive) {
         case 'windup': {
           const k = clamp(e.t / d.windup, 0, 1);
           turn = e.variant === V_LUNGE ? 3.0 : 3.6;
-          if (e.variant === V_MELEE) { tra = lerp(-0.35, 2.55, easeOut(k)); trw = -0.42; ttw = -0.55 * k; tlean = lerp(0.14, -0.12, k); mvx = -Math.sin(e.yaw) * 0.35; mvz = -Math.cos(e.yaw) * 0.35; }
-          else if (e.variant === V_LUNGE) { tra = -1.5; trw = -0.08; tlean = lerp(0.14, -0.22, k); ttw = 0.35 * k; }
-          else { tla = -1.52; tra = lerp(-0.5, -1.25, k); tlean = -0.05; }
+          // rear back: the shade rises and arches away, blade raised high behind, claws reaching out
+          if (e.variant === V_MELEE) {
+            const r = easeOut(Math.min(1, k * 1.4));
+            tra = lerp(-0.22, 2.7, r); trw = -0.3; tla = lerp(-0.18, -1.15, r); ttw = -0.6 * r; tlean = lerp(0.24, -0.42, r); tlift = 0.28 * r; troll = -0.75 * r;
+            mvx = -Math.sin(e.yaw) * 0.45; mvz = -Math.cos(e.yaw) * 0.45;
+          } else if (e.variant === V_LUNGE) {
+            // coil: sink low and crouch over the glaive, drawn back along the body
+            const r = easeOut(Math.min(1, k * 1.3));
+            tra = lerp(-0.75, 0.75, r); trw = lerp(-0.3, -1.9, r); tla = lerp(-0.18, -0.9, r); tlean = lerp(0.3, 0.62, r); ttw = 0.55 * r; tlift = -0.16 * r;
+          } else { tla = -1.52; tra = lerp(-0.5, -1.25, k); tlean = lerp(0.24, -0.18, k); tlift = 0.12 * k; }
           if (e.t >= d.windup) {
-            e.state = 'strike'; e.t = 0;
+            e.state = 'strike'; e.t = 0; e.trail0 = e.ra; e.trailA = 1; e.sx = e.x; e.sz = e.z;
             if (e.variant === V_ARCHER) fireBolt(e);
             else game.audio?.play('enemySwing');
           }
@@ -192,7 +252,7 @@ export function createEnemies(game, maxAlive) {
           turn = 0;
           if (e.variant === V_MELEE) {
             const k = clamp(e.t / 0.2, 0, 1);
-            tra = lerp(2.55, -1.2, easeOut(Math.min(1, k * 1.5))); ttw = lerp(-0.55, 0.5, k); tlean = 0.38 * k;
+            tra = lerp(2.7, -1.3, easeOut(Math.min(1, k * 1.5))); ttw = lerp(-0.6, 0.55, k); tlean = lerp(-0.42, 0.55, Math.min(1, k * 1.6)); tla = 0.4 * k; tlift = 0.28 * (1 - k); troll = -0.75;
             const sp = 3.2 * (1 - k); mvx = Math.sin(e.yaw) * sp; mvz = Math.cos(e.yaw) * sp;
             if (!e.struck && e.t > 0.07) {
               e.struck = true;
@@ -201,7 +261,7 @@ export function createEnemies(game, maxAlive) {
             }
             if (e.t > 0.22) { e.state = 'recover'; e.t = 0; }
           } else if (e.variant === V_LUNGE) {
-            tra = -1.55; trw = -0.05; tlean = 0.5;
+            tra = -1.55; trw = -0.05; tlean = 0.6; tla = 0.5; ttw = 0.2;
             const sp = 9.5 * (1 - smooth(0.25, 0.42, e.t)); mvx = Math.sin(e.yaw) * sp; mvz = Math.cos(e.yaw) * sp;
             if (!e.struck && dist < 1.25 && Math.abs(p.y - e.y) < 1.5) { e.struck = true; game.hurtPlayer(d.dmg * e.dmgMul, e.x, e.z); }
             if (e.t > 0.42) { e.state = 'recover'; e.t = 0; }
@@ -213,7 +273,7 @@ export function createEnemies(game, maxAlive) {
         }
         case 'recover': {
           turn = 2.5;
-          tlean = 0.3 * (1 - e.t / 0.7);
+          tlean = 0.24 + 0.36 * (1 - Math.min(1, e.t / 0.7)); tra = e.variant === V_MELEE ? -1.0 : tra;
           if (e.t > (e.variant === V_LUNGE ? 0.95 : 0.7)) {
             releaseToken(e);
             e.state = 'circle'; e.t = 0; e.attackCd = (e.variant === V_MELEE ? 1.6 : 2.6) + game.rng() * 1.8;
@@ -225,7 +285,7 @@ export function createEnemies(game, maxAlive) {
           const k = 1 - clamp(e.t / e.staggerDur, 0, 1);
           // recoil: snap back hard, arms thrown, then settle
           const kk = k * k * (3 - 2 * k);
-          tlean = -0.8 * kk; tra = -0.35 + 1.2 * kk; tla = -0.28 + 0.9 * kk; ttw = 0.4 * kk * (e.seed > 0.5 ? 1 : -1);
+          tlean = -0.95 * kk; tra = -0.2 + 1.3 * kk; tla = -0.18 + 1.1 * kk; ttw = 0.75 * kk * e.hitSide; tlift = 0.08 * kk;
           if (e.t > e.staggerDur) { e.state = 'circle'; e.t = 0; e.attackCd = Math.max(e.attackCd, 0.5); }
           break;
         }
@@ -233,11 +293,12 @@ export function createEnemies(game, maxAlive) {
           turn = 0;
           const k = clamp(e.t / 1.05, 0, 1);
           e.dissolve = smooth(0.05, 1, k);
-          tlean = -0.25 - 0.3 * k; tra = 0.6; tla = 0.4;
+          tlean = -0.3 - 0.45 * k; tra = 0.8; tla = 0.6; ttw = 0.5 * e.hitSide * k;
           e.y -= dt * 0.35 * k;
           if (game.rng() < dt * 40 * (1 - k * 0.6)) {
             const a = game.rng() * 6.283, r = game.rng() * 0.35, h = game.rng() * 1.6;
             fx.spawn(e.x + Math.cos(a) * r, e.y + h, e.z + Math.sin(a) * r, Math.cos(a) * 0.3, 0.6 + game.rng() * 0.9, Math.sin(a) * 0.3, 1.2 + game.rng() * 0.8, 0.05 + game.rng() * 0.04, 0.05, 0.045, 0.045, 0.9, 2, -0.15, 0.8);
+            if (game.rng() < 0.5) fx.spawn(e.x + Math.cos(a) * r, e.y + FLOAT + h, e.z + Math.sin(a) * r, Math.cos(a) * 0.25, 0.7 + game.rng() * 0.8, Math.sin(a) * 0.25, 1.1 + game.rng() * 0.7, 0.24 + game.rng() * 0.2, 0.012, 0.009, 0.013, 0.7, 1, -0.2, 1.0, 1.2);
             if (game.rng() < 0.45) fx.spawn(e.x + Math.cos(a) * r, e.y + h, e.z + Math.sin(a) * r, (game.rng() - 0.5), 0.8 + game.rng() * 1.5, (game.rng() - 0.5), 0.6 + game.rng() * 0.6, 0.06, 2.4, 0.55, 0.12, 1, 0, -0.4, 1.0);
           }
           if (e.t > 1.1) { e.alive = false; e.state = 'none'; continue; }
@@ -246,7 +307,8 @@ export function createEnemies(game, maxAlive) {
       }
       const pr = e.state === 'strike' ? 34 : e.state === 'windup' ? 11 : 13;
       e.ra = damp(e.ra, tra, pr, dt); e.rw = damp(e.rw, trw, pr, dt); e.la = damp(e.la, tla, 12, dt);
-      e.lean = damp(e.lean, tlean, e.state === 'stagger' ? 24 : 10, dt); e.twist = damp(e.twist, ttw, pr, dt);
+      e.lean = damp(e.lean, tlean, e.state === 'stagger' ? 26 : e.state === 'strike' ? 22 : 10, dt); e.twist = damp(e.twist, ttw, e.state === 'stagger' ? 26 : pr, dt);
+      e.lift = damp(e.lift, tlift, 9, dt); e.roll = damp(e.roll, troll, e.state === 'strike' ? 30 : 8, dt);
       // facing
       if (turn > 0) e.yaw += clamp(wrap(toYaw - e.yaw), -turn * dt, turn * dt);
       // knockback (decays fast)
@@ -279,6 +341,7 @@ export function createEnemies(game, maxAlive) {
     let n = 0;
     grass.length = 0;
     const deco = game.fx.decals;
+    trail.begin();
     for (const e of list) {
       if (!e.alive) continue;
       const g = game.heightAt(e.x, e.z);
@@ -292,13 +355,27 @@ export function createEnemies(game, maxAlive) {
       e.glint = damp(e.glint, 0, 10, dt);
       const tgt = e.state === 'windup' ? clamp(e.t / e.def.windup, 0, 1) : e.state === 'strike' && e.variant !== V_ARCHER ? 1 - clamp(e.t / 0.2, 0, 1) : 0;
       e.glint = Math.max(e.glint, tgt);
+      if (dt > 1e-5) {
+        const fwd = ((e.x - e.lx) * Math.sin(e.yaw) + (e.z - e.lz) * Math.cos(e.yaw)) / dt;
+        e.spd = damp(e.spd, clamp(fwd / 3, -0.5, 2.2), 6, dt);
+      }
       q.setFromAxisAngle(up, e.yaw);
       sc.setScalar(e.scale);
-      pv.set(e.x, e.y, e.z);
+      pv.set(e.x, e.y + (FLOAT + e.lift) * e.rise, e.z);
       m4.compose(pv, q, sc);
       mesh.setMatrixAt(n, m4);
-      aSt.array[n * 4] = e.dissolve; aSt.array[n * 4 + 1] = e.flash; aSt.array[n * 4 + 2] = e.glint; aSt.array[n * 4 + 3] = 0;
-      aMisc.array[n * 4] = e.seed; aMisc.array[n * 4 + 1] = e.variant; aMisc.array[n * 4 + 2] = e.twist; aMisc.array[n * 4 + 3] = e.def.blade;
+      aSt.array[n * 4] = e.dissolve; aSt.array[n * 4 + 1] = e.flash; aSt.array[n * 4 + 2] = e.glint; aSt.array[n * 4 + 3] = e.roll;
+      aMisc.array[n * 4] = e.seed; aMisc.array[n * 4 + 1] = e.variant + 3 * e.look; aMisc.array[n * 4 + 2] = e.twist; aMisc.array[n * 4 + 3] = e.spd;
+      // red-orange attack trail: the blade's arc on a chop, a streak behind a glaive lunge
+      if (e.trailA > 0.01 && e.variant !== V_ARCHER && e.state !== 'dying') {
+        if (e.variant === V_MELEE) trail.add(m4, e.trail0, e.ra, e.trailA, 0, e.lean, e.twist, e.def.blade, e.roll);
+        else trail.add(m4, Math.min(3.6, Math.hypot(e.x - e.sx, e.z - e.sz)), 0, e.trailA, 1, e.lean, e.twist, e.def.blade);
+      }
+      if (e.state !== 'strike') e.trailA = Math.max(0, e.trailA - dt * 5.5);
+      else if (e.variant !== V_ARCHER && dt > 0) {
+        const tp = bladeTip(e);
+        for (let k = 0; k < 3; k++) fx.spawn(tp.x + (game.rng() - 0.5) * 0.1, tp.y + (game.rng() - 0.5) * 0.1, tp.z + (game.rng() - 0.5) * 0.1, (game.rng() - 0.5) * 0.6, 0.3, (game.rng() - 0.5) * 0.6, 0.22 + game.rng() * 0.1, 0.1 + game.rng() * 0.06, 3.2, 0.5, 0.1, 1, 0, 0, 2, -0.6);
+      }
       aPose.array[n * 4] = e.ra; aPose.array[n * 4 + 1] = e.rw; aPose.array[n * 4 + 2] = e.la; aPose.array[n * 4 + 3] = e.lean;
       n++;
       if (deco && e.state !== 'dying') deco.add(e.x, g + 0.05, e.z, 0.85 * e.rise, 0, 0, 0, 0, 0.55 * e.rise);
@@ -318,18 +395,19 @@ export function createEnemies(game, maxAlive) {
       // trailing smoke from the hem, sparks from the eye during wind-up
       e.smokeT -= dt;
       if (e.smokeT <= 0 && e.state !== 'dying') {
-        e.smokeT = 0.1 + game.rng() * 0.08;
+        e.smokeT = 0.07 + game.rng() * 0.06;
         const a = game.rng() * 6.283;
-        fx.spawn(e.x + Math.cos(a) * 0.3, e.y + 0.15 + game.rng() * 0.3, e.z + Math.sin(a) * 0.3, Math.cos(a) * 0.2 - (e.x - e.lx) * 2, 0.35 + game.rng() * 0.3, Math.sin(a) * 0.2 - (e.z - e.lz) * 2, 0.8 + game.rng() * 0.5, 0.2 + game.rng() * 0.14, 0.012, 0.01, 0.015, 0.3, 1, -0.05, 0.6, 1.0);
+        fx.spawn(e.x + Math.cos(a) * 0.3, e.y + FLOAT * e.rise + 0.1 + game.rng() * 0.35, e.z + Math.sin(a) * 0.3, Math.cos(a) * 0.2 - (e.x - e.lx) * 2, 0.35 + game.rng() * 0.3, Math.sin(a) * 0.2 - (e.z - e.lz) * 2, 0.8 + game.rng() * 0.5, 0.2 + game.rng() * 0.14, 0.012, 0.01, 0.015, 0.3, 1, -0.05, 0.6, 1.0);
         if (game.rng() < 0.3) fx.spawn(e.x + Math.cos(a) * 0.25, e.y + 0.3 + game.rng() * 0.8, e.z + Math.sin(a) * 0.25, 0, 0.5 + game.rng() * 0.5, 0, 0.9, 0.035, 1.8, 0.35, 0.08, 0.9, 0, -0.2, 0.3);
       }
       if (e.state === 'windup' && game.rng() < dt * 18) {
         const ex = e.x + Math.sin(e.yaw) * 0.16 * e.scale, ez = e.z + Math.cos(e.yaw) * 0.16 * e.scale;
-        fx.spawn(ex, e.y + 1.62 * e.scale, ez, 0, 0.15, 0, 0.16, 0.12 + e.glint * 0.12, 2.6, 0.35, 0.1, 0.9, 0, 0, 0, -0.5);
+        fx.spawn(ex, e.y + FLOAT + e.lift + 1.87 * e.scale, ez, 0, 0.15, 0, 0.16, 0.12 + e.glint * 0.12, 2.6, 0.35, 0.1, 0.9, 0, 0, 0, -0.5);
       }
       e.lx = e.x; e.lz = e.z;
     }
     mesh.count = n; mesh.visible = n > 0;
+    trail.end();
     mesh.instanceMatrix.needsUpdate = true; aPose.needsUpdate = aSt.needsUpdate = aMisc.needsUpdate = true;
     mat.uniforms.uTime.value = t;
     api.aliveCount = aliveCount;

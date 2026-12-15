@@ -335,11 +335,16 @@ export function createCombat(game) {
     // finisher executes staggered / weakened wraiths outright
     if (A.fin && !st.finPower) dmg *= 0.5;
     else if (A.fin && (e.hp <= e.maxHp * EXEC_HP || e.state === 'stagger')) dmg = Math.max(dmg, e.hp + 1);
-    if (!game.enemies.damage(e, dmg, player.position.x, player.position.z, A.knock, stage >= 2)) return false;
+    // knockback follows the blade: half pushed away, half carried along the sweep
+    const pp = player.position, ha = Math.atan2(e.x - pp.x, e.z - pp.z);
+    const arc = st.atk >= 0 ? ARC[st.atk] : ARC[0], sg = A.fin ? 0 : (arc.p1 >= arc.p0 ? 1 : -1);
+    const kdx = Math.sin(ha) + sg * Math.cos(ha) * 0.8, kdz = Math.cos(ha) - sg * Math.sin(ha) * 0.8;
+    if (!game.enemies.damage(e, dmg, pp.x, pp.z, A.knock, stage >= 2, false, kdx, kdz)) return false;
     if (A.fin) { st.finLanded = true; if (e.hp <= 0) game.events.emit('player:execute', { enemy: e }); }
-    const hx = lerp(player.position.x, e.x, 0.75), hz = lerp(player.position.z, e.z, 0.75), hy = e.y + 1.1;
+    const hx = lerp(pp.x, e.x, 0.72), hz = lerp(pp.z, e.z, 0.72), hy = e.y + 1.35 * (e.scale || 1);
     hitFx(hx, hy, hz, stage >= 2, c);
-    game.ui?.damageNumber(e.x, e.y + 1.3 * (e.scale || 1), e.z, dmg, c || !!A.fin, false, e, stage >= 2);
+    // the number pops out of the point of impact and rides with the struck wraith
+    game.ui?.damageNumber(hx, hy + 0.12, hz, dmg, c || !!A.fin, false, e, stage >= 2);
     landHit(A, stage, hx, hy, hz);
     return true;
   }
@@ -393,7 +398,7 @@ export function createCombat(game) {
     for (const e of game.enemies.list) {
       if (!e.alive || e.state === 'dying' || e.swingHit === st.swingId) continue;
       let ok = false;
-      if (useSocket) ok = socketTouches(e.x, e.y + 0.3, e.y + 1.7, e.z, e.radius + 0.12) || (window === 'mid' && arcTouches(A, e.x, e.z, e.radius, A.fin ? 1 : 0.85));
+      if (useSocket) ok = socketTouches(e.x, e.y + 0.35, e.y + 1.95, e.z, e.radius + 0.12) || (window === 'mid' && arcTouches(A, e.x, e.z, e.radius, A.fin ? 1 : 0.85));
       else ok = arcTouches(A, e.x, e.z, e.radius);
       if (ok) { e.swingHit = st.swingId; hitEnemy(e, A, stage); }
     }
