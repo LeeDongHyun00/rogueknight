@@ -273,7 +273,7 @@ export function detectStances(h, y, minFrames = DET.minFrames) {
 // |d4| = 6J (J >= 0.25 cm caught against a quiet neighbourhood), a 2-frame crossfade snap S gives |d4| = S, a one-sided
 // velocity break V (e.g. an instant foot plant) gives 2V. Each event is labelled from the back-and-forth part of the
 // acceleration  c = max_k=1,2 (|a[t]| + |a[t+k]| - |a[t] + a[t+k]|)/2  (= J for a jump, S/2 for a snap, ~0 for a
-// one-sided break): 'pop' when c >= 1 cm, else 'kink'. Both count as failures; the split is reported.
+// one-sided break): 'pop' when c >= 1 cm, else 'kink'. Pops and jitter fail; kinks are reported only (lead decision).
 // Rotation: world rotation step r[t] = q[t] q[t-1]^-1, flagged when |r[t]| > 35 deg AND it differs from a neighbouring
 // step by > 17.5 deg (|r[t] r[t-1]^-1| or |r[t+1] r[t]^-1|), so a steady fast spin is not a jump.
 function qmulConj(Q, a, B, b) { // returns quaternion Q[a] * conj(B[b]) as [x,y,z,w]
@@ -522,10 +522,12 @@ function analyze(frames, meta, timeline) {
     perSegment: timeline.filter((s) => s.measure).map((s) => {
       const ev = popEvents.filter((e) => e.seg === s.name), rj = rot.filter((r) => r.seg === s.name);
       return { seg: s.name, rawOverPct: r2((100 * (overSeg[s.name]?.over || 0)) / Math.max(1, overSeg[s.name]?.total || 0), 2), events: ev.length, pop: ev.filter((e) => e.kind === 'pop').length, kink: ev.filter((e) => e.kind === 'kink').length, jitter: ev.filter((e) => e.kind === 'jitter').length,
-        worstPop: ev.length ? `${ev[0].kind} ${ev[0].region}:${ev[0].worstBone} ${ev[0].maxCm}@${ev[0].atT}s` : '', rotJumps: rj.length, result: pf(!ev.length && !rj.length) };
+        worstPop: ev.length ? `${ev[0].kind} ${ev[0].region}:${ev[0].worstBone} ${ev[0].maxCm}@${ev[0].atT}s` : '', rotJumps: rj.length, result: pf(!ev.some((e) => e.kind !== 'kink') && !rj.length) };
     }),
   };
-  pop.pass = popEvents.length === 0 && rot.length === 0;
+  // Lead decision (phase 3): one-sided velocity breaks ('kink', mostly foot plants) are reported but do not fail;
+  // pops (out-and-back), jitter and rotation jumps fail.
+  pop.pass = !popEvents.some((e) => e.kind !== 'kink') && rot.length === 0;
 
   // ---------- (d) secondary motion
   const groups = {
