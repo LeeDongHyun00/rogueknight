@@ -3,6 +3,7 @@
 // Deterministic: advances only by dt passed to update(); local seeded RNG for decisions.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createBossVfx } from './vfx.js';
 import { makeBossUniforms, patchBossMaterials, getBossEnv } from './materials.js';
 
@@ -32,7 +33,7 @@ export async function createBoss(ctx, { world, player, events } = {}) {
   const arena = world?.arena || { center: new THREE.Vector3(0, 0, 0), radius: 24 };
   const heightAt = typeof world?.heightAt === 'function' ? (x, z) => world.heightAt(x, z) : () => arena.center.y || 0;
   const url = ctx.params?.get?.('bossUrl') || `${import.meta.env?.BASE_URL || '/'}assets/boss.glb`;
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);   // geometry is EXT_meshopt_compression
   const rnd = mulberry(0xec11b5e);
 
   // ------------------------------------------------------------------ model
