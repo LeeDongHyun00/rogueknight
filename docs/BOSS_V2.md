@@ -63,10 +63,23 @@ loses its weight and collapses, and a single magpie flies out of it. Foreshadow 
    Death), plus a magpie release in Death. Export `.glb` (≤90k tris lowpoly, ≤6 MB first target; budget revisited if the look needs it, with perf measured).
    Then the in-game blind A/B against v1 (boss_fight, victory and the boss preview views), smoke 58/58, contract unchanged.
 
-## Design directions for the clay gate
-- **A — 봉인갑주 (Sealed Armor):** armor-dominant. A massive blue-black plate-and-lamellar guardian. Magpie feathers push out
-  through the plate seams and gorget. The helm is a closed beaked visor with a jade slit. Gilded-metal magpie wings and a black-sun ring halo on the back.
-- **B — 까치 신관 (Magpie Hierophant):** silhouette closest to the new concept. A tall slender figure in layered robes over a
-  blue-black lamellar cuirass (찰갑) and a sculpted breastplate. A beaked white mask-helm, ring halo, bells and cords. A long iridescent tail, white scapular feathers.
-- **C — 갑익 혼합체 (Plated Chimera):** armor fused with bird anatomy. Digitigrade armored legs with talons. Lamellar scales that
-  turn into real feathers. Articulated wings of metal primaries and real feather coverts. A crested beaked helm.
+## Design directions for the clay gate (revised: owner feedback "the mockups look like the previous boss")
+The boss **is the character in `user_boss_magpie_concept.webp`**, not an armored winged guardian like v1.
+- **Required identity for every design:**
+  - a tall, slender magpie deity in a white beaked mask, with a plum-blossom hairpin, bells and red cords;
+  - a black feathered neck and body, with a white scapular feather mantle;
+  - a black outer robe with gold-embroidered borders, over an ivory pleated under-robe, with crimson sheer sashes and tassels;
+  - long black clawed hands with gold talons, and bird legs with talons;
+  - a long iridescent tail on the ground;
+  - a thin gold ring halo framing a black-sun disc.
+- **v1 keywords, reinterpreted:**
+  - black sun = the halo disc;
+  - gold = the embroidery, the ring and the talons;
+  - blue-black = the iridescent feathers and the lacquered fittings;
+  - crimson = the sashes.
+- **Armor:** an accent only. No plated knight body and no fan of gold-feather wings.
+- **The three variations:**
+  - **A, faithful:** the closest 3D translation of the concept image.
+  - **B, ceremonial guardian:** the "sealed" story told through ritual fittings: a lacquered lamellar cuirass or gorget showing under the open robe, plus bracers and a breast ornament. Still robe-dominant.
+  - **C, creature:** the bird shows through. Sleeves and outer robe become real wing feathers, with more plumage and exposed scaled legs.
+- **Death:** the robe and mask collapse into an empty husk, and a living magpie flies out, as in the concept.
