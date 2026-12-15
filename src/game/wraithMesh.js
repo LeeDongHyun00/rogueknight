@@ -309,7 +309,7 @@ export function createWraithMaterial(THREE) {
           vec3 base = vec3(0.11, 0.008, 0.014) * (0.45 + 0.9 * n);
           col = base * (0.4 + ndl * 1.2) + vec3(0.6, 0.05, 0.02) * rimHi * 0.3;
           col *= lowShade;
-          col += vec3(1.3, 0.2, 0.04) * smoothstep(0.64, 0.8, rip0) * (1.0 - smoothstep(0.1, 1.0, vRest.y)) * 0.45;  // smouldering ends
+          col += vec3(1.1, 0.16, 0.03) * smoothstep(0.7, 0.8, rip0) * (1.0 - smoothstep(0.1, 0.8, vRest.y)) * 0.16;  // smouldering ends
         } else {
           // the shade itself: near-black smoke with a thin ember ink-edge so it separates from the barley
           vec3 base = vec3(0.007, 0.006, 0.009) * (0.55 + 0.9 * n);

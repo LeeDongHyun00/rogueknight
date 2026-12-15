@@ -81,7 +81,7 @@ export const gameScenarios = {
       prep(g, 5);
       staged.length = 0;
       place(g, 0, 0.05, 2.1);
-      stage(place(g, 0, 1.25, 3.0, { strafe: 1 }), 1.12);   // rears back during the 3rd hit, chops at 1.7
+      stage(place(g, 0, 0.9, 3.3, { strafe: 1 }), 1.12);   // rears back during the 3rd hit, chops at 1.7
       stage(place(g, 0, -1.05, 3.0), 0.78);                  // deep in its wind-up at 1.24
       place(g, 1, 2.6, 4.5);
       stage(place(g, 2, -0.35, 9.0), 1.0);
