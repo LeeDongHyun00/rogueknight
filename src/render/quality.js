@@ -1,5 +1,5 @@
 // Quality tiers (RENDER track). See docs/CONTRACTS.md.
-//   high — desktop: GTAO, SMAA, 2-pass god rays, 6-mip bloom, camera motion blur, CA, grain
+//   high — desktop: 4x MSAA + alpha-to-coverage, 12-tap soft shadows, GTAO, SMAA, 2-pass god rays, 6-mip bloom, camera motion blur, CA, grain
 //   med  — phones/tablets: FXAA, 1-pass god rays, 5-mip bloom from quarter res, grain; no AO/MB/CA
 //   low  — weak devices: FXAA, cheap rays + bloom, 0.8 render scale, no grain
 // URL overrides:
@@ -17,6 +17,7 @@ const TIERS = {
       godRays: true, raySamples: 16, rayDiv: 2,
       aa: 'smaa', motionBlur: true, mbSamples: 8,
       grain: true, chromatic: true, vignette: true, dof: false, integrate: true,
+      msaa: 4, shadowTaps: 12, shadowSoft: 1.5,
     },
   },
   med: {
@@ -27,6 +28,7 @@ const TIERS = {
       godRays: true, raySamples: 10, rayDiv: 4,
       aa: 'fxaa', motionBlur: false, mbSamples: 6,
       grain: true, chromatic: false, vignette: true, dof: false, integrate: true,
+      msaa: 0, shadowTaps: 5, shadowSoft: 1,
     },
   },
   low: {
@@ -37,6 +39,7 @@ const TIERS = {
       godRays: true, raySamples: 8, rayDiv: 4,
       aa: 'fxaa', motionBlur: false, mbSamples: 6,
       grain: false, chromatic: false, vignette: true, dof: false, integrate: true,
+      msaa: 0, shadowTaps: 5, shadowSoft: 1,
     },
   },
 };

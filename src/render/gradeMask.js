@@ -2,8 +2,9 @@
 // the post composite can keep the scene-integration grade (field desaturation, night darkening,
 // haze, contact shadows) off hero subjects.
 //
-//   alpha 1.0  graded scene (default for every opaque material)
-//   alpha 0.5  GRADE_EXEMPT: untouched by the scene grade (the boss: its gold must read bright)
+//   alpha >= 0.75  graded scene (default for every opaque material; alpha-to-coverage edges of
+//                  barley resolve to >= 0.75 under 4x MSAA, so they stay graded)
+//   alpha 0.375 GRADE_EXEMPT: untouched by the scene grade (the boss: its gold must read bright)
 //   alpha 0.0  GRADE_HERO:   exempt + hero lift (the knight; written by heroLight.js)
 //
 // export function markGradeExempt(object3D, { level } = {}) -> number of materials patched
@@ -13,10 +14,10 @@
 // Cost: one extra instruction in the patched fragment shaders; no passes, no draw calls.
 
 export const GRADE_HERO = 0.0;
-export const GRADE_EXEMPT = 0.5;
+export const GRADE_EXEMPT = 0.375;
 
 export function patchGradeMaterial(m, level = GRADE_EXEMPT) {
-  if (!m || m.transparent || m.alphaToCoverage || m.isShaderMaterial || m.isRawShaderMaterial) return false;
+  if (!m || m.transparent || m.alphaToCoverage || m.userData.a2c || m.isShaderMaterial || m.isRawShaderMaterial) return false;
   if (m.userData.gradeMask !== undefined) return false;
   m.userData.gradeMask = level;
   const prevCompile = m.onBeforeCompile;

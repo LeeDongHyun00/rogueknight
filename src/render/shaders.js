@@ -280,6 +280,7 @@ void main() {
   col = texture2D(tScene, vUv).rgb;
 #endif
   col = clamp(col, 0.0, 512.0);  // NaN / inf guard for half-float input
+  float gradeSoft = 0.0;          // grade-exempt non-hero subjects (the boss): see SCENE_INTEGRATION
 
 #if USE_AO
   float ao = texture2D(tAO, vUv).r;
@@ -287,10 +288,12 @@ void main() {
 #endif
 #if SCENE_INTEGRATION
   {
-    // grade mask in the scene target alpha (see gradeMask.js): 1 graded, 0.5 exempt (boss), 0 hero
+    // grade mask in the scene target alpha (see gradeMask.js): >=0.75 graded, 0.375 exempt (boss),
+    // 0 hero. Alpha-to-coverage barley edges resolve to >= 0.75 under MSAA and stay graded.
     float ga = clamp(texture2D(tScene, vUv).a, 0.0, 1.0);
-    float hero = clamp(1.0 - 2.0 * ga, 0.0, 1.0);
-    float exempt = clamp(2.0 - 2.0 * ga, 0.0, 1.0);
+    float hero = 1.0 - smoothstep(0.08, 0.3, ga);
+    float exempt = 1.0 - smoothstep(0.5, 0.72, ga);
+    gradeSoft = exempt * (1.0 - hero);
     float sd = texture2D(tDepth, vUv).r;
     float sky = step(0.99999, sd);
     float dist = viewDist(sd, cameraNear, cameraFar);
@@ -378,11 +381,15 @@ void main() {
   // cool emissives (jade visor) stay out of the amber highlight tint
   float cool = clamp((col.g + col.b) * 0.5 - col.r, 0.0, 1.0);
   float hw = smoothstep(0.45, 0.95, L) * (1.0 - smoothstep(0.05, 0.25, cool));
-  col *= mix(vec3(1.0), shadowTint, sw * splitStrength);
-  col *= mix(vec3(1.0), highlightTint, hw * splitStrength);
+  // exempt metal (the boss's gold): no cool shadow tint (blue × gold = muddy bronze) and no extra
+  // amber / saturation push in the highlights (= flat emissive yellow); bright gold rolls toward a
+  // pale gleam instead
+  col *= mix(vec3(1.0), shadowTint, sw * splitStrength * (1.0 - 0.75 * gradeSoft));
+  col *= mix(vec3(1.0), highlightTint, hw * splitStrength * (1.0 - 0.6 * gradeSoft));
   // saturation (rolled off in highlights so the sky glow does not neon)
   L = luma(col);
   float sat = mix(saturation, highlightSat, smoothstep(0.6, 1.0, L));
+  sat = mix(sat, mix(1.0, 0.82, smoothstep(0.55, 0.95, L)), gradeSoft);
   col = mix(vec3(L), col, sat);
   // contrast S-curve around mid grey
   col = clamp(col, 0.0, 1.0);

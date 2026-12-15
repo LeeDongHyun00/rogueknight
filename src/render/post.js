@@ -1,6 +1,6 @@
 // Post pipeline (RENDER track). See docs/CONTRACTS.md: createPost(ctx, world) -> { render(dt), setSize(w,h) }.
 //
-//   scene ──► HDR half-float RT (+ depth texture)
+//   scene ──► HDR half-float RT (+ depth texture; 4x MSAA + alpha-to-coverage on high)
 //     ├─► GTAO (half res, depth-reconstructed normals) ─► depth-aware blur ×2          [ao]
 //     ├─► bloom: Karis prefilter ─► 13-tap down chain ─► tent up chain (dual filter)    [bloom]
 //     ├─► god rays: sky/brightness mask around the black sun ─► radial blur ×1–2        [godRays]
@@ -17,6 +17,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOShader, generateMagicSquareNoise } from 'three/addons/shaders/GTAOShader.js';
 import * as S from './shaders.js';
 import { markGradeExempt } from './gradeMask.js';
+import { installShadingAA } from './specAA.js';
 
 const DEFAULT_SETTINGS = {
   exposure: 1.0,
@@ -81,6 +82,8 @@ export function createPost(ctx, world) {
 
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.info.autoReset = false;
+  // global specular AA + soft shadow PCF (patches shader chunks before anything compiles)
+  installShadingAA({ shadowTaps: P.shadowTaps || 5, shadowRadiusScale: P.shadowSoft || 1 });
 
   const halfOk = renderer.capabilities.isWebGL2 !== false &&
     (!!renderer.extensions.get('EXT_color_buffer_float') || !!renderer.extensions.get('EXT_color_buffer_half_float'));
@@ -97,7 +100,11 @@ export function createPost(ctx, world) {
   const depthTex = new THREE.DepthTexture(1, 1);
   depthTex.type = THREE.UnsignedIntType;
   depthTex.format = THREE.DepthFormat;
-  const sceneRT = mkRT(HDR, { depthBuffer: true, depthTexture: depthTex });
+  // MSAA scene target (high tier): resolves sub-pixel geometry (rivets, blade tips) and, with
+  // alpha-to-coverage on alpha-tested materials, the barley card edges. Depth is resolved too.
+  const maxSamples = renderer.capabilities.maxSamples || 0;
+  const msaa = halfOk && renderer.capabilities.isWebGL2 !== false ? Math.min(P.msaa | 0, maxSamples) : 0;
+  const sceneRT = mkRT(HDR, { depthBuffer: true, depthTexture: depthTex, samples: msaa });
   sceneRT.texture.name = 'post.scene';
   const ldrA = mkRT(THREE.UnsignedByteType);
   const ldrB = mkRT(THREE.UnsignedByteType);
@@ -307,7 +314,7 @@ export function createPost(ctx, world) {
   const pass = (m, target) => { quad.material = m; renderer.setRenderTarget(target); quad.render(renderer); };
   const setV3 = (u, a) => u.value.set(a[0], a[1], a[2]);
 
-  const stats = { scale, sceneCalls: 0, sceneTris: 0, postCalls: 0, tier: quality.tier, fx };
+  const stats = { scale, sceneCalls: 0, sceneTris: 0, postCalls: 0, tier: quality.tier, fx, msaa };
   ctx.renderStats = stats;
 
   // Grade-exempt subjects: the boss (gold wings / trim must stay bright against the dark sky) is
@@ -322,10 +329,39 @@ export function createPost(ctx, world) {
     if (root !== exemptRoot || (++exemptTick % 120) === 0) { exemptRoot = root; markGradeExempt(root); }
   }
 
+  // Alpha-to-coverage for alpha-tested opaque materials (barley cards, foliage) when MSAA is on:
+  // smooth card edges instead of alpha-test stair steps. Materials carrying a grade mask (knight,
+  // boss) are skipped: their alpha output is the mask. Re-scanned now and then for new materials.
+  let a2cTick = 0;
+  const a2cSeen = new WeakSet();
+  function applyA2C() {
+    if (!msaa || (a2cTick++ % 240) !== 0) return;
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (a2cSeen.has(m)) continue;
+        a2cSeen.add(m);
+        if (!(m.alphaTest > 0) || m.transparent || m.alphaToCoverage || m.isShaderMaterial || m.isRawShaderMaterial) continue;
+        if (m.userData.gradeMask !== undefined) continue;
+        m.alphaToCoverage = true; m.userData.a2c = true; m.needsUpdate = true;
+        // materials that replace three's alpha test with their own hard discard (the barley) get
+        // the same coverage ramp three uses for alpha-to-coverage, so their edges resolve too
+        const prevCompile = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+        m.onBeforeCompile = function (sh, r) {
+          if (prevCompile) prevCompile.call(this, sh, r);
+          sh.fragmentShader = sh.fragmentShader.replace(/if\s*\(\s*diffuseColor\.a\s*<\s*([0-9.]+)\s*\)\s*discard;/g,
+            (_, t) => `{ float a2cW = max(fwidth(diffuseColor.a), 1e-4); diffuseColor.a = smoothstep(${t} - 0.5 * a2cW, ${t} + 0.5 * a2cW, diffuseColor.a); if (diffuseColor.a <= 0.0) discard; }`);
+        };
+        m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|a2c'; };
+      }
+    });
+  }
+
   function render(dt) {
     renderer.info.reset();
     updateDynRes();
     autoExempt();
+    applyA2C();
     const s = settings;
     const prevTarget = renderer.getRenderTarget();
 
