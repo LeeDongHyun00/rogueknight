@@ -30,10 +30,10 @@ const seq = (pre, n, end) => [...Array.from({ length: n }, (_, i) => `${pre}${St
 const CHAIN_DEFS = [
   // heavy wool cape: first link pinned to the shoulders (kinematic), low drag per mass, strong damping,
   // lift limited against world-down (no flags/balloon), bend limit between links (no kinks)
-  ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.35, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
+  ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.6, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
   // horsehair tail: softer than the cloth so it lags and streams behind, whips on turns and swings;
   // the bend between links is limited relative to the authored arc (no folding back on itself / flips)
-  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 24, drag: 2.4, grav: 0.85, wind: 0.7, maxAngle: 0.85, damping: 0.95, maxBendRel: 0.6, follow: 0.55 },
+  { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 34, drag: 2.4, grav: 0.3, wind: 0.7, maxAngle: 0.85, damping: 0.95, maxBendRel: 0.6, follow: 0.55 },
   ...['FL', 'FR', 'L', 'R', 'BL', 'BR', 'B'].map((c) => ({ id: 'skirt' + c, group: 'skirt', names: seq(`skirt_${c}_`, 2, `skirt_${c}_end`), stiff: 42, drag: 0.8, grav: 0.5, wind: 0.25, maxAngle: 0.55, damping: 0.955 })),
   { id: 'tassel', group: 'tassel', names: seq('tassel_', 2, 'tassel_end'), stiff: 30, drag: 1.0, grav: 1.0, wind: 0.4, maxAngle: 1.3, damping: 0.97 },
 ];
@@ -108,16 +108,19 @@ export async function createCharacter(ctx) {
       m.shadowSide = THREE.DoubleSide;
     }
     if (m.name === 'M_Plume') {
-      m.color.setRGB(1.05, 1.03, 1.0);
+      m.color.setRGB(0.92, 0.9, 0.87);
       // horsehair is translucent: a faint self-lit floor (through the strand map) keeps it silver-white
       // instead of dull grey when it is backlit by the corona
-      m.emissive.setRGB(0.16, 0.16, 0.155);
+      m.emissive.setRGB(0.07, 0.07, 0.068);
       m.emissiveMap = m.map;
       m.emissiveIntensity = 1.0;
       // hair cards carry volumetric (outward) normals: do not flip them on back faces
-      // alpha-tested hair loses coverage in the smaller mip levels and breaks up into isolated white
-      // specks at game distance: scale the alpha up with the mip level being sampled (and soften the
-      // test edge with fwidth) so a distant lock stays a solid, stable mass
+      // Hair shading for the strand cards:
+      //  - hashed (screen-space dithered) alpha, sharpened to ~1 px: no alpha-to-coverage (the alpha channel
+      //    carries the grade mask downstream) and no partial-coverage dots under MSAA; the alpha is scaled
+      //    with the sampled mip level so distant locks keep their coverage
+      //  - Kajiya-Kay style anisotropic sheen along the strand direction (from the card's UV derivatives)
+      //  - a little forward-scattered translucency when the plume is backlit
       m.onBeforeCompile = (sh) => {
         sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
           THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
@@ -127,13 +130,37 @@ export async function createCharacter(ctx) {
             vec2 tsz = vec2(textureSize(map, 0));
             vec2 dx = dFdx(vMapUv * tsz), dy = dFdy(vMapUv * tsz);
             float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
-            diffuseColor.a *= 1.0 + 0.32 * lod;
+            diffuseColor.a *= 1.0 + 0.16 * lod;
           }
           #endif
           {
-            float aw = max(fwidth(diffuseColor.a), 1e-4);
-            if (diffuseColor.a < alphaTest - 0.5 * aw) discard;
+            float aw = max(fwidth(diffuseColor.a), 1e-3);
+            float cov = clamp((diffuseColor.a - alphaTest) / aw + 0.5, 0.0, 1.0);
+            vec2 fc = floor(gl_FragCoord.xy);
+            float hsh = fract(52.9829189 * fract(0.06711056 * fc.x + 0.00583715 * fc.y));
+            if (cov < 0.999 && cov <= hsh) discard;
           }`);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+          #ifdef USE_MAP
+          {
+            vec3 dp1 = dFdx(-vViewPosition), dp2 = dFdy(-vViewPosition);
+            vec2 du1 = dFdx(vMapUv), du2 = dFdy(vMapUv);
+            float det = du1.x * du2.y - du2.x * du1.y;
+            vec3 Ts = (du1.x * dp2 - du2.x * dp1) * sign(det);
+            if (dot(Ts, Ts) > 1e-12) {
+              vec3 T = normalize(Ts);
+              vec3 V = normalize(vViewPosition);
+              vec3 L = normalize((viewMatrix * vec4(0.35, 0.9, 0.25, 0.0)).xyz);
+              vec3 H = normalize(L + V);
+              float th = dot(T, H);
+              float sheen = pow(max(0.0, 1.0 - th * th), 60.0);
+              float sheen2 = pow(max(0.0, 1.0 - pow(dot(T, normalize(H + 0.25 * T)), 2.0)), 14.0);
+              float back = pow(max(0.0, dot(-V, L)), 3.0);
+              outgoingLight += diffuseColor.rgb * (0.10 * sheen + 0.05 * sheen2) + diffuseColor.rgb * 0.12 * back;
+            }
+          }
+          #endif
+          #include <opaque_fragment>`);
       };
       m.customProgramCacheKey = () => 'knight-plume';
     }
@@ -390,7 +417,10 @@ export async function createCharacter(ctx) {
       for (let i = c.pinned || 1; i < c.n; i++) {
         const p = c.pos[i], q = c.prev[i];
         _v.subVectors(p, q).multiplyScalar(c.damping); // displacement this step (velocity * h)
-        const flutter = 1 + 0.35 * Math.sin(time * 6.1 + i * 1.7 + c.n);
+        // per-chain phase: neighbouring cape columns ripple out of step (the cloth breaks into folds
+        // instead of swaying as one sheet); a slow billow keeps a little life in it at idle
+        if (c.ph === undefined) { c.ph = 0; for (const ch of c.id) c.ph = (c.ph * 31 + ch.charCodeAt(0)) % 997; c.ph *= 0.0173; }
+        const flutter = 1 + 0.35 * Math.sin(time * 6.1 + i * 1.7 + c.ph) + 0.25 * Math.sin(time * 1.3 + c.ph * 2.3 + i * 0.6);
         // acceleration
         _w.copy(gravity).multiplyScalar(c.grav)
           .addScaledVector(_t.subVectors(c.anim[i], p), c.stiff)
