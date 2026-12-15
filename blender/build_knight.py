@@ -275,6 +275,25 @@ def rsl(rect, H, W):
     return (slice(int(round(v0 * H)), int(round(v1 * H))), slice(int(round(u0 * W)), int(round(u1 * W))))
 
 
+def irregular_weave_tone(h, w, p, rng):
+    """Non-repeating tonal variation of a hand-loomed cloth: per-yarn-lot weft tone that drifts along the
+    height, darker / faded warp streaks along the drop, and soft bleached patches. Returns a multiplier ~1."""
+    ys = np.arange(h, dtype=np.float32)
+    weft = value_noise(h, 1, p * 3, rng, 3)[:, 0] - 0.5            # yarn lots: uneven row tone
+    rowj = rng.normal(0, 1, h // p + 2).astype(np.float32)[(ys // p).astype(int)] * 0.05
+    hs = h // 24 + 3
+    small = value_noise(hs, w, p * 2.5, rng, 2) - 0.5                # warp streaks, stretched vertically
+    fy = ys / 24.0
+    i0 = np.floor(fy).astype(int)
+    f = (fy - i0)[:, None]
+    streak = small[i0] * (1 - f) + small[i0 + 1] * f
+    patch = value_noise(h, w, max(60, h // 6), rng, 2)
+    blot = value_noise(h, w, p * 5, rng, 3)                        # isotropic coarse-yarn blotching
+    # mostly isotropic (blotches, patches, per-thread jitter) so no band crosses another: no plaid
+    t = 1 + 0.07 * weft[:, None] + 0.5 * rowj[:, None] + 0.12 * streak + 0.26 * (patch - 0.5) + 0.30 * (blot - 0.5)
+    return np.clip(t, 0.55, 1.4).astype(np.float32)
+
+
 def weave(h, w, p, rng, slub=0.3):
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     sn = value_noise(h, w, max(8, p * 6), rng, 2)
@@ -315,12 +334,15 @@ def build_armor_textures(N=1024):
     scratches = scr.m
 
     # --- blue-black hammered steel (base everywhere first)
-    steel = np.array([0.29, 0.33, 0.44], np.float32)
+    steel = np.array([0.21, 0.24, 0.32], np.float32)
     tarnish = np.array([0.30, 0.235, 0.18], np.float32)
     tm = np.clip((n1 - 0.56) * 2.5, 0, 0.45)[..., None]
     col[:] = steel * (0.82 + 0.36 * n1[..., None] - 0.12 * hammer[..., None]) * (1 - tm) + tarnish * tm
     col += scratches[..., None] * 0.12
-    rough[:] = 0.26 + 0.16 * n1 + 0.14 * hammer - 0.08 * scratches + 0.05 * n2
+    # worn patches: rubbed brighter and smoother; grime in the hammer dents
+    rubbed = np.clip((value_noise(H, W, 45, rng, 3) - 0.55) * 3.0, 0, 1)
+    col *= (1 + 0.35 * rubbed[..., None]) * (1 - 0.18 * hammer[..., None])
+    rough[:] = 0.30 + 0.22 * n1 + 0.16 * hammer - 0.10 * scratches + 0.06 * n2 - 0.10 * rubbed
     metal[:] = 0.72
     hgt[:] = -hammer * 1.0 + n2 * 0.15 - scratches * 0.25
 
@@ -350,12 +372,23 @@ def build_armor_textures(N=1024):
     # --- lamellar plate: gold rim along bottom + top line + lacing holes
     sl = rsl(A_LAMEL, H, W)
     h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+    # one broad gold-lacquered rim along the lower edge only (thin gold frames on every small plate
+    # read as dotted lines that shimmer at a distance); the other edges are worn bright steel, and an
+    # engraved groove runs under the lacing holes
+    ys_, xs_ = np.mgrid[0:h, 0:w].astype(np.float32)
     cv = Canvas(h, w)
-    cv.seg(0, 14, w, 14, 12)
-    cv.seg(0, h - 10, w, h - 10, 4)
-    cv.seg(10, 14, 10, h - 10, 4)
-    cv.seg(w - 10, 14, w - 10, h - 10, 4)
-    paint_gold(cv.m, sl, 0.3, 0.5)
+    cv.seg(0, 15, w, 15, 16)
+    wornrim = np.clip(1.25 - 0.9 * value_noise(h, w, 22, rng, 2), 0, 1)
+    paint_gold(cv.m * wornrim, sl, 0.32, 0.45)
+    ed = np.minimum(np.minimum(xs_, w - 1 - xs_), np.minimum(ys_, h - 1 - ys_))
+    wear = np.clip(1 - ed / 14.0, 0, 1) ** 1.5 * (0.6 + 0.4 * value_noise(h, w, 10, rng, 2)) * (1 - cv.m)
+    col[sl] = col[sl] * (1 + 0.85 * wear[..., None])
+    rough[sl] = rough[sl] - 0.12 * wear
+    hgt[sl] = hgt[sl] - 0.5 * np.clip(1 - ed / 6.0, 0, 1)
+    gr = Canvas(h, w)
+    gr.seg(18, h * 0.62, w - 18, h * 0.62, 3.0)
+    col[sl] = col[sl] * (1 - 0.45 * gr.m[..., None])
+    hgt[sl] = hgt[sl] - 0.7 * gr.m
     holes = Canvas(h, w)
     for x in (w * 0.3, w * 0.7):
         holes.ellipse(x, h * 0.78, 9, 9)
@@ -447,7 +480,10 @@ def build_armor_textures(N=1024):
 
     nrm = height_to_normal(hgt, 1.6)
     orm = np.stack([np.ones_like(rough), np.clip(rough, 0.04, 1), np.clip(metal, 0, 1)], -1)
-    return np.clip(col, 0, 1), orm, nrm
+    return np.clip(col, 0, 1), orm, nrm, hgt
+
+
+CLOTH_EMBOSS = None
 
 
 def build_cloth_textures(N=1024):
@@ -470,42 +506,31 @@ def build_cloth_textures(N=1024):
         metal[sl] = metal[sl] * (1 - mask) + 0.75 * mask
         hgt[sl] = hgt[sl] + mask * 0.9
 
-    # ---------------- cape (512 x 1024): heavy coarse-woven crimson, gold-thread emblem, ragged hem (alpha)
-    # Read at game distance: big low-frequency tone (plaid thread groups, mottling, slubs) on top of
-    # a coarse 6 px yarn weave; the emblem is raised satin-stitched metallic gold with a dark couching
-    # outline so it separates from the red under rim light.
+    # ---------------- cape (512 x 1024): solid deep-crimson fine wool, gold-thread embroidery, ragged hem
+    # The colour is one dyed cloth: no thread-group tone (that read as plaid / flannel). Only very soft,
+    # large-scale dye unevenness, a wear gradient (duller, slightly desaturated and browner toward the
+    # hem) and a fine 3 px twill weave in the normal / roughness. Detail comes from the folds (geometry)
+    # and the raised gold embroidery.
     sl = rsl(C_CAPE, H, W)
     h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
-    wh, tid, over = weave(h, w, 6, rng, 0.5)
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     v = 1.0 - ys / h          # cape param: 0 top .. 1 bottom
     u = xs / w                # 0 right edge .. 1 left edge (cape u=-1..1)
-    mott = value_noise(h, w, 60, rng, 4)
-    blot = value_noise(h, w, 170, rng, 2)
-    top_c, bot_c = np.array([0.66, 0.075, 0.07]), np.array([0.46, 0.045, 0.05])
-    base = top_c * (1 - v[..., None] ** 1.2) + bot_c * (v[..., None] ** 1.2)
-    # coarse plaid: groups of darker threads (warp and weft) + a thin lighter tracer line
-    gx = (xs / 6.0) % 13.0
-    gy = (ys / 6.0) % 15.0
-    band = np.maximum(((gx > 0.0) & (gx < 3.0)).astype(np.float32), ((gy > 0.0) & (gy < 3.0)).astype(np.float32))
-    both = ((gx < 3.0) & (gy < 3.0)).astype(np.float32)
-    tracer = (((gx > 7.0) & (gx < 8.0)) | ((gy > 8.0) & (gy < 9.0))).astype(np.float32)
-    shade = (1 - 0.30 * band - 0.12 * both + 0.16 * tracer)
-    # slubs: irregular thick weft threads that catch the light
-    slub = np.zeros((h, w), np.float32)
-    for _ in range(260):
-        yy = int(rng.random() * h)
-        x0 = rng.random() * w
-        L = 20 + rng.random() * 90
-        x1 = int(min(w, x0 + L))
-        x0 = int(x0)
-        k = (rng.random() - 0.4) * 0.5
-        slub[max(0, yy - 1):yy + 2, x0:x1] += k
-    tcol = base * (0.72 + 0.4 * tid[..., None]) * (0.75 + 0.38 * mott[..., None]) * (0.82 + 0.3 * wh[..., None])
-    tcol = tcol * shade[..., None] * (0.88 + 0.24 * blot[..., None]) * (1 + slub[..., None])
+    twill = 0.5 + 0.5 * np.sin((xs * 0.5 + ys) * (2 * math.pi / 3.0))          # diagonal twill ribs
+    fib = value_noise(h, w, 2, rng, 1)                                         # fibre fuzz
+    wh = 0.65 * twill + 0.35 * fib
+    mott = value_noise(h, w, 90, rng, 3)
+    dye = value_noise(h, w, 260, rng, 2)
+    top_c, bot_c = np.array([0.50, 0.045, 0.050]), np.array([0.40, 0.075, 0.060])
+    wear = v[..., None] ** 1.6
+    base = top_c * (1 - wear) + bot_c * wear
+    lum = base.mean(-1, keepdims=True)
+    base = base * (1 - 0.25 * wear) + lum * 0.25 * wear                         # desaturate toward the hem
+    tcol = base * (0.92 + 0.12 * (mott[..., None] - 0.5) + 0.10 * (dye[..., None] - 0.5)) * (0.95 + 0.07 * wh[..., None])
     col[sl] = np.concatenate([tcol, np.ones((h, w, 1))], -1)
-    rough[sl] = 0.84 + 0.12 * mott
-    hgt[sl] = wh * 1.25 + slub * 0.8 - band * 0.15
+    rough[sl] = 0.86 + 0.06 * mott - 0.04 * wh
+    hgt[sl] = wh * 0.55
+    band = np.zeros((h, w), np.float32)
     # emblem: gold ring (eclipse, open at the top-left like the reference) + barley sheaves + hanging threads
     cv = Canvas(h, w)
     ecx, ecy = w * 0.5, h * (1 - 0.215)
@@ -545,6 +570,8 @@ def build_cloth_textures(N=1024):
     rough[sl] = rough[sl] * (1 - m) + (0.26 + 0.12 * stitch) * m
     metal[sl] = metal[sl] * (1 - m) + 1.0 * m
     hgt[sl] = hgt[sl] * (1 - m) + m * (1.5 + 0.35 * stitch) - outline * 0.3
+    emb = np.zeros((H, W), np.float32)      # raised-embroidery relief (baked into the normal map)
+    emb[sl] = np.maximum(emb[sl], m)
     # ragged hem: sides hang longer than the middle (the back slit is in the geometry), torn notches,
     # long fringe threads (alpha)
     un = np.linspace(0, 1, w)
@@ -557,6 +584,47 @@ def build_cloth_textures(N=1024):
     cut += 0.02 * np.clip(1 - np.abs(un - 0.04) / 0.05, 0, 1)   # long points at the outer corners
     cut += 0.02 * np.clip(1 - np.abs(un - 0.97) / 0.04, 0, 1)
     cutv = cut[None, :] + (value_noise(h, w, 3, rng, 1) - 0.5) * 0.014
+    # gold-thread embroidered border: two couched lines with a running cloud-scroll band between them,
+    # following the (untorn) hem line and both front edges; the tears cut through it
+    cs = 0.975 - 0.05 * np.clip(1 - np.abs(un - 0.5) / 0.30, 0, 1) ** 1.5 - 0.012
+    bd = Canvas(h, w)
+    yb = lambda x, dv: (1 - (cs[int(min(w - 1, max(0, x)))] - dv)) * h
+    step = 3
+    for x in range(0, w - step, step):
+        for dv, wd in ((0.020, 2.6), (0.058, 2.6)):
+            bd.seg(x, yb(x, dv), x + step, yb(x + step, dv), wd)
+    for k in range(int(w / 26)):
+        x = 13 + k * 26
+        cloud_scroll(bd, x, yb(x, 0.039), 15.0, flip=1 if k % 2 else -1, width=2.2)
+    xe0, xe1 = 0.034 * w, 0.090 * w
+    ytop, ybot = 0.022 * h, (1 - cs.min() + 0.06) * h
+    for xx in (xe0, xe1, w - xe0, w - xe1):
+        bd.seg(xx, ybot, xx, h - ytop, 2.6)
+    for side in (0, 1):
+        xc = (xe0 + xe1) / 2 if side == 0 else w - (xe0 + xe1) / 2
+        nseg = int((h - ytop - ybot) / 34)
+        for k in range(nseg):
+            cloud_scroll(bd, xc, ybot + 17 + k * 34, 13.0, flip=1 if (k + side) % 2 else -1, width=2.0, rot=math.pi / 2)
+    for xx0, xx1 in ((xe0, xe1), (w - xe1, w - xe0)):
+        bd.seg(xx0, h - ytop, xx1, h - ytop, 2.6)
+    mb_ = np.clip(bd.m, 0, 1)
+    pad = np.zeros_like(mb_)
+    for dy in range(-3, 4, 3):
+        for dx in range(-3, 4, 3):
+            pad = np.maximum(pad, np.roll(np.roll(mb_, dy, 0), dx, 1))
+    outline = np.clip(pad - mb_, 0, 1)
+    c = col[sl]
+    c[..., :3] *= (1 - 0.45 * outline[..., None])
+    stitch = 0.5 + 0.5 * np.sin((xs - ys) * 1.7)
+    gold_c = np.array([0.95, 0.70, 0.30], np.float32) * (0.72 + 0.3 * stitch[..., None]) * (0.85 + 0.2 * mott[..., None])
+    # worn embroidery toward the hem: some gold thread rubbed off
+    keep = mb_ * np.clip(1.25 - 0.55 * v - 0.5 * value_noise(h, w, 18, rng, 2), 0.35, 1.0)
+    c[..., :3] = c[..., :3] * (1 - keep[..., None]) + gold_c * keep[..., None]
+    col[sl] = c
+    rough[sl] = rough[sl] * (1 - keep) + (0.32 + 0.12 * stitch) * keep
+    metal[sl] = metal[sl] * (1 - keep) + 0.9 * keep
+    hgt[sl] = hgt[sl] * (1 - mb_) + mb_ * (1.2 + 0.3 * stitch) - outline * 0.25
+    emb[sl] = np.maximum(emb[sl], mb_ * 0.8)
     alpha = (v < cutv).astype(np.float32)
     # fringe threads hanging from the torn edge
     fr = Canvas(h, w)
@@ -567,7 +635,7 @@ def build_cloth_textures(N=1024):
             fr.seg(x, (1 - c0) * h + 2, x + rng.normal() * 2.5, (1 - c0 - L) * h, 1.4, 0.5)
     alpha = np.maximum(alpha, fr.m)
     # side fray
-    e = 0.006 + 0.014 * value_noise(h, 1, 20, rng, 2)[:, 0]
+    e = (0.004 + 0.012 * value_noise(h, 1, 20, rng, 2)[:, 0]) * np.clip((v[:, 0] - 0.6) / 0.3, 0, 1)
     alpha *= ((u > e[:, None]) & (u < 1 - e[:, None])).astype(np.float32)
     # moth / battle holes near the bottom
     ho = Canvas(h, w)
@@ -583,19 +651,19 @@ def build_cloth_textures(N=1024):
     c[..., 3] = alpha
     col[sl] = c
 
-    # ---------------- scarf: coarse mottled red weave
+    # ---------------- scarf / hood mantle: the same crimson wool as the cape, a little brighter (it
+    # catches the key light at the top of the figure); fine twill, very soft dye unevenness
     sl = rsl(C_SCARF, H, W)
     h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
-    wh, tid, over = weave(h, w, 8, rng, 0.45)
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
-    mott = value_noise(h, w, 50, rng, 4)
-    base = np.array([0.60, 0.10, 0.10])
-    tcol = base * (0.6 + 0.6 * tid[..., None]) * (0.65 + 0.5 * mott[..., None]) * (0.7 + 0.4 * wh[..., None])
-    dark = (rng.random(int(xs.max() // 8) + 2)[(xs // 8).astype(int)] < 0.18) ^ (rng.random(int(ys.max() // 8) + 2)[(ys // 8).astype(int)] < 0.12)
-    tcol = np.where(dark[..., None], tcol * np.array([0.62, 0.5, 0.5]), tcol)
+    twill = 0.5 + 0.5 * np.sin((xs * 0.5 + ys) * (2 * math.pi / 3.0))
+    wh = 0.65 * twill + 0.35 * value_noise(h, w, 2, rng, 1)
+    mott = value_noise(h, w, 70, rng, 3)
+    base = np.array([0.54, 0.055, 0.055])
+    tcol = base * (0.92 + 0.14 * (mott[..., None] - 0.5)) * (0.95 + 0.07 * wh[..., None])
     col[sl] = np.concatenate([tcol, np.ones((h, w, 1))], -1)
-    rough[sl] = 0.95
-    hgt[sl] = wh * 1.6
+    rough[sl] = 0.88 + 0.05 * mott
+    hgt[sl] = wh * 0.55
 
     # ---------------- skirt: indigo-navy weave + gold barley embroidery near the hem (v small)
     sl = rsl(C_SKIRT, H, W)
@@ -632,39 +700,47 @@ def build_cloth_textures(N=1024):
 
     nrm = height_to_normal(hgt, 2.2)
     orm = np.stack([np.ones_like(rough), np.clip(rough, 0.04, 1), np.clip(metal, 0, 1)], -1)
-    return np.clip(col, 0, 1), orm, nrm
+    # relief map for the high-poly: the embroidery stands ~1.5 mm proud of the cloth, softened edges
+    for _ in range(3):
+        emb = (emb + np.roll(emb, 1, 0) + np.roll(emb, -1, 0) + np.roll(emb, 1, 1) + np.roll(emb, -1, 1)) / 5
+    global CLOTH_EMBOSS
+    CLOTH_EMBOSS = np.clip(emb * 1.4, 0, 1)
+    return np.clip(col, 0, 1), orm, nrm, hgt
 
 
 def build_plume_texture(w=256, h=1024):
+    """Horsehair strip (row h-1 = root at card v=1, row 0 = tip). Many fine individual hairs with their own
+    tone, gaps between them, and staggered lengths so the tips thin out into wisps; solid only in the
+    clamped root. Each card samples a 0.38-wide slice of it."""
     rng = np.random.default_rng(77)
     rgb = np.zeros((h, w, 3), np.float32)
     alpha = np.zeros((h, w), np.float32)
     ys = np.arange(h, dtype=np.float32)[:, None] / h          # 0 tip .. 1 root
-    # row h-1 = root (card v=1), row 0 = tip (card v=0)
-    for layer, n in ((0, 34), (1, 70)):
+    # dense locks (wide, long: they keep their coverage when mip-mapped, so the plume never breaks up
+    # into isolated white specks at game distance) with fine hairs on top for close-ups
+    for layer, n in ((0, 95), (1, 120)):
         for k in range(n):
             cv = Canvas(h, w)
             x0 = rng.random() * w
-            wid = (6.0 + rng.random() * 5.0) if layer == 0 else (1.6 + rng.random() * 1.8)
-            length = (0.6 + rng.random() * 0.4) if layer == 0 else (0.45 + rng.random() * 0.55)
-            ph, amp = rng.random() * 6.3, 2 + rng.random() * 6
+            wid = (4.0 + rng.random() * 3.5) if layer == 0 else (1.6 + rng.random() * 1.6)
+            length = (0.78 + rng.random() * 0.22) if layer == 0 else (0.55 + rng.random() * 0.45)
+            ph, amp = rng.random() * 6.3, 1.5 + rng.random() * 4
             pts = []
             for i in range(48):
                 t = i / 47
                 y = h - 1 - t * length * (h - 1)
-                x = x0 + amp * math.sin(t * 4.5 + ph) + (t ** 2) * rng.normal() * 1.5
+                x = x0 + amp * math.sin(t * 3.0 + ph)
                 pts.append((x, y))
-            cv.poly(pts, wid, taper=(1.0, 0.2))
+            cv.poly(pts, wid, taper=(1.0, 0.25))
             m = cv.m
-            shade = (0.80 + rng.random() * 0.16) if layer == 0 else (0.9 + rng.random() * 0.1)
+            shade = 0.70 + rng.random() * 0.30
             tint = np.array([1.0, 0.985, 0.955]) * shade
-            # root-to-tip: shadowed grey-cream at the crest ring, bright off-white along the fall
-            c = tint[None, None, :] * (0.62 + 0.38 * (1 - np.clip((ys - 0.62) * 2.6, 0, 1)))[..., None]
+            c = tint[None, None, :] * (0.80 + 0.20 * (1 - np.clip((ys - 0.72) * 3.2, 0, 1)))[..., None]
+            # later (finer, on top) hairs cover earlier ones: visible strand-by-strand tone
             rgb = rgb * (1 - m[..., None]) + c * m[..., None]
             alpha = np.maximum(alpha, m)
-    # soft strand gaps: keep a few see-through slits, solid near the root
-    alpha = np.clip(alpha + np.clip((ys - 0.82) * 4, 0, 1) * 0.6, 0, 1)
-    rgba = np.concatenate([np.clip(rgb + (1 - alpha[..., None]) * 0.85, 0, 1), alpha[..., None]], -1)
+    alpha = np.clip(alpha + np.clip((ys - 0.86) * 5, 0, 1) * 0.7, 0, 1)
+    rgba = np.concatenate([np.clip(rgb + (1 - alpha[..., None]) * 0.8, 0, 1), alpha[..., None]], -1)
     return rgba
 
 
@@ -696,24 +772,52 @@ def load_image(name, colorspace):
 
 def build_textures():
     log('textures: armor')
-    c, o, n = build_armor_textures()
+    c, o, n, hg = build_armor_textures()
     save_png('armor_basecolor', c, 'sRGB')
     save_png('armor_orm', o, 'Non-Color')
     save_png('armor_normal', n, 'Non-Color')
+    save_png('armor_height', norm_height(hg), 'Non-Color')
     log('textures: cloth')
-    c, o, n = build_cloth_textures()
+    c, o, n, hg = build_cloth_textures()
     save_png('cloth_basecolor', c, 'sRGB')
     save_png('cloth_orm', o, 'Non-Color')
     save_png('cloth_normal', n, 'Non-Color')
+    save_png('cloth_height', norm_height(hg), 'Non-Color')
+    save_png('cloth_emboss', CLOTH_EMBOSS[..., None].repeat(3, -1), 'Non-Color')
     log('textures: plume')
-    save_png('plume_basecolor', build_plume_texture(), 'sRGB')
+    pc = build_plume_texture()
+    save_png('plume_basecolor', pc, 'sRGB')
+    pn, po = build_plume_maps(pc)
+    save_png('plume_normal', pn, 'Non-Color')
+    save_png('plume_orm', po, 'Non-Color')
+
+
+def norm_height(hg):
+    lo, hi = np.percentile(hg, 0.5), np.percentile(hg, 99.5)
+    return np.clip((hg - lo) / max(1e-6, hi - lo), 0, 1)[..., None].repeat(3, -1)
+
+
+def build_plume_maps(rgba):
+    """Strand relief (normal) and ORM for the hair cards from the strand coverage: each strand is a slightly
+    raised round fibre; AO darkens towards the clamped root, roughness a little lower along the strand cores."""
+    a = rgba[..., 3]
+    k = np.ones(5, np.float32) / 5
+    hb = np.apply_along_axis(lambda r: np.convolve(r, k, mode='same'), 1, a)
+    nrm = height_to_normal(hb, 1.6)
+    h = a.shape[0]
+    ys = np.arange(h, dtype=np.float32)[:, None] / h          # 0 tip .. 1 root
+    ao = np.clip(1.0 - 0.45 * np.clip((ys - 0.80) / 0.2, 0, 1), 0, 1) * np.ones_like(a)
+    rough = 0.62 - 0.14 * hb
+    orm = np.stack([ao, rough, np.zeros_like(a)], -1)
+    return nrm, orm
 
 
 # =============================================================================================
 # Materials
 # =============================================================================================
 def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1), metallic=0.0, roughness=0.5,
-                  emission=None, emission_strength=0.0, alpha_clip=False, normal_strength=1.0, vcol=False):
+                  emission=None, emission_strength=0.0, alpha_clip=False, normal_strength=1.0, vcol=False,
+                  occlusion=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -765,6 +869,12 @@ def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1),
         nt.links.new(t.outputs['Color'], sep.inputs['Color'])
         nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
         nt.links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
+        if occlusion:
+            # glTF exporter convention: R of the ORM into the 'glTF Material Output' group -> occlusionTexture
+            g = nt.nodes.new('ShaderNodeGroup')
+            g.node_tree = gltf_output_group()
+            g.location = (150, -400)
+            nt.links.new(sep.outputs['Red'], g.inputs['Occlusion'])
         y -= 300
     if nrm is not None:
         t = nt.nodes.new('ShaderNodeTexImage')
@@ -785,6 +895,14 @@ def make_material(name, base=None, orm=None, nrm=None, color=(0.5, 0.5, 0.5, 1),
     return m
 
 
+def gltf_output_group():
+    ng = bpy.data.node_groups.get('glTF Material Output')
+    if ng is None:
+        ng = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+        ng.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
+    return ng
+
+
 def build_materials():
     a_base = load_image('armor_basecolor', 'sRGB')
     a_orm = load_image('armor_orm', 'Non-Color')
@@ -793,11 +911,14 @@ def build_materials():
     c_orm = load_image('cloth_orm', 'Non-Color')
     c_nrm = load_image('cloth_normal', 'Non-Color')
     p_base = load_image('plume_basecolor', 'sRGB')
+    p_orm = load_image('plume_orm', 'Non-Color')
+    p_nrm = load_image('plume_normal', 'Non-Color')
     return {
         'armor': make_material('M_Armor', a_base, a_orm, a_nrm, normal_strength=0.8),
         'gold': make_material('M_Gold', color=(0.80, 0.56, 0.24, 1), metallic=1.0, roughness=0.27),
         'cloth': make_material('M_Cloth', c_base, c_orm, c_nrm, alpha_clip=True, normal_strength=1.0, vcol=True),
-        'plume': make_material('M_Plume', p_base, color=(1, 1, 1, 1), roughness=0.55, alpha_clip=True),
+        'plume': make_material('M_Plume', p_base, p_orm, p_nrm, color=(1, 1, 1, 1), roughness=0.55, alpha_clip=True,
+                               normal_strength=0.6, occlusion=True),
         'visor': make_material('M_Visor', color=(0.02, 0.05, 0.04, 1), roughness=0.3,
                                emission=(0.38, 1.0, 0.78, 1), emission_strength=5.0),
     }
@@ -809,24 +930,26 @@ def build_materials():
 # Cape surface: u in [-1, 1] (-1 = knight's right side / -X), v in [0, 1] top -> hem.
 CAPE_KEYS = [  # v, z, y_center, half_width, wrap(k)
     (0.00, 1.515, 0.120, 0.205, 0.105),
-    (0.10, 1.375, 0.158, 0.250, 0.060),
-    (0.25, 1.165, 0.192, 0.292, 0.050),
-    (0.50, 0.860, 0.262, 0.340, 0.048),
-    (0.75, 0.560, 0.342, 0.380, 0.052),
-    (1.00, 0.250, 0.400, 0.415, 0.058),
+    (0.10, 1.380, 0.158, 0.250, 0.060),
+    (0.25, 1.190, 0.192, 0.292, 0.050),
+    (0.50, 0.920, 0.258, 0.336, 0.048),
+    (0.75, 0.660, 0.330, 0.372, 0.052),
+    (1.00, 0.400, 0.385, 0.405, 0.058),   # hem at mid-calf: the stride and the boots read below it
 ]
-CAPE_SLIT_V = 21 / 34      # the back slit runs from here down to the hem
-CAPE_SLIT_GAP = 0.075      # half-opening at the hem (cape u units)
+CAPE_SLIT_V = 0.56         # the back slit runs from here down to the hem
+CAPE_SLIT_GAP = 0.11       # half-opening at the hem (cape u units)
+CAPE_LINING = 0.011        # cloth thickness: lining offset along the outer normal (edges get a rim strip)
 
 
 def cape_fold(u, v):
-    """Signed fold profile (-1 valley .. +1 ridge) and its amplitude in metres. Ridges at the centre
-    (where the slit opens) and fanning out from the shoulder blades toward the hem."""
-    uf = u * (0.82 + 0.18 * v)
-    f = math.cos(math.pi * 3.0 * uf) + 0.38 * math.sin(math.pi * 5.3 * uf + 0.6 + 0.9 * v) + 0.18 * math.sin(math.pi * 9.1 * uf + 2.0)
-    f = max(-1.0, min(1.0, f / 1.2))
-    f = math.copysign(abs(f) ** 0.8, f)
-    amp = 0.003 + 0.040 * smoothstep(0.06, 0.95, v) ** 1.1
+    """Signed fold profile (-1 valley .. +1 ridge) and its amplitude in metres: five broad vertical
+    folds (centre, two over the shoulder blades, two at the sides) that fan out toward the hem; the
+    valleys are narrower than the rounded ridges, as in heavy hanging wool."""
+    uf = u * (0.78 + 0.22 * v)
+    f = math.cos(math.pi * 4.0 * uf) + 0.30 * math.sin(math.pi * 6.6 * uf + 0.6 + 0.9 * v) + 0.12 * math.sin(math.pi * 10.3 * uf + 2.0)
+    f = max(-1.0, min(1.0, f / 1.25))
+    f = 1 - 2 * ((1 - f) / 2) ** 0.75
+    amp = 0.006 + 0.050 * smoothstep(0.04, 0.9, v) ** 1.05
     return f, amp
 
 
@@ -864,8 +987,8 @@ def skirt_point(a, v, pleat=True):
 
 SKIRT_CHAINS = {'FL': 0.62, 'FR': -0.62, 'L': 1.55, 'R': -1.55, 'BL': 2.35, 'BR': -2.35, 'B': math.pi}
 CAPE_COLS = {'RR': -0.78, 'R': -0.26, 'L': 0.26, 'LL': 0.78}
-PLUME_PTS = [(0, 0.030, 1.872), (0, 0.070, 1.980), (0, 0.160, 2.025), (0, 0.255, 1.975), (0, 0.320, 1.840),
-             (0, 0.352, 1.650), (0, 0.360, 1.450)]
+PLUME_PTS = [(0, 0.034, 1.872), (0, 0.056, 1.962), (0, 0.120, 2.018), (0, 0.205, 1.992), (0, 0.262, 1.885),
+             (0, 0.284, 1.700), (0, 0.270, 1.480)]
 TASSEL_PTS = [(0.062, -0.128, 1.092), (0.062, -0.165, 0.935), (0.062, -0.21, 0.735)]
 SCAB_TOP = Vector((0.262, -0.085, 1.075))
 SCAB_TIP = Vector((0.445, 0.300, 0.455))
@@ -1105,6 +1228,7 @@ COLL = None
 ARM = None
 MATS = {}
 PARTS = []
+RIVETS, RIVETS_PENDING = [], []
 
 
 def finalize(name, mb, mat, mirror=False, subsurf=0, solidify=0.0, sharp=None, smooth=True, recalc=True):
@@ -1162,6 +1286,11 @@ def finalize(name, mb, mat, mirror=False, subsurf=0, solidify=0.0, sharp=None, s
         md.use_axis = (True, False, False)
         md.use_mirror_vertex_groups = True
         md.use_mirror_merge = False
+    for (q, n) in RIVETS_PENDING:
+        RIVETS.append((q, n))
+        if mirror:
+            RIVETS.append((Vector((-q.x, q.y, q.z)), Vector((-n.x, n.y, n.z))))
+    RIVETS_PENDING.clear()
     md = obj.modifiers.new('Armature', 'ARMATURE')
     md.object = ARM
     if subsurf:
@@ -1314,25 +1443,18 @@ def part_helmet():
     mb.grid(boss, closed=True, W='head')
     finalize('Helmet_Wings_Gold', mb, 'gold', mirror=True, solidify=0.0025, sharp=40)
 
-    # crown ring + plume socket
+    # crown collar: a short gold tube at the apex that clamps the horsehair, with two raised lips
     mb = MB()
-    C = Vector((0, 0.030, 1.851))
-    A = Vector((0, 0.47, 0.88)).normalized()
+    C = Vector((0, 0.030, 1.846))
+    A = (Vector(PLUME_PTS[1]) - Vector(PLUME_PTS[0])).normalized()
     e1 = Vector((1, 0, 0))
-    e2 = A.cross(e1)
-    R, rr = 0.027, 0.0085
+    e2 = A.cross(e1).normalized()
+    prof = [(-0.010, 0.019), (0.000, 0.026), (0.004, 0.0295), (0.009, 0.0295), (0.013, 0.025), (0.026, 0.0235),
+            (0.036, 0.0245), (0.041, 0.0275), (0.046, 0.0275), (0.050, 0.0235), (0.052, 0.019), (0.050, 0.016)]
     rows = []
-    for j in range(20):
-        th = 2 * math.pi * j / 20
-        cc = C + (e1 * math.cos(th) + e2 * math.sin(th)) * R
-        rd = (cc - C).normalized()
-        rows.append([cc + rd * (rr * math.cos(2 * math.pi * i / 8)) + A * (rr * math.sin(2 * math.pi * i / 8)) for i in range(8)])
-    rows.append(rows[0])
+    for (o, r) in prof:
+        rows.append([C + A * o + (e1 * math.cos(2 * math.pi * i / 20) + e2 * math.sin(2 * math.pi * i / 20)) * r for i in range(20)])
     mb.grid(rows, closed=True, W='head')
-    sock = []
-    for (o, r) in ((-0.012, 0.016), (0.012, 0.019), (0.024, 0.017), (0.03, 0.011)):
-        sock.append([C + A * o + (e1 * math.cos(2 * math.pi * i / 14) + e2 * math.sin(2 * math.pi * i / 14)) * r for i in range(14)])
-    mb.grid(sock, closed=True, W='head')
     finalize('Helmet_Crown_Ring_Gold', mb, 'gold', sharp=60)
 
 
@@ -1392,42 +1514,51 @@ def part_plume():
 
     mb = MB()
     mb.n = []
-    ncards = 230
+    # A horsehair tail: gathered tight inside the gold collar, it springs up out of the clamp, arcs back over
+    # the crown and cascades to the shoulder blades, fanning out into a wide, wispy fall. Each strand clump is a
+    # tapered alpha card with a random (uniform) twist about its own axis so the mass has volume from every view.
+    ncards = 330
+    lat = Vector((1, 0, 0))
     for c in range(ncards):
-        Lk = 0.62 + 0.38 * rng.random() ** 0.5
-        a = rng.normal() * 0.62
-        b = rng.normal() * 0.62
-        r0 = rng.random() * 0.010
-        r0a = rng.random() * 6.283
-        twist0 = rng.normal() * 0.9
-        twist1 = rng.normal() * 0.7
+        core = c < 120                     # dense core clumps (long), the rest are looser outer wisps
+        Lk = (0.66 + 0.34 * rng.random() ** 0.8) if core else (0.45 + 0.55 * rng.random() ** 0.7)
+        ang = rng.random() * 6.283
+        rad = (rng.random() ** 0.5) * (0.65 if core else 1.0)
+        rad = rad if core else 0.45 + 0.55 * rad
+        a = math.cos(ang) * rad
+        b = math.sin(ang) * rad
+        tw0 = rng.random() * math.pi
+        tw1 = rng.normal() * 0.8
         ph = rng.random() * 6.283
-        wav = 0.004 + rng.random() * 0.007
-        width0 = 0.018 + rng.random() * 0.016
+        wav = 0.003 + rng.random() * 0.008
+        width0 = (0.030 + rng.random() * 0.022) if core else (0.016 + rng.random() * 0.020)
         u0 = rng.random() * 0.62
-        sag = rng.normal() * 0.02
+        sag = 0.015 + 0.05 * rng.random()
+        dvx, dvy = rng.normal() * (0.6 if core else 1.0), rng.normal() * (0.6 if core else 1.0)
         nseg = 10
-        rows = []
-        wts = []
-        nrms = []
+        rows, wts, nrms = [], [], []
         for j in range(nseg + 1):
             s = Lk * j / nseg
             p, T = curve(s)
-            lat = Vector((1, 0, 0))
             nn = T.cross(lat).normalized()
-            # gathered tight in the crest ring, a narrow horsehair tail that only fans a little at the tip
-            spread = 0.008 + 0.034 * s ** 0.9 + 0.03 * smoothstep(0.7, 1.0, s)
-            off = lat * (a * spread + wav * math.sin(11 * s + ph) * s * 3) + nn * (b * spread * 0.55 + sag * s * s)
-            off += (lat * math.cos(r0a) + nn * math.sin(r0a)) * r0 * (1 - s)
+            # bundle radius: clamped in the collar, bursting out just above it, widening along the fall
+            g = smoothstep(0.02, 0.16, s)
+            rl = 0.014 + 0.040 * g + 0.095 * smoothstep(0.30, 1.0, s) ** 0.9
+            rd = 0.013 + 0.026 * g + 0.055 * smoothstep(0.35, 1.0, s)
+            off = lat * (a * rl + wav * math.sin(9 * s + ph) * s * 2.5) + nn * (b * rd)
+            # outer strands droop more (gravity on the loose hair), the core keeps the arc
+            off += Vector((0, 0, -1)) * (sag * s * s * (0.4 + abs(a)))
+            # individual strands stray from the mass towards the ends (wisps)
+            off += (lat * dvx + nn * dvy) * (0.010 * s ** 2.2)
             p = p + off
-            tw = twist0 + twist1 * s
+            tw = tw0 + tw1 * s
             wdir = lat * math.cos(tw) + nn * math.sin(tw)
-            hw = width0 * (0.55 + 0.9 * s ** 0.5) * (1 - 0.5 * (j / nseg) ** 2) * 0.5
+            hw = width0 * (0.45 + 0.75 * min(1.0, s / 0.35)) * (1 - 0.6 * (j / nseg) ** 2) * 0.5
             rows.append([p - wdir * hw, p + wdir * hw])
             wts.append(wfor(s))
             cp, _ = curve(s)
             nrm = (p - cp)
-            nrm = (nrm.normalized() if nrm.length > 1e-4 else lat) + Vector((0, 0, 0.35)) + nn * 0.25
+            nrm = (nrm.normalized() if nrm.length > 1e-4 else nn) + Vector((0, 0, 0.45)) + nn * 0.2
             nrms.append(nrm.normalized())
         base = len(mb.v)
         for j, row in enumerate(rows):
@@ -1443,68 +1574,104 @@ def part_plume():
     finalize('Plume', mb, 'plume', recalc=False)
 
 
-def part_scarf():
-    mb = MB()
-    rolls = [  # z_front, z_back, rx, ry, cy, tube r, phase
-        (1.600, 1.624, 0.111, 0.114, 0.010, 0.036, 0.0),
-        (1.545, 1.576, 0.146, 0.142, 0.012, 0.049, 1.3),
-        (1.487, 1.523, 0.181, 0.167, 0.016, 0.051, 2.6),
-    ]
-    nu, nv = 52, 10
+def mantle_hem_z(a):
+    """Hem height of the hood mantle around the neck (a = 0 front, +-pi/2 sides, pi back)."""
+    return 1.420 + 0.040 * math.cos(a) - 0.020 * math.cos(2 * a) + 0.010 * math.sin(5 * a + 0.4) + 0.006 * math.sin(9 * a + 1.3)
 
-    def roll_w(ri):
-        return ({'neck': 0.35, 'spine_03': 0.65}, {'neck': 0.12, 'spine_03': 0.88}, {'spine_03': 1.0})[ri]
-    for ri, (zf, zb, rx, ry, cy, tr, ph) in enumerate(rolls):
-        rows = []
+
+def mantle_point(a, t):
+    """Hood mantle surface: t = 0 at the lip tucked under the helmet rim, t = 1 at the hem lying over the
+    shoulders. A soft rolled cowl round the throat, then the cloth falls over the shoulders (wide at the
+    sides, a low U at the back over the cape, a shorter drop at the front so the brooch shows), with a few
+    deep diagonal folds instead of a knit texture. Returns (point, fold value -1..1)."""
+    front = (1 + math.cos(a)) / 2          # 1 front, 0 back
+    side = abs(math.sin(a))
+    cy = 0.012
+    # profile keys along t: (t, radius_x, radius_y_front, radius_y_back, z)
+    zh = mantle_hem_z(a)
+    keys = [
+        (0.00, 0.104, 0.104, 0.118, 1.640),
+        (0.12, 0.138, 0.140, 0.150, 1.618),
+        (0.30, 0.178, 0.170, 0.180, 1.572),
+        (0.42, 0.176, 0.160, 0.176, 1.548),   # crease under the rolled cowl
+        (0.62, 0.232, 0.168, 0.196, lerp(1.540, 1.505, side) - 0.012 * (1 - side)),
+        (1.00, 0.285, 0.172, 0.214, zh),   # the sides fall over the pauldron caps (pushed onto them)
+    ]
+    rx, ryf, ryb, z = interp_keys([(k[0], k[1:]) for k in keys], t)
+    # the front of the cowl sags into a soft U under the chin
+    z -= 0.022 * front ** 3 * math.sin(math.pi * min(1.0, t / 0.62))
+    # deep cloth folds: low-frequency diagonal ridges, strongest toward the hem; the rolled part of the
+    # cowl gets its own gentle ripples
+    f = (0.70 * math.sin(5 * a + 1.6 * t + 0.3) + 0.42 * math.sin(8 * a - 2.4 * t + 1.1)
+         + 0.20 * math.sin(13 * a + 3.0 * t + 0.4))
+    f = max(-1.0, min(1.0, f / 1.1))
+    amp = 0.0045 + 0.018 * smoothstep(0.38, 1.0, t) + 0.006 * math.exp(-((t - 0.24) / 0.1) ** 2)
+    ry = lerp(ryb, ryf, front)
+    r_off = f * amp
+    p = Vector(((rx + r_off) * math.sin(a), cy - (ry + r_off) * math.cos(a), z + 0.25 * r_off * smoothstep(0.4, 1.0, t)))
+    return p, f
+
+
+def part_scarf():
+    """Draped crimson hood mantle (the reference's scarf): a soft rolled cowl high round the throat that
+    falls over the shoulders and the top of the cape, modelled with real folds and a little thickness
+    (solidified), skinned to the chest with the lip following the neck."""
+    mb = MB()
+    mb.col = []
+    nu, nj = 60, 13
+    rows = []
+    for j in range(nj + 1):
+        t = j / nj
+        row = []
         for i in range(nu):
-            a = math.pi + 2 * math.pi * i / nu
-            wob = 1 + 0.045 * math.sin(3 * a + ph) + 0.02 * math.sin(7 * a + 2 * ph)
-            c = Vector((rx * wob * math.sin(a), cy - ry * wob * math.cos(a),
-                        lerp(zf, zb, (1 - math.cos(a)) / 2) + 0.010 * math.sin(2 * a + ph) + 0.006 * math.sin(5 * a + 2 * ph)))
-            radial = Vector((math.sin(a), -math.cos(a) * ry / rx, 0)).normalized()
-            bulge = 1 + 0.22 * math.sin(3 * a + ph) + 0.12 * math.sin(7 * a + 2 * ph) + 0.07 * math.sin(11 * a + 3 * ph)
-            row = []
-            for j in range(nv):
-                th = 2 * math.pi * j / nv
-                fold = 1 + 0.13 * math.sin(2 * th + 5 * a + ph) + 0.06 * math.sin(3 * th - 9 * a)
-                r1 = tr * bulge * fold
-                r2 = tr * (0.72 + 0.1 * math.sin(4 * a + ph)) * bulge
-                row.append(c + radial * (r1 * math.cos(th)) + Vector((0, 0, 1)) * (r2 * math.sin(th)))
-            rows.append(row)
-        rows.append(rows[0])
-        mb.grid(rows, closed=True, rect=inset(C_SCARF), W=roll_w(ri))
-    # shoulder/back drape below the outer roll
-    zf, zb, rx, ry, cy, tr, ph = rolls[2]
-    nu2 = 56
-    rows = []
-    for j in range(6):
-        t = j / 5
-        row = []
-        for i in range(nu2):
-            a = math.pi + 2 * math.pi * i / nu2
-            ztop = lerp(zf, zb, (1 - math.cos(a)) / 2) - 0.012
-            zhem = 1.375 + 0.095 * ((1 + math.cos(a)) / 2) ** 2 + 0.02 * math.sin(5 * a + 0.4) + 0.01 * math.sin(11 * a)
-            z = lerp(ztop, zhem, t)
-            fo = 0.014 * math.sin(9 * a + 0.5) * t + 0.008 * math.sin(14 * a) * t
-            rxx = lerp(rx + tr * 0.8, 0.236, t ** 0.9) + fo
-            ryy = lerp(ry + tr * 0.8, 0.214, t ** 0.9) + fo
-            row.append(Vector((rxx * math.sin(a), cy + 0.006 - ryy * math.cos(a), z)))
+            a = 2 * math.pi * i / nu
+            p, f = mantle_point(a, t)
+            row.append(p)
+            ao = 1 - 0.38 * max(0.0, -f) * smoothstep(0.3, 1.0, t)
+            ao *= 1 - 0.30 * math.exp(-((t - 0.42) / 0.07) ** 2)        # shadowed crease under the roll
+            ao *= 1 - 0.35 * (1 - smoothstep(0.0, 0.1, t))            # lip tucked under the helmet
+            mb.col.append((ao, ao, ao, 1.0))
         rows.append(row)
-    mb.grid(rows, closed=True, rect=inset(C_SCARF), W={'spine_03': 1.0})
-    # loose end hanging over the right front of the chest
-    rows = []
-    for j in range(7):
-        t = j / 6
-        row = []
-        for i in range(6):
-            u = i / 5
-            a = lerp(-0.95, -0.38, u) + 0.06 * t
-            r = lerp(0.20, 0.168, t) + 0.010 * math.sin(u * math.pi * 2.2 + t * 2) + 0.012 * math.sin(math.pi * u)
-            z = lerp(1.50, 1.335 + 0.03 * u + 0.015 * math.sin(u * 7), t)
-            row.append(Vector((r * math.sin(a), 0.014 - (r * 0.86) * math.cos(a), z)))
-        rows.append(row)
-    mb.grid(rows, rect=inset(C_SCARF), W={'spine_03': 1.0})
-    finalize('Scarf', mb, 'cloth')
+
+    # lie the cloth over the armour: push any vertex that is inside / too close to the pauldrons, the
+    # cuirass or the sleeves out along the armour's normal (the drape keeps its folds, offset outward)
+    from mathutils.bvhtree import BVHTree
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    trees = [BVHTree.FromObject(o, dg) for o in PARTS if o.name in ('Pauldrons', 'Pauldrons_Trim_Gold', 'Cuirass',
+                                                                    'Cuirass_Trim_Gold', 'Rerebrace', 'Sleeves',
+                                                                    'Chest_Strap')]
+    clear = 0.011
+
+    def push():
+        for j in range(1, nj + 1):
+            for i in range(nu):
+                q = rows[j][i]
+                for tr in trees:
+                    hit = tr.find_nearest(q, 0.08)
+                    if hit[0] is None:
+                        continue
+                    d = (q - hit[0]).dot(hit[1])
+                    if d < clear:
+                        q = q + hit[1] * (clear - d)
+                rows[j][i] = q
+    for _ in range(3):
+        push()
+        # relax so the push leaves no dents in the drape
+        for j in range(1, nj + 1):
+            rows[j] = [rows[j][i] * 0.6 + (rows[j][i - 1] + rows[j][(i + 1) % nu]) * 0.2 for i in range(nu)]
+    push()
+
+    def W(i, j, p):
+        t = j / nj
+        a = 2 * math.pi * i / nu
+        wn = 0.6 * (1 - smoothstep(0.0, 0.35, t))
+        # the part lying on a pauldron rides with the shoulder (clavicle) so the cap cannot poke through
+        ws = 0.75 * smoothstep(0.5, 1.0, t) * max(0.0, abs(math.sin(a)) - 0.3) / 0.7
+        sb = 'shoulder_L' if math.sin(a) > 0 else 'shoulder_R'
+        return {'neck': wn, sb: ws, 'spine_03': max(0.0, 1 - wn - ws)}
+    mb.grid(rows, closed=True, rect=inset(C_SCARF), W=W)
+    finalize('Scarf', mb, 'cloth', solidify=0.006)
 
 
 CUIRASS = [  # z, rx, ry_front, ry_back
@@ -1625,6 +1792,10 @@ def lamellar_plate(mb, a0, a1, z0, z1, rad_fn, rect, W, bulge=0.003, nu=3, nv=2)
             b = bulge * math.sin(math.pi * s)
             radial = Vector((p.x, p.y, 0)).normalized()
             row.append(p + radial * b)
+            if j == nv and i in (1, nu - 1):
+                # two rivets near the top of each plate (lacing/rivet row) -> real domes in the high-poly
+                q = rad_fn(a, lerp(z0, z1, 0.8), 0.8)
+                RIVETS_PENDING.append((q + radial * b, radial))
         rows.append(row)
     mb.grid(rows, rect=rect, W=W)
 
@@ -1957,7 +2128,7 @@ def part_cape():
     vertex copies along the slit: the right flap is skinned to the R columns, the left flap to L."""
     mb = MB()
     mb.col = []
-    nu, nv = 26, 34
+    nu, nv = 40, 36
     ic = nu // 2
     js = int(round(CAPE_SLIT_V * nv))
     cols = sorted(CAPE_COLS.items(), key=lambda kv: kv[1])
@@ -2002,8 +2173,19 @@ def part_cape():
         return u, v
 
     def outward(u, v):
+        # true surface normal of the folded outer cloth (finite differences), oriented away from the
+        # body: the lining is offset along it, so it can never poke through the outer layer on fold
+        # flanks or over the shoulders (it used to be offset along a horizontal approximation)
         p, Wd, k = cape_base(u, v)
-        return Vector((2 * k * u / max(Wd, 1e-3), 1.0, 0.0)).normalized()
+        rough = Vector((2 * k * u / max(Wd, 1e-3), 1.0, 0.0)).normalized()
+        h = 1e-3
+        du = cape_point(min(u + h, 1.0), v) - cape_point(max(u - h, -1.0), v)
+        dv = cape_point(u, min(v + h, 1.0)) - cape_point(u, max(v - h, 0.0))
+        n = du.cross(dv)
+        if n.length < 1e-9:
+            return rough
+        n.normalize()
+        return n if n.dot(rough) >= 0 else -n
 
     # vertex table: (i, j, side) -> index; centre column is doubled below the slit
     keys = []
@@ -2013,9 +2195,11 @@ def part_cape():
                 keys += [(i, j, 'R'), (i, j, 'L')]
             else:
                 keys.append((i, j, 'R' if i < ic else ('L' if i > ic else None)))
+    indexes = []
     for layer in (0, 1):
         base = len(mb.v)
         index = {}
+        indexes.append(index)
         for (i, j, side) in keys:
             u, v = place(i, j, side)
             p = cape_point(u, v)
@@ -2024,7 +2208,7 @@ def part_cape():
             ao = 1 - 0.42 * max(0.0, -f) * smoothstep(0.08, 0.5, v)
             ao *= 1 - 0.18 * (1 - smoothstep(0.0, 0.07, v))
             if layer == 1:
-                p = p - n * 0.009
+                p = p - n * CAPE_LINING
                 ao *= 0.34
             index[(i, j, side)] = len(mb.v)
             mb.v.append(p)
@@ -2043,6 +2227,25 @@ def part_cape():
                     f, q = f[::-1], q[::-1]
                 mb.f.append(f)
                 mb.uv.append([(u0 + (u1 - u0) * a_, v0 + (v1 - v0) * b_) for a_, b_ in q])
+    # rim strips joining the outer cloth and the lining along the side edges, the slit and the top, so
+    # the cape shows its thickness at the silhouette (UVs sample just inside the embroidered border)
+    O, Ln = indexes
+
+    def rim(keys_, uc):
+        for k in range(len(keys_) - 1):
+            a_, b_ = keys_[k], keys_[k + 1]
+            f = [O[a_], O[b_], Ln[b_], Ln[a_]]
+            va, vb = a_[1] / nv, b_[1] / nv
+            uu = u0 + (u1 - u0) * uc
+            q = [(uu, v0 + (v1 - v0) * va), (uu, v0 + (v1 - v0) * vb), (uu + 0.002, v0 + (v1 - v0) * vb),
+                 (uu + 0.002, v0 + (v1 - v0) * va)]
+            mb.f.append(f)
+            mb.uv.append(q)
+    rim([(0, j, 'R') for j in range(nv + 1)][::-1], 0.012)
+    rim([(nu, j, 'L') for j in range(nv + 1)], 0.986)
+    rim([(i, 0, 'R' if i < ic else ('L' if i > ic else None)) for i in range(nu + 1)], 0.5)
+    rim([(ic, j, 'R') for j in range(js, nv + 1)], 0.49)
+    rim([(ic, j, 'L') for j in range(js, nv + 1)][::-1], 0.51)
     finalize('Cape', mb, 'cloth', recalc=False)
 
 
@@ -2160,14 +2363,15 @@ def build_parts():
     part_helmet()
     log('mesh: plume')
     part_plume()
-    log('mesh: scarf/torso/waist')
-    part_scarf()
+    log('mesh: torso/waist')
     part_torso()
     part_waist()
     log('mesh: pauldrons/arms/legs')
     part_pauldrons()
     part_arms()
     part_legs()
+    log('mesh: mantle')
+    part_scarf()   # after the armour: the drape is pushed clear of the pauldrons and cuirass
     log('mesh: cape/pendant/sword')
     part_cape()
     part_pendant()
@@ -2288,7 +2492,9 @@ def apply_params(arm, P):
         ft.matrix = Matrix.Translation(Ae) @ (Rf @ REST['foot_' + s]['m3']).to_4x4()
         bpy.context.view_layer.update()
         pbs['toe_' + s].rotation_quaternion = rot_arm('toe_' + s, -P[s + '_toe'], 0, 0)
-        kd = (K - H).normalized()
+        # thigh flexion measured in the pelvis frame (a world-frame angle wraps at +-180 deg when the
+        # body is upside down in the roll and flicks the skirt panels across in one frame)
+        kd = (hips_R(P).inverted() @ (K - H)).normalized()
         flex[s] = math.atan2(-kd.y, -kd.z) - math.atan2(-(REST['thigh_' + s]['tail'] - REST['thigh_' + s]['head']).normalized().y,
                                                      -(REST['thigh_' + s]['tail'] - REST['thigh_' + s]['head']).normalized().z)
     # skirt panels follow the thighs (springs add secondary motion at runtime)
@@ -2497,8 +2703,10 @@ WALK = Gait(T=1.0, v=1.7, beta=0.55, x=0.095, yaw=6 * D2R, th_on=15 * D2R, th_of
                    (0.80, 1.06, lambda a0, a1: a1.z + 0.03, 20 * D2R)])
 RUN = Gait(T=41 / 60, v=5.5, beta=0.23, x=0.07, yaw=3 * D2R, th_on=7 * D2R, th_off=-48 * D2R, tau_flat=0.14,
            tau_heel=0.40, F_center=0.13,
+           # late swing: reach ahead, then retract the foot backwards (relative to the body) so it meets
+           # the ground at close to zero ground speed (no skating touchdown)
            swing=[(0.15, -0.04, lambda a0, a1: a0.z + 0.15, -45 * D2R), (0.38, 0.42, 0.44, -24 * D2R),
-                  (0.62, 1.20, 0.30, 6 * D2R), (0.84, 1.08, 0.165, 11 * D2R)])
+                  (0.60, 1.24, 0.30, 4 * D2R), (0.80, 1.27, 0.14, 10 * D2R), (0.93, 1.17, lambda a0, a1: a1.z + 0.03, 9 * D2R)])
 
 
 def walk_params(ph):
@@ -2650,8 +2858,8 @@ def runstop_params(t, plant='L'):
 IK_DEF = dict(R_g=(-0.22, -0.08, 0.93), R_b=(0.10, -0.82, -0.50), R_p=(-0.35, 0.80, -0.30), R_ikw=0.0,
               R_scab=0.0, R_draw=0.0, L_ikw=0.0, L_hdl=0.0, L_p=(0.70, 0.30, -0.50), pole_hips=0.0)
 LOW_READY = dict(R_g=(-0.215, -0.10, 0.935), R_b=(0.12, -0.80, -0.52), R_p=(-0.35, 0.80, -0.30), R_ikw=1.0)
-ATTACK_HIT = {'Attack1': 0.28, 'Attack2': 0.25, 'Attack3': 0.36}
-ATTACK_T = {'Attack1': 0.70, 'Attack2': 0.62, 'Attack3': 0.80}
+ATTACK_HIT = {'Attack1': 0.28, 'Attack2': 0.25, 'Attack3': 0.36, 'Finisher': 0.60}
+ATTACK_T = {'Attack1': 0.70, 'Attack2': 0.62, 'Attack3': 0.80, 'Finisher': 1.20}
 T_DRAW = 0.13
 SHEATHE_T, T_SHEATHED = 0.80, 0.48
 DODGE_T, HIT_T, DIE_T = 0.55, 0.35, 1.6
@@ -2734,22 +2942,22 @@ def attack1_fn():
                      R_g=(0.06, -0.40, 1.30), R_b=D(0.80, 0.20, -0.40), R_p=(-0.5, -0.1, -0.85), R_ikw=1.0, L_ikw=1.0)),
         (0.245, pose(base, feet_idle(R=Rf), sp=(7 * D2R, -1 * D2R, -4 * D2R), hz=0.873, hp=9 * D2R, hyaw=-2 * D2R,
                      head_y=4 * D2R, R_g=(-0.05, -0.52, 1.21), R_b=D(0.85, -0.50, 0.0), R_p=(-0.5, 0.2, -0.85),
-                     R_ikw=1.0, L_ikw=1.0)),
+                     R_ikw=1.0, L_ikw=0.0, L_flex=-12 * D2R, L_abd=26 * D2R, L_el=30 * D2R, L_twist=0 * D2R)),
         (0.28, pose(base, feet_idle(R=Rf), sp=(7 * D2R, -3 * D2R, -14 * D2R), hz=0.87, hp=9 * D2R, hyaw=-6 * D2R,
                     head_y=10 * D2R, R_g=(-0.24, -0.50, 1.19), R_b=D(0.70, -0.71, 0.0), R_p=(-0.5, 0.3, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-30 * D2R, L_abd=38 * D2R, L_el=34 * D2R, L_twist=0 * D2R)),
         (0.33, pose(base, feet_idle(R=Rf), sp=(6 * D2R, -4 * D2R, -24 * D2R), hz=0.87, hp=8 * D2R, hyaw=-10 * D2R,
                     head_y=17 * D2R, R_g=(-0.43, -0.33, 1.23), R_b=D(-0.15, -0.97, 0.08), R_p=(-0.4, 0.5, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-40 * D2R, L_abd=46 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.40, pose(base, feet_idle(R=Rf), sp=(5 * D2R, -4 * D2R, -30 * D2R), hz=0.872, hp=7 * D2R, hyaw=-12 * D2R,
                     head_y=20 * D2R, R_g=(-0.50, -0.07, 1.27), R_b=D(-0.72, -0.60, 0.26), R_p=(-0.2, 0.6, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-36 * D2R, L_abd=42 * D2R, L_el=44 * D2R, L_twist=0 * D2R)),
         (0.48, pose(base, feet_idle(R=Rf), sp=(5 * D2R, -3 * D2R, -27 * D2R), hz=0.875, hp=7 * D2R, hyaw=-11 * D2R,
                     head_y=18 * D2R, R_g=(-0.48, -0.04, 1.27), R_b=D(-0.70, -0.62, 0.20), R_p=(-0.2, 0.6, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-26 * D2R, L_abd=34 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.58, pose(base, feet_idle(R=Rmid), sp=(3 * D2R, -1 * D2R, -10 * D2R), hz=0.905, hp=4 * D2R, hyaw=-4 * D2R,
                     head_y=8 * D2R, R_g=(-0.33, -0.10, 1.06), R_b=D(0.0, -0.85, -0.40), R_p=(-0.3, 0.7, -0.5),
-                    R_ikw=1.0, L_ikw=0.4)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-8 * D2R, L_abd=20 * D2R, L_el=30 * D2R, L_twist=0 * D2R)),
         (0.70, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
     ]
     return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0 if t >= T_DRAW else 0.0))
@@ -2762,25 +2970,25 @@ def attack2_fn():
         (0.00, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
         (0.06, pose(base, feet_idle(R=(-0.13, -0.02, -5 * D2R, -6 * D2R, 0.035)), sp=(0, 2 * D2R, -10 * D2R), hz=0.93,
                     hyaw=-4 * D2R, head_y=8 * D2R, R_g=(-0.30, -0.12, 1.24), R_b=D(-0.2, -0.25, 0.95),
-                    R_p=(-0.9, 0.1, -0.4), R_ikw=1.0, L_ikw=0.6)),
+                    R_p=(-0.9, 0.1, -0.4), R_ikw=1.0, L_ikw=0.0, L_flex=30 * D2R, L_abd=18 * D2R, L_el=70 * D2R, L_twist=20 * D2R)),
         (0.13, pose(base, feet_idle(R=(-0.14, -0.10, -6 * D2R, -6 * D2R, 0.06)), sp=(-3 * D2R, 4 * D2R, -22 * D2R),
                     hz=0.94, hyaw=-10 * D2R, head_y=15 * D2R, R_g=(-0.33, 0.0, 1.62), R_b=D(-0.25, 0.55, 0.80),
-                    R_p=(-1.0, 0.3, -0.2), R_ikw=1.0, L_ikw=1.0)),
+                    R_p=(-1.0, 0.3, -0.2), R_ikw=1.0, L_ikw=0.0, L_flex=48 * D2R, L_abd=16 * D2R, L_el=95 * D2R, L_twist=30 * D2R)),
         (0.19, pose(base, feet_idle(R=(-0.15, -0.20, -8 * D2R, 3 * D2R, 0.012)), sp=(0, 2 * D2R, -8 * D2R), hz=0.91,
                     hp=4 * D2R, hyaw=-2 * D2R, head_y=4 * D2R, R_g=(-0.22, -0.40, 1.50), R_b=D(0.2, 0.35, 0.9),
-                    R_p=(-0.9, -0.1, -0.4), R_ikw=1.0, L_ikw=1.0)),
+                    R_p=(-0.9, -0.1, -0.4), R_ikw=1.0, L_ikw=0.0, L_flex=30 * D2R, L_abd=22 * D2R, L_el=80 * D2R, L_twist=20 * D2R)),
         (0.25, pose(base, feet_idle(R=Rf), sp=(8 * D2R, -4 * D2R, 12 * D2R), hz=0.87, hp=10 * D2R, hyaw=8 * D2R,
                     head_y=-8 * D2R, R_g=(0.0, -0.55, 1.15), R_b=D(0.70, -0.50, -0.50), R_p=(-0.6, 0.2, -0.8),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-18 * D2R, L_abd=36 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.33, pose(base, feet_idle(R=Rf), sp=(9 * D2R, -4 * D2R, 24 * D2R), hz=0.865, hp=11 * D2R, hyaw=12 * D2R,
                     head_y=-14 * D2R, R_g=(0.22, -0.38, 0.92), R_b=D(0.75, 0.10, -0.65), R_p=(-0.4, 0.3, -0.9),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-32 * D2R, L_abd=44 * D2R, L_el=36 * D2R, L_twist=0 * D2R)),
         (0.42, pose(base, feet_idle(R=Rf), sp=(8 * D2R, -3 * D2R, 22 * D2R), hz=0.868, hp=10 * D2R, hyaw=11 * D2R,
                     head_y=-12 * D2R, R_g=(0.24, -0.34, 0.92), R_b=D(0.75, 0.12, -0.65), R_p=(-0.4, 0.3, -0.9),
-                    R_ikw=1.0, L_ikw=1.0)),
+                    R_ikw=1.0, L_ikw=0.0, L_flex=-28 * D2R, L_abd=40 * D2R, L_el=40 * D2R, L_twist=0 * D2R)),
         (0.52, pose(base, feet_idle(R=(-0.135, -0.07, -4 * D2R, -8 * D2R, 0.05)), sp=(4 * D2R, -1 * D2R, 8 * D2R),
                     hz=0.90, hp=5 * D2R, hyaw=4 * D2R, head_y=-4 * D2R, R_g=(-0.05, -0.25, 0.95),
-                    R_b=D(0.40, -0.75, -0.50), R_p=(-0.4, 0.6, -0.6), R_ikw=1.0, L_ikw=0.5)),
+                    R_b=D(0.40, -0.75, -0.50), R_p=(-0.4, 0.6, -0.6), R_ikw=1.0, L_ikw=0.0, L_flex=-6 * D2R, L_abd=20 * D2R, L_el=30 * D2R, L_twist=0 * D2R)),
         (0.62, low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})),
     ]
     return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
@@ -2816,6 +3024,68 @@ def attack3_fn():
     ]
     K[-1][1]['L_hdl'] = 1.0
     return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
+
+
+def finisher_fn(from_sheath=False):
+    """Heavy two-handed overhead cleave: settle and gather (anticipation), rise onto the back foot with
+    the blade cocked behind the head, a long lunge step and a full-body drop through the cut (hit 0.60 s),
+    a held impact with the blade low in front, then a weighty recovery to the low ready."""
+    base = idle_params(0.0)
+    two = dict(L_hdl=1.0)
+    Lb = (0.15, 0.17, 12 * D2R, 0.0, 0.0)               # back (left) foot, braced
+    Rlift = (-0.12, -0.12, -6 * D2R, -12 * D2R, 0.10)    # right foot lifting into the lunge
+    Rf = (-0.17, -0.44, -10 * D2R, 0.0, 0.0)            # lunge: right foot planted far forward
+    lr = low_ready(**{k: v for k, v in IK_DEF.items() if k not in LOW_READY})
+    K = [
+        (0.00, lr),
+        (0.14, pose(base, feet_idle(), sp=(6 * D2R, 0, 10 * D2R), hz=0.90, hp=5 * D2R, hyaw=6 * D2R, head_p=-4 * D2R,
+                    R_g=(-0.22, -0.02, 0.90), R_b=D(-0.15, 0.85, -0.50), R_p=(-0.8, 0.3, -0.5), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.8, 0.3, -0.5), **two)),
+        (0.34, pose(base, feet_idle(L=Lb, R=Rlift), sp=(-12 * D2R, 2 * D2R, -6 * D2R), hz=0.97, hp=-8 * D2R,
+                    hyaw=-4 * D2R, head_p=-2 * D2R, R_g=(-0.06, 0.06, 1.90), R_b=D(0.05, 0.80, -0.60),
+                    R_p=(-0.8, -0.4, 0.2), R_ikw=1.0, L_ikw=1.0, L_p=(0.8, -0.4, 0.2), **two)),
+        (0.46, pose(base, feet_idle(L=Lb, R=(-0.14, -0.26, -8 * D2R, -16 * D2R, 0.08)), sp=(-14 * D2R, 2 * D2R, -5 * D2R),
+                    hz=0.96, hp=-10 * D2R, head_p=-4 * D2R, R_g=(-0.05, 0.10, 1.92), R_b=D(0.05, 0.62, -0.78),
+                    R_p=(-0.8, -0.4, 0.2), R_ikw=1.0, L_ikw=1.0, L_p=(0.8, -0.4, 0.2), **two)),
+        (0.53, pose(base, feet_idle(L=Lb, R=Rf), sp=(4 * D2R, 0, -3 * D2R), hz=0.88, hp=6 * D2R, head_p=-8 * D2R,
+                    R_g=(-0.03, -0.42, 1.80), R_b=D(0.0, -0.20, 0.98), R_p=(-0.8, -0.2, -0.3), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.8, -0.2, -0.3), **two)),
+        (0.60, pose(base, feet_idle(L=Lb, R=Rf), sp=(30 * D2R, 0, -2 * D2R), hz=0.74, hp=24 * D2R, head_p=-18 * D2R,
+                    R_g=(-0.02, -0.70, 0.98), R_b=D(0.0, -0.90, -0.44), R_p=(-0.6, 0.3, -0.8), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.3, -0.8), **two)),
+        (0.68, pose(base, feet_idle(L=Lb, R=Rf), sp=(34 * D2R, 0, -2 * D2R), hz=0.70, hp=27 * D2R, head_p=-20 * D2R,
+                    R_g=(0.0, -0.62, 0.70), R_b=D(0.03, -0.72, -0.70), R_p=(-0.6, 0.4, -0.7), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.4, -0.7), **two)),
+        (0.82, pose(base, feet_idle(L=Lb, R=Rf), sp=(32 * D2R, 0, -2 * D2R), hz=0.71, hp=25 * D2R, head_p=-17 * D2R,
+                    R_g=(0.0, -0.60, 0.72), R_b=D(0.03, -0.72, -0.70), R_p=(-0.6, 0.4, -0.7), R_ikw=1.0,
+                    L_ikw=1.0, L_p=(0.6, 0.4, -0.7), **two)),
+        (0.98, pose(base, feet_idle(R=(-0.15, -0.20, -6 * D2R, -10 * D2R, 0.06)), sp=(12 * D2R, 0, -2 * D2R), hz=0.86,
+                    hp=9 * D2R, head_p=-6 * D2R, R_g=(-0.12, -0.36, 0.98), R_b=D(0.1, -0.80, -0.55), R_p=(-0.4, 0.6, -0.6),
+                    R_ikw=1.0, L_ikw=0.6, L_p=(0.7, 0.3, -0.6), **two)),
+        (1.20, lr),
+    ]
+    K[-1][1]['L_hdl'] = 1.0
+    if not from_sheath:
+        return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
+    # Variant played when the finisher starts with the sword still in the scabbard (out of idle or a roll):
+    # the same cut and the same hit time, but the right hand first draws across the body (as Attack1) and
+    # carries the blade straight up into the overhead cock; the left hand joins on the hilt at the top.
+    K = [
+        (0.00, idle0()),
+        (0.07, pose(base, sp=(4 * D2R, 0, 12 * D2R), hz=0.915, hp=4 * D2R, hyaw=6 * D2R, head_y=-8 * D2R,
+                    R_g=(0.10, -0.20, 1.05), R_b=D(0.3, 0.4, -0.85), R_p=(-0.6, -0.6, -0.4), R_ikw=0.85, R_scab=0.9)),
+        (0.13, pose(base, sp=(5 * D2R, 0, 18 * D2R), hz=0.90, hp=6 * D2R, hyaw=8 * D2R, head_y=-12 * D2R,
+                    head_p=-4 * D2R, R_g=(0.25, -0.11, 1.07), R_b=D(0.24, 0.51, -0.82), R_p=(-0.6, -0.6, -0.4),
+                    R_ikw=1.0, R_scab=1.0)),
+        (0.18, pose(base, sp=(2 * D2R, 0, 10 * D2R), hz=0.91, hp=3 * D2R, hyaw=4 * D2R, head_y=-6 * D2R,
+                    R_g=(0.19, -0.23, 1.27), R_b=D(0.24, 0.51, -0.82), R_p=(-0.6, -0.5, -0.5),
+                    R_ikw=1.0, R_scab=1.0, R_draw=0.25)),
+        (0.26, pose(base, feet_idle(R=(-0.13, -0.06, -6 * D2R, -6 * D2R, 0.05)), sp=(-6 * D2R, 1 * D2R, 0 * D2R),
+                    hz=0.94, hp=-3 * D2R, hyaw=0, head_p=-3 * D2R,
+                    R_g=(0.0, -0.10, 1.62), R_b=D(0.10, 0.70, -0.70), R_p=(-0.8, -0.3, 0.0), R_ikw=1.0,
+                    L_ikw=0.6, L_p=(0.8, -0.3, 0.0))),
+    ] + [k for k in K if k[0] >= 0.34]
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0 if t >= T_DRAW else 0.0))
 
 
 def sheathe_fn():
@@ -2870,8 +3140,10 @@ def dodge_fn():
         (0.55, pose(base, feet_idle(), sp=(4 * D2R, 0, 0), hz=0.90, hp=(360 + 4) * D2R, head_p=-4 * D2R,
                     **{s + k: v for s in 'LR' for k, v in (('_flex', 8 * D2R), ('_abd', 12 * D2R), ('_el', 28 * D2R))})),
     ]
-    roll_w = lambda t: smoothstep(0.09, 0.14, t) * (1 - smoothstep(0.34, 0.42, t))
-    tuck_w = lambda t: smoothstep(0.08, 0.15, t) * (1 - smoothstep(0.31, 0.40, t))
+    # wide blend windows: the hips path hands over to the ball centre (and the legs tuck) over 6-8
+    # frames, not 3, so the legs do not snap into the tuck
+    roll_w = lambda t: smoothstep(0.06, 0.16, t) * (1 - smoothstep(0.32, 0.45, t))
+    tuck_w = lambda t: smoothstep(0.05, 0.17, t) * (1 - smoothstep(0.29, 0.43, t))
 
     def post(P, t):
         R = hips_R(P)
@@ -2935,6 +3207,8 @@ def combat_specs():
         ('Attack1', ATTACK_T['Attack1'], attack1_fn()),
         ('Attack2', ATTACK_T['Attack2'], attack2_fn()),
         ('Attack3', ATTACK_T['Attack3'], attack3_fn()),
+        ('Finisher', ATTACK_T['Finisher'], finisher_fn()),
+        ('FinisherDraw', ATTACK_T['Finisher'], finisher_fn(True)),
         ('Dodge', DODGE_T, dodge_fn()),
         ('Hit', HIT_T, hit_fn()),
         ('Die', DIE_T, die_fn()),
@@ -2946,6 +3220,30 @@ def combat_specs():
 KEYED_BONES = None
 
 
+def smooth_hips_z(Ps, loop, r=4):
+    """Round off the reach-limit corners of the hips height (clamp_hips) that read as a one-frame
+    drop at heel strike: min-filter then Gaussian over the same radius, so the result never rises
+    above the reachable height (no leg overreach)."""
+    n = len(Ps)
+    per = n - 1 if loop else None
+    raw = [P['hz'] for P in Ps]
+
+    def at(i):
+        if loop:
+            return raw[i % per]
+        return raw[min(max(i, 0), n - 1)]
+    mn = [min(at(i + k) for k in range(-r, r + 1)) for i in range(-r, n + r)]   # index shifted by r
+    sig = r / 2.0
+    wts = [math.exp(-0.5 * (k / sig) ** 2) for k in range(-r, r + 1)]
+    tw = sum(wts)
+    for i in range(n):
+        Ps[i]['hz'] = sum(w * mn[i + r + k] for w, k in zip(wts, range(-r, r + 1))) / tw
+    return Ps
+
+
+LOOPS = ('Idle', 'Walk', 'Run')
+
+
 def bake_action(arm, name, nframes, fn):
     act = bpy.data.actions.new(name)
     act.use_fake_user = True
@@ -2954,8 +3252,9 @@ def bake_action(arm, name, nframes, fn):
     prev = {}
     LEG['maxover'] = 0.0
     hzs = []
+    Ps = smooth_hips_z([fn(f / FPS) for f in range(nframes + 1)], name in LOOPS, 4 if name in LOOPS else 3)
     for f in range(nframes + 1):
-        P = fn(f / FPS)
+        P = Ps[f]
         hzs.append(P['hz'])
         apply_params(arm, P)
         bpy.context.view_layer.update()
@@ -2997,12 +3296,453 @@ def build_animations(arm):
 
 
 # =============================================================================================
+# High-poly source + bake (tangent normal, AO, base colour, roughness, metal, alpha) onto unique game UVs
+# =============================================================================================
+BAKE_DIR = os.path.join(TEX_DIR, 'baked')
+HP_COLL = 'HighPoly'
+# material -> (atlas size, cage extrusion, max ray distance). The cloth uses a short ray so the cape lining
+# (8 mm under the outer layer) never picks up the outer surface.
+BAKE_SETS = {'M_Armor': (2048, 0.012, 0.030), 'M_Gold': (1024, 0.010, 0.026),
+             'M_Cloth': (2048, 0.004, 0.009), 'M_Visor': (256, 0.006, 0.016)}
+BAKE_MAPS = ('basecolor', 'orm', 'normal')
+
+
+def baked_path(mat, kind):
+    return os.path.join(BAKE_DIR, '%s_%s.png' % (mat, kind))
+
+
+def have_bakes():
+    return all(os.path.exists(baked_path(m, k)) for m in BAKE_SETS for k in BAKE_MAPS)
+
+
+def build_highpoly():
+    """The high-poly sculpt source, kept in the .blend (collection 'HighPoly', hidden, never exported).
+    Every opaque low-poly part is copied (hair cards excluded) with: bevelled hard edges (armour/gold),
+    two more subdivision levels, displacement from the procedural height maps (hammered dents, engraved
+    trim + cloud scrolls, lamellar rows and lacing on the armour atlas), a Voronoi hammer-dimple layer on
+    metal, wrinkle folds on cloth, and real rivet domes on the lamellar plates. --bake transfers it onto
+    the game mesh. Edit freely: the modifiers stay live."""
+    hp = bpy.data.collections.new(HP_COLL)
+    bpy.context.scene.collection.children.link(hp)
+    tex_h = {}
+    for key, img in (('armor', 'armor_height'), ('emboss', 'cloth_emboss')):
+        t = bpy.data.textures.new('HP_%s_height' % key, 'IMAGE')
+        t.image = load_image(img, 'Non-Color')
+        t.extension = 'EXTEND'
+        tex_h[key] = t
+    hammer = bpy.data.textures.new('HP_hammer_dimples', 'VORONOI')
+    hammer.noise_scale = 0.011
+    hammer.distance_metric = 'DISTANCE_SQUARED'
+    folds = bpy.data.textures.new('HP_cloth_wrinkles', 'STUCCI')
+    folds.noise_scale = 0.045
+    folds.stucci_type = 'PLASTIC'
+    folds.noise_type = 'SOFT_NOISE'
+    hp_objs = []
+    for o in PARTS:
+        mat = o.data.materials[0].name if o.data.materials else ''
+        if mat not in BAKE_SETS:
+            continue
+        c = o.copy()
+        c.data = o.data.copy()
+        c.name = 'HP_' + o.name
+        c.data.name = c.name
+        c.parent = None
+        c.matrix_world = o.matrix_world
+        hp.objects.link(c)
+        for md in list(c.modifiers):
+            if md.type == 'ARMATURE':
+                c.modifiers.remove(md)
+        metal = mat in ('M_Armor', 'M_Gold', 'M_Visor')
+        if metal:
+            bv = c.modifiers.new('HP_Bevel', 'BEVEL')
+            bv.width = 0.0011
+            bv.segments = 2
+            bv.limit_method = 'ANGLE'
+            bv.angle_limit = math.radians(38)
+            bv.harden_normals = False
+        sd = c.modifiers.new('HP_Subdiv', 'SUBSURF')
+        sd.levels = sd.render_levels = 2
+        sd.quality = 3
+        if mat == 'M_Armor':
+            d = c.modifiers.new('HP_Engrave', 'DISPLACE')
+            d.texture = tex_h['armor']
+            d.texture_coords = 'UV'
+            d.uv_layer = 'UVMap'
+            d.mid_level = 0.6
+            d.strength = 0.0015
+        if metal:
+            d = c.modifiers.new('HP_Hammer', 'DISPLACE')
+            d.texture = hammer
+            d.texture_coords = 'LOCAL'
+            d.mid_level = 0.5
+            d.strength = -0.0011 if mat == 'M_Armor' else -0.0003
+        else:
+            d = c.modifiers.new('HP_Wrinkles', 'DISPLACE')
+            d.texture = folds
+            d.texture_coords = 'LOCAL'
+            d.mid_level = 0.5
+            d.strength = 0.0022
+        if o.name == 'Cape':
+            # raised gold embroidery (emblem + border): one more subdivision level so the relief resolves
+            sd.levels = sd.render_levels = 3
+            d = c.modifiers.new('HP_Embroidery', 'DISPLACE')
+            d.texture = tex_h['emboss']
+            d.texture_coords = 'UV'
+            d.uv_layer = 'UVMap'
+            d.mid_level = 0.0
+            d.strength = 0.0016
+        hp_objs.append(c)
+    # rivet domes on the lamellar plates, snapped onto the outer plate surface
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    mb = MB()
+    nr, nu = 3, 8
+    rect = inset(A_STEEL)
+    cu, cv = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+    placed = 0
+    for (q, n) in RIVETS:
+        n = Vector(n).normalized()
+        hit, loc, nrm, _, ob, _ = bpy.context.scene.ray_cast(dg, q + n * 0.02, -n, distance=0.035)
+        if not hit or ob is None or 'Lamellar' not in ob.name:
+            continue
+        e1 = n.cross(Vector((0, 0, 1)))
+        e1 = e1.normalized() if e1.length > 1e-4 else Vector((1, 0, 0))
+        e2 = n.cross(e1)
+        r = 0.0032
+        rows = []
+        for j in range(nr + 1):
+            th = (math.pi / 2) * j / nr
+            row = []
+            for i in range(nu):
+                ph = 2 * math.pi * i / nu
+                row.append(loc - nrm * 0.0008 + (e1 * math.cos(ph) + e2 * math.sin(ph)) * (r * math.cos(th)) + nrm * (r * 0.75 * math.sin(th)))
+            rows.append(row)
+        base = mb.grid(rows, closed=True, rect=(cu, cv, cu + 1e-4, cv + 1e-4), W='root')
+        mb.fan([base + nr * nu + i for i in range(nu)], loc - nrm * 0.0008 + nrm * (r * 0.75), (cu, cv, cu, cv), 'root')
+        placed += 1
+    if placed:
+        me = bpy.data.meshes.new('HP_Rivets')
+        me.from_pydata([tuple(v) for v in mb.v], [], [tuple(f) for f in mb.f])
+        uvl = me.uv_layers.new(name='UVMap')
+        uvl.data.foreach_set('uv', [c_ for fuv in mb.uv for uv in fuv for c_ in uv])
+        me.materials.append(MATS['armor'])
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        bm.to_mesh(me)
+        bm.free()
+        me.shade_smooth()
+        ro = bpy.data.objects.new('HP_Rivets', me)
+        hp.objects.link(ro)
+        hp_objs.append(ro)
+    log('high-poly: %d objects, %d of %d rivets placed' % (len(hp_objs), placed, len(RIVETS)))
+    for o in hp_objs:
+        o.hide_set(True)
+        o.hide_render = True
+    return hp_objs
+
+
+def unwrap_bake_uvs(objs):
+    """Unique, non-overlapping 'UVBake' layout per material (every material gets its own 0-1 atlas). Hair-card
+    faces keep their strand UVs. Deterministic for a given mesh."""
+    for o in objs:
+        src = o.data.uv_layers['UVMap']
+        uvb = o.data.uv_layers.new(name='UVBake', do_init=False)
+        buf = [0.0] * (2 * len(src.data))
+        src.data.foreach_get('uv', buf)
+        uvb.data.foreach_set('uv', buf)
+        o.data.uv_layers.active = uvb
+    view = bpy.context.view_layer
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    for o in objs:
+        o.select_set(True)
+    view.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_mode(type='FACE')
+    for mname in BAKE_SETS:
+        has = False
+        for o in objs:
+            idx = {i for i, m in enumerate(o.data.materials) if m and m.name == mname}
+            bm = bmesh.from_edit_mesh(o.data)
+            for f in bm.faces:
+                f.select_set(f.material_index in idx)
+                has = has or f.material_index in idx
+            bmesh.update_edit_mesh(o.data)
+        if has:
+            bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0.0035, area_weight=0.0,
+                                     correct_aspect=True, scale_to_bounds=False)
+    for o in objs:
+        bm = bmesh.from_edit_mesh(o.data)
+        for f in bm.faces:
+            f.select_set(False)
+        bmesh.update_edit_mesh(o.data)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def _img_pixels(img):
+    a = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+    img.pixels.foreach_get(a)
+    return a.reshape(img.size[1], img.size[0], 4)
+
+
+def _emit_rewire(mats, socket):
+    """Temporarily drive each material's output with an Emission of what feeds the BSDF input `socket`."""
+    saved = []
+    for m in mats:
+        nt = m.node_tree
+        bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+        em = nt.nodes.new('ShaderNodeEmission')
+        em.inputs['Strength'].default_value = 1.0
+        inp = bsdf.inputs[socket]
+        if inp.is_linked:
+            nt.links.new(inp.links[0].from_socket, em.inputs['Color'])
+        else:
+            v = inp.default_value
+            em.inputs['Color'].default_value = tuple(v) if hasattr(v, '__len__') else (v, v, v, 1.0)
+        old = out.inputs['Surface'].links[0].from_socket
+        nt.links.new(em.outputs['Emission'], out.inputs['Surface'])
+        saved.append((nt, em, old, out))
+    return saved
+
+
+def _emit_restore(saved):
+    for nt, em, old, out in saved:
+        nt.links.new(old, out.inputs['Surface'])
+        nt.nodes.remove(em)
+
+
+def bake_highpoly(lowpolys, hp_objs):
+    """Cycles selected-to-active bake from the HighPoly collection onto the game mesh's 'UVBake' layout.
+    Writes blender/textures/baked/<material>_{basecolor,orm,normal}.png (ORM: R = baked AO, G = roughness,
+    B = metal). Only runs with --bake (slow on CPU); normal builds reuse the saved bakes."""
+    t0 = time.time()
+    scene = bpy.context.scene
+    view = bpy.context.view_layer
+    scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.use_denoising = False
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new('BakeWorld')
+    scene.world.light_settings.distance = 0.09
+    rb = scene.render.bake
+    rb.use_selected_to_active = True
+    rb.use_cage = False
+    rb.margin = 12
+    rb.margin_type = 'EXTEND'
+    rb.use_clear = True
+    os.makedirs(BAKE_DIR, exist_ok=True)
+    # proxies: one object per baked material, carrying UVBake
+    proxies = {}
+    for lp in lowpolys:
+        for mi, m in enumerate(lp.data.materials):
+            if not m or m.name not in BAKE_SETS:
+                continue
+            c = lp.copy()
+            c.data = lp.data.copy()
+            scene.collection.objects.link(c)
+            c.modifiers.clear()
+            bm = bmesh.new()
+            bm.from_mesh(c.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index != mi], context='FACES')
+            bm.to_mesh(c.data)
+            bm.free()
+            c.data.uv_layers.active = c.data.uv_layers['UVBake']
+            proxies.setdefault(m.name, []).append(c)
+    # Cycles is invoked once per high-poly source object (with a full scene sync each time): bake from one
+    # merged, modifier-applied copy per material instead of the ~40 live, editable HP_ objects.
+    dg = bpy.context.evaluated_depsgraph_get()
+    for o in hp_objs:
+        o.hide_set(False)
+        o.hide_render = False
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    merged = []
+    for mname in BAKE_SETS:
+        bm = bmesh.new()
+        for o in hp_objs:
+            if not o.data.materials or o.data.materials[0].name != mname:
+                continue
+            me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+            me.transform(o.matrix_world)
+            bm.from_mesh(me)
+            bpy.data.meshes.remove(me)
+        if not bm.faces:
+            bm.free()
+            continue
+        me = bpy.data.meshes.new('BAKE_HP_' + mname)
+        bm.to_mesh(me)
+        bm.free()
+        me.materials.append(bpy.data.materials[mname])
+        for poly in me.polygons:
+            poly.material_index = 0
+        ob = bpy.data.objects.new('BAKE_HP_' + mname, me)
+        scene.collection.objects.link(ob)
+        merged.append(ob)
+        log('bake source %s: %d faces' % (mname, len(me.polygons)))
+    for o in hp_objs:
+        o.hide_render = True
+    live_hp = hp_objs
+    hp_objs = merged
+    hidden = []
+    for o in scene.objects:
+        if o.type == 'MESH' and o not in hp_objs and not o.hide_render:
+            is_proxy = any(o in v for v in proxies.values())
+            if not is_proxy:
+                o.hide_render = True
+                hidden.append(o)
+    for v in proxies.values():
+        for c in v:
+            for attr in ('visible_camera', 'visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow'):
+                setattr(c, attr, False)
+    src_mats = [bpy.data.materials[n] for n in BAKE_SETS if n in bpy.data.materials]
+
+    def run(mname, objs, kind, size, colorspace, bake_type, samples, emit_socket=None, pass_filter=None):
+        img = bpy.data.images.new('BK_%s_%s' % (mname, kind), size, size, alpha=False, float_buffer=True)
+        img.colorspace_settings.name = colorspace
+        mat = bpy.data.materials[mname]
+        nd = mat.node_tree.nodes.new('ShaderNodeTexImage')
+        nd.image = img
+        mat.node_tree.nodes.active = nd
+        saved = _emit_rewire(src_mats, emit_socket) if emit_socket else None
+        scene.cycles.samples = samples
+        size_, ext, ray = BAKE_SETS[mname]
+        rb.cage_extrusion = ext
+        rb.max_ray_distance = ray
+        for o in scene.objects:
+            o.select_set(False)
+        sel = [h for h in hp_objs if h.data.materials and h.data.materials[0].name == mname]
+        for h in sel:
+            h.select_set(True)
+        for c in objs:
+            c.select_set(True)
+        # bake each proxy in turn as the active object (they share one image)
+        for k, c in enumerate(objs):
+            view.objects.active = c
+            rb.use_clear = (k == 0)
+            kw = dict(type=bake_type, use_selected_to_active=True, cage_extrusion=ext, max_ray_distance=ray,
+                      margin=12, use_clear=(k == 0))
+            if bake_type == 'NORMAL':
+                kw.update(normal_space='TANGENT')
+            if pass_filter:
+                kw.update(pass_filter=pass_filter)
+            others = [x for x in objs if x is not c]
+            for x in others:
+                x.select_set(False)
+            bpy.ops.object.bake(**kw)
+            for x in others:
+                x.select_set(True)
+        if saved:
+            _emit_restore(saved)
+        px = _img_pixels(img).copy()
+        mat.node_tree.nodes.remove(nd)
+        bpy.data.images.remove(img)
+        log('bake %-8s %-9s %dpx %.1fs' % (mname, kind, size, time.time() - t0))
+        return px
+
+    for mname, objs in proxies.items():
+        size = BAKE_SETS[mname][0]
+        nrm = run(mname, objs, 'normal', size, 'Non-Color', 'NORMAL', 4)
+        ao = run(mname, objs, 'ao', size, 'Non-Color', 'AO', 16)
+        col = run(mname, objs, 'color', size, 'sRGB', 'EMIT', 6, emit_socket='Base Color')
+        rough = run(mname, objs, 'rough', size, 'Non-Color', 'EMIT', 2, emit_socket='Roughness')
+        metal = run(mname, objs, 'metal', size, 'Non-Color', 'EMIT', 2, emit_socket='Metallic')
+        alpha = run(mname, objs, 'alpha', size, 'Non-Color', 'EMIT', 2, emit_socket='Alpha') if mname == 'M_Cloth' else None
+        # colour is baked as linear radiance: convert to display (sRGB) values for the PNG
+        cover = (nrm[..., 2] > 0.1).astype(np.float32)     # texels the bake wrote (islands + margin)
+        c = np.clip(col[..., :3], 0, 1)
+        c = np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
+        c = push_pull_fill(c, cover)
+        a = np.ones(c.shape[:2], np.float32)
+        if alpha is not None:
+            a = np.where(cover > 0, (alpha[..., 0] > 0.5).astype(np.float32), 1.0)
+        save_png_dir(baked_path(mname, 'basecolor'), np.concatenate([c, a[..., None]], -1))
+        aoc = np.clip(ao[..., 0], 0, 1) * 0.85 + 0.15      # keep a little bounce light in the crevices
+        orm = np.stack([aoc, np.clip(rough[..., 0], 0.04, 1), np.clip(metal[..., 0], 0, 1)], -1)
+        orm = push_pull_fill(orm, cover)
+        if size >= 2048:      # AO / roughness / metal are low-frequency: half resolution keeps the GLB small
+            orm = orm.reshape(size // 2, 2, size // 2, 2, 3).mean(axis=(1, 3))
+        save_png_dir(baked_path(mname, 'orm'), orm)
+        save_png_dir(baked_path(mname, 'normal'), push_pull_fill(np.clip(nrm[..., :3], 0, 1), cover))
+    for v in proxies.values():
+        for c in v:
+            me = c.data
+            bpy.data.objects.remove(c)
+            bpy.data.meshes.remove(me)
+    for o in hidden:
+        o.hide_render = False
+    for o in merged:
+        me = o.data
+        bpy.data.objects.remove(o)
+        bpy.data.meshes.remove(me)
+    for o in live_hp:
+        o.hide_set(True)
+        o.hide_render = True
+    log('bake done in %.1fs' % (time.time() - t0))
+
+
+def push_pull_fill(img, mask):
+    """Fill texels outside the UV islands (mask == 0) with a smooth pull-push average of the nearest baked
+    texels, so mip-mapping never blends the black background into seams (and alpha-tested cloth never
+    opens cracks along island borders)."""
+    levels = []
+    c = img * mask[..., None]
+    w = mask.astype(np.float32)
+    while min(w.shape) > 1:
+        levels.append((c, w))
+        h2, w2 = w.shape[0] // 2, w.shape[1] // 2
+        c = c[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2, -1).sum(axis=(1, 3))
+        w = w[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2).sum(axis=(1, 3))
+    fill = c / np.maximum(w, 1e-6)[..., None]
+    for c, w in reversed(levels):
+        up = np.repeat(np.repeat(fill, 2, 0), 2, 1)[:w.shape[0], :w.shape[1]]
+        fill = np.where((w > 0)[..., None], c / np.maximum(w, 1e-6)[..., None], up)
+    return np.where((mask > 0)[..., None], img, fill)
+
+
+def save_png_dir(path, arr):
+    h, w = arr.shape[:2]
+    rgba = np.ones((h, w, 4), np.float32)
+    rgba[..., :arr.shape[2]] = arr
+    img = bpy.data.images.new('save_tmp', w, h, alpha=arr.shape[2] == 4, float_buffer=False)
+    img.colorspace_settings.name = 'Non-Color'
+    img.pixels.foreach_set(rgba.ravel())
+    img.filepath_raw = path
+    img.file_format = 'PNG'
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def game_materials():
+    """Export materials (fake users in the .blend): baked atlases on UVBake. Named GAME_<M_x>; swapped in
+    under the runtime names M_x for the glTF export."""
+    out = {}
+    for mname in BAKE_SETS:
+        b = bpy.data.images.load(baked_path(mname, 'basecolor'), check_existing=True)
+        b.colorspace_settings.name = 'sRGB'
+        o = bpy.data.images.load(baked_path(mname, 'orm'), check_existing=True)
+        o.colorspace_settings.name = 'Non-Color'
+        n = bpy.data.images.load(baked_path(mname, 'normal'), check_existing=True)
+        n.colorspace_settings.name = 'Non-Color'
+        src = bpy.data.materials[mname]
+        bsdf = next(x for x in src.node_tree.nodes if x.type == 'BSDF_PRINCIPLED')
+        em = tuple(bsdf.inputs['Emission Color'].default_value)
+        es = bsdf.inputs['Emission Strength'].default_value
+        m = make_material('GAME_' + mname, b, o, n, alpha_clip=(mname == 'M_Cloth'), normal_strength=1.0,
+                          emission=em if es > 0 else None, emission_strength=es, occlusion=True)
+        m.use_fake_user = True
+        out[mname] = m
+    return out
+
+
+# =============================================================================================
 # Export
 # =============================================================================================
 def export_glb():
     scene = bpy.context.scene
     arm = bpy.data.objects['Knight_Rig']
-    src = [o for o in scene.objects if o.type == 'MESH' and o.parent == arm and not o.name.startswith('EXPORT_')]
+    src = [o for o in scene.objects if o.type == 'MESH' and o.parent == arm and not o.name.startswith(('EXPORT_', 'HP_'))]
     if arm.animation_data:
         arm.animation_data.action = None
     for pb in arm.pose.bones:
@@ -3035,6 +3775,35 @@ def export_glb():
         return act
     j_body = join(body, 'EXPORT_Knight_Body')
     j_sword = join(sword, 'EXPORT_Knight_Sword')
+    lows = [j_body, j_sword]
+    log('export: unique bake UVs')
+    unwrap_bake_uvs(lows)
+    if has_arg('--bake'):
+        hp = bpy.data.collections.get(HP_COLL)
+        bake_highpoly(lows, list(hp.objects) if hp else [])
+    use_baked = have_bakes()
+    swapped = []
+    if use_baked:
+        G = {n: (bpy.data.materials.get('GAME_' + n) or None) for n in BAKE_SETS}
+        if has_arg('--bake') or any(v is None for v in G.values()):
+            for v in G.values():
+                if v is not None:
+                    bpy.data.materials.remove(v)
+            G = game_materials()
+        for n, gm in G.items():
+            bpy.data.materials[n].name = n + '_SRC'
+            gm.name = n
+            swapped.append((n, gm))
+        for o in lows:
+            for sl in o.material_slots:
+                if sl.material and sl.material.name.endswith('_SRC'):
+                    sl.material = G[sl.material.name[:-4]]
+            o.data.uv_layers.remove(o.data.uv_layers['UVMap'])
+            o.data.uv_layers['UVBake'].active_render = True
+    else:
+        log('export: no baked textures in %s (run with --bake); exporting the tiled source materials' % BAKE_DIR)
+        for o in lows:
+            o.data.uv_layers.remove(o.data.uv_layers['UVBake'])
     for o in scene.objects:
         o.select_set(False)
     arm.select_set(True)
@@ -3047,13 +3816,43 @@ def export_glb():
         export_animations=True, export_animation_mode='ACTIONS', export_force_sampling=True, export_frame_step=1,
         export_optimize_animation_size=False, export_anim_slide_to_zero=True,
         export_def_bones=False, export_leaf_bone=False, export_skins=True, export_morph=False,
-        export_image_format='WEBP', export_image_quality=88, export_tangents=False, export_yup=True,
+        export_image_format='WEBP', export_image_quality=88, export_tangents=use_baked, export_yup=True,
         export_vertex_color='MATERIAL', export_rest_position_armature=True, export_reset_pose_bones=True)
     for o in (j_body, j_sword):
         me = o.data
         bpy.data.objects.remove(o)
         bpy.data.meshes.remove(me)
+    for n, gm in swapped:
+        gm.name = 'GAME_' + n
+        bpy.data.materials[n + '_SRC'].name = n
     report_glb()
+    optimize_glb()
+
+
+def optimize_glb():
+    """Post-process with glTF-Transform: weld/dedup, animation resample (lossless within 1e-4),
+    KHR_mesh_quantization and EXT_meshopt_compression (three.js: GLTFLoader.setMeshoptDecoder).
+    Skipped with --no-optimize or when npx is unavailable (the raw Blender GLB still loads)."""
+    if has_arg('--no-optimize'):
+        return
+    import shutil
+    import subprocess
+    npx = shutil.which('npx')
+    if not npx:
+        log('optimize: npx not found, keeping the raw export')
+        return
+    raw = GLB_PATH[:-4] + '.raw.glb'
+    os.replace(GLB_PATH, raw)
+    cmd = [npx, '-y', '@gltf-transform/cli@4', 'optimize', raw, GLB_PATH, '--compress', 'meshopt',
+           '--texture-compress', 'false', '--simplify', 'false', '--instance', 'false', '--join', 'false',
+           '--flatten', 'false', '--palette', 'false']
+    try:
+        subprocess.run(cmd, check=True, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=600)
+        os.remove(raw)
+        log('optimize: meshopt GLB %d bytes' % os.path.getsize(GLB_PATH))
+    except Exception as ex:  # keep a loadable asset whatever happens
+        log('optimize failed (%s), keeping the raw export' % ex)
+        os.replace(raw, GLB_PATH)
 
 
 def report_glb():
@@ -3147,6 +3946,8 @@ def main():
     build_animations(ARM)
     log('meshes')
     build_parts()
+    log('high-poly source')
+    build_highpoly()
     ntri = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in PARTS)
     log('base-cage triangles (before modifiers): %d, objects: %d' % (ntri, len(PARTS)))
     os.makedirs(os.path.dirname(BLEND_PATH), exist_ok=True)

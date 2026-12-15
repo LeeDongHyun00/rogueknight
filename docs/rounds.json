@@ -403,6 +403,17 @@
    "accepted": true,
    "regressionCheck": "r9 lost death_dissolve/death_late: dissolve shader read meshopt-quantized position, so body stayed solid and a wing slab floated (lead-verified). r9b skins a rest-pose attribute for the dissolve; lead re-verified identical to main at both frames.",
    "gap": "Body forms read as soft rounded toy-like primitives (bulbous torso dome, gold stripes on smooth capsules, mitten fists, plain dome helm). Wants discrete hard-surface plates with bevels/thickness, overlapping lames, angular pauldrons breaking the silhouette, segmented gauntlets, engraving/rivets on dark steel, taller heroic proportions. Secondary: small rigid crimson cloth; telegraph emissive blows feathers to white; popcorn down tufts; flat matte navy steel; halo reads as a second black sun; debug text overlay in preview renders."
+  },
+  {
+   "id": "R36",
+   "track": "CHAR",
+   "candidate": "CHAR r5 (e0ff55e): on r4 anim base; draped hood mantle, solid crimson twill cape with raised gold embroidered border + emblem, 5 modelled folds + thickness, denser stable plume, worn hammered steel with broad gold rim, FinisherDraw clip, sword hand-off blend, lunge foot locks; 51.5k tris, 4.89 MB glb",
+   "against": "main 6dcbe6a (CHAR r3), 1280x720 x19 + 1920x1080 hero front/back",
+   "verdict": "blind pairs: candidate 17, best 3, tie 1 (medium)",
+   "smoke": "58/58",
+   "animQA": "foot sliding PASS, ground contact PASS, secondary PASS, popping FAIL (5.00% bone-frames over, 154 events); main fails sliding (up to 104 cm) and has the duplicate-sword bug",
+   "accepted": true,
+   "gap": "Plume reads as one opaque flat white sheet/ribbon hanging down the back over the emblem; wants 15-30 alpha-tested strand cards fanning from a raised crest, hair shading with root-to-tip darkening, an up-then-back rest arc clearing the emblem, 3-4 bone spring chain. Losses: mantle from the front reads as a smooth rubbery lump (best had sculpted folds). Secondary: cape still stiff; armor lacks engraved filigree/edge wear; idle A-pose arms; feet hidden by barley."
   }
  ],
  "open": [
