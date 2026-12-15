@@ -24,6 +24,19 @@ function grant(G, ids) {
     if (!G.run.blessings.includes(b)) G.run.blessings.push(b);
   }
 }
+// scripted wraith attacks: start a wind-up at a fixed scenario time; the blow is staged (never
+// lands) so the knight's combo plays uninterrupted in the captures
+const staged = [];
+function stage(e, at) { if (e) staged.push({ e, at, done: false }); }
+function runStaged(t) {
+  const G = window.__game && window.__game.game;
+  for (const s of staged) {
+    if (G) s.e.swingHit = G.combat.st.swingId;   // staged attackers stay out of the knight's combo
+    if (!s.done && t >= s.at && s.e.alive && s.e.state !== 'dying') { s.done = true; Object.assign(s.e, { state: 'windup', t: 0, struck: false, token: false }); }
+    if (s.e.state === 'strike') s.e.struck = true;
+  }
+}
+const lineCam = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
 const once = () => { const done = new Set(); return (k) => (done.has(k) ? false : (done.add(k), true)); };
 
 function lanternSetup(g, shards) {
@@ -66,15 +79,45 @@ export const gameScenarios = {
     desc: 'Three-hit combo into a pack of wraiths; one winds up a strike (red glint).',
     setup: (g) => {
       prep(g, 5);
+      staged.length = 0;
       place(g, 0, 0.05, 2.1);
-      place(g, 0, 0.9, 3.0, { strafe: 1 });
-      place(g, 0, -0.75, 2.7, { state: 'windup', t: -0.45, token: false });
+      stage(place(g, 0, 1.25, 3.0, { strafe: 1 }), 1.12);   // rears back during the 3rd hit, chops at 1.7
+      stage(place(g, 0, -1.05, 3.0), 0.78);                  // deep in its wind-up at 1.24
       place(g, 1, 2.6, 4.5);
-      place(g, 2, -0.35, 9.0);
+      stage(place(g, 2, -0.35, 9.0), 1.0);
       g.cam.setOrbit(g.player.yaw + Math.PI - 0.45, 0.26, true);
     },
-    script: (t) => ({ attack: (t > 0.5 && t < 0.6) || (t > 0.85 && t < 0.95) || (t > 1.2 && t < 1.3) }),
+    script: (t) => { runStaged(t); return { attack: (t > 0.5 && t < 0.6) || (t > 0.85 && t < 0.95) || (t > 1.2 && t < 1.3) }; },
     captures: [{ at: 1.24, name: 'combat' }, { at: 1.8, name: 'combat_heavy' }],
+  },
+  wraiths: {
+    desc: 'Line-up of the shadow wraiths: blade / glaive / bow archetypes in their three looks (void cowl, bone mask, gat); two rear back into a wind-up.',
+    setup: (g) => {
+      prep(g, 21);
+      staged.length = 0;
+      const L = [[0, 0, -0.62, 4.2], [0, 1, -0.36, 3.7], [1, 2, -0.12, 3.9], [1, 0, 0.12, 3.9], [2, 1, 0.36, 3.7], [2, 2, 0.62, 4.2]];
+      for (const [v, look, a, d] of L) { const e = place(g, v, a, d); if (e) { e.look = look; e.state = 'pose'; e.yaw = Math.atan2(g.player.position.x - e.x, g.player.position.z - e.z); } }
+      // a close, low camera standing just beside the knight (he is out of frame)
+      const p = g.player.position, y = g.player.yaw, gy = g.game.heightAt(p.x, p.z);
+      lineCam.pos.set(p.x + Math.sin(y) * 0.6, gy + 1.45, p.z + Math.cos(y) * 0.6);
+      lineCam.look.set(p.x + Math.sin(y) * 4, gy + 1.25, p.z + Math.cos(y) * 4);
+      g.cam.setOverride(lineCam.pos, lineCam.look);
+    },
+    script: () => ({}),
+    captures: [{ at: 1.0, name: 'wraiths' }],
+  },
+  wraith_windup: {
+    desc: 'A blade wraith and a glaive wraith rear back (red-hot arms, eye flare, ground telegraph), then strike with red trails.',
+    setup: (g) => {
+      prep(g, 23);
+      staged.length = 0;
+      const a = place(g, 0, 0.35, 3.0), b = place(g, 1, -0.4, 3.6);
+      if (a) a.look = 1; if (b) b.look = 2;
+      stage(a, 0.6); stage(b, 0.55);
+      g.cam.setOrbit(g.player.yaw + Math.PI - 0.9, 0.14, true);
+    },
+    script: (t) => { runStaged(t); return {}; },
+    captures: [{ at: 1.05, name: 'wraith_windup' }, { at: 1.22, name: 'wraith_strike' }],
   },
   finisher: {
     desc: 'Full combo on a tough wraith, then the 4th input: the finisher (처단) with slow-mo, shock crescent and ring.',
@@ -155,7 +198,7 @@ export const gameScenarios = {
       if (G && t > 4.2 && G.state === 'boss' && G.boss.alive !== false) { try { G.boss.takeDamage(G.boss.maxHp, g0(G)); } catch {} }
       return {};
     },
-    captures: [{ at: 5.0, name: 'victory_moment' }, { at: 8.5, name: 'victory_break' }, { at: 11.0, name: 'victory' }],
+    captures: [{ at: 5.75, name: 'victory_moment' }, { at: 8.5, name: 'victory_break' }, { at: 11.0, name: 'victory' }],
   },
   defeat: {
     desc: 'Knight falls: collapse, desaturation, 쓰러졌다 panel.',
@@ -166,7 +209,7 @@ export const gameScenarios = {
       place(g, 0, 0.3, 2.2); place(g, 0, -1.2, 2.8); place(g, 1, 2.2, 3.6);
     },
     script: (() => { const o = once(); return (t) => { const G = window.__game && window.__game.game; if (G && t > 0.8 && o('die')) { G.combat.st.iframes = 0; G.hurtPlayer(9999, G.player.position.x + 1, G.player.position.z + 1); } return {}; }; })(),
-    captures: [{ at: 1.5, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
+    captures: [{ at: 1.75, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
   },
 };
 const g0 = (G) => G.player.position;
