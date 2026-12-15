@@ -17,7 +17,7 @@ function ridgeLayer(radius, baseH, amp, seed, opening, segs, rows = 7) {
     const open = 1 - opening * (1 - smoothstep(0.05, 0.75, Math.abs(rel)));
     const u = i / segs * 40;
     let h = baseH + amp * open * (0.35 + 0.65 * ridged(u * 0.55 + seed, seed * 0.3, 4));
-    h += amp * 0.25 * Math.pow(vnoise(u * 3.1 + seed, 2.0), 3); // crags
+    h += amp * 0.14 * Math.pow(vnoise(u * 1.6 + seed, 2.0), 2); // soft crags (no stair-stepped teeth)
     prof.push(h);
   }
   // pine fringe: tiny spikes along the crest of the nearer layers
@@ -32,8 +32,9 @@ function ridgeLayer(radius, baseH, amp, seed, opening, segs, rows = 7) {
       const k = 1 - t * 0.04 * (0.5 + vnoise(i * 0.7, r));
       const y = -25 + (h + 25) * Math.pow(t, 0.9);
       pos.push(x * k, y, z * k);
-      const streak = vnoise(i * 0.9 + seed, r * 0.6) * 0.6 + vnoise(i * 3.1, r * 2.3 + seed) * 0.4;
-      let shade = (0.45 + 0.55 * t) * (0.65 + 0.7 * streak);
+      // vertical streaks (gullies) that vary smoothly with height: no horizontal per-row banding
+      const streak = vnoise(i * 0.35 + seed, t * 1.2) * 0.65 + vnoise(i * 1.3, t * 2.0 + seed) * 0.35;
+      let shade = (0.5 + 0.5 * t) * (0.8 + 0.4 * streak);
       if (r === rows - 1) shade *= 0.45; // dark pine fringe on the crest
       col.push(shade, shade, shade);
     }

@@ -1,6 +1,6 @@
 // The temple precinct along the path (mid-ground depth plane) and the framing pieces near the spawn.
-//  - 돌담 precinct walls with continuous giwa caps that step with the ground, entered through an open 홍살문 on the
-//    stone path;
+//  - 돌담 precinct walls with continuous giwa caps that step with the ground, entered through a single-roofed 대문 on
+//    the stone path;
 //  - single-storey halls (전각) on stone 기단 platforms: free-standing front columns (툇간) on 주춧돌, the wall line
 //    set back behind them, 창방/평방 and 퇴보 beams and 익공 brackets in 단청, a deep 팔작 roof whose eaves sweep up
 //    long and hard into the 추녀 corners, and lattice doors over hanji that vary bay by bay (띠살 / 빗살 / 완자살 /
@@ -138,10 +138,10 @@ export function buildHall(add, lattice, mtx, H, res) {
     if (win) latticeWindow(lattice, frames, m.clone().multiply(Mx(0, 0, 0.1)), { x: (a + b) / 2 - 0.55, y: y0 + 1.25, w: 1.1, h: 0.95, pat, glow, leaves: 2, bar: 0x4a1c14 });
   };
   const bm = mtx.clone().multiply(Mx(0, 0, -hzW, Math.PI));
-  for (let i = 0; i < H.nx; i++) plasterBay(bm, -xs[i + 1], -xs[i], i % 2 === 1, LAT.GRID, H.glow * 0.3);
+  for (let i = 0; i < H.nx; i++) plasterBay(bm, -xs[i + 1], -xs[i], i === 1 || i === 3, LAT.GRID, i === 1 ? H.glow * 0.25 : 0);
   for (const sx of [-1, 1]) {
     const sm = mtx.clone().multiply(Mx(sx * hx, 0, 0, sx * Math.PI / 2));
-    for (let j = 0; j < H.nz; j++) { const a = zsW[j], b = zsW[j + 1]; plasterBay(sm, sx > 0 ? -b : a, sx > 0 ? -a : b, true, j % 2 ? LAT.BIT : LAT.GRID, H.glow * 0.5); }
+    for (let j = 0; j < H.nz; j++) { const a = zsW[j], b = zsW[j + 1]; plasterBay(sm, sx > 0 ? -b : a, sx > 0 ? -a : b, j === 0, j % 2 ? LAT.BIT : LAT.GRID, sx > 0 ? H.glow * 0.4 : 0); }
   }
   for (const g of frames) add('red', g, null, 0.6);
   // ---- 현판 name board under the front eave
@@ -162,42 +162,38 @@ function hallWorld(S) {
   return { x: S.x + lx * c + lz * s, z: S.z - lx * s + lz * c, hx: (L.px1 - L.px0) / 2, hz: (L.pz1 - L.pz0) / 2, yaw: S.rot };
 }
 
-// ---------------------------------------------------------------- 홍살문 across the path (open, low: no stacked roofs
-// that would read as a pagoda or spear the eclipse; its top stays well below the sun in the exploration headings)
+// ---------------------------------------------------------------- 대문 (일주문 type) across the path: two red pillars
+// on 주춧돌, 창방/평방 in 단청, a row of bracket sets, a name board and ONE heavy, low 팔작 roof (no stacked
+// roofs: its ridge stays well below the eclipse in the exploration headings)
 function gate(add, colliders, mtx, X, Z, rot, res) {
   const c = Math.cos(rot), s = Math.sin(rot);
   const toW = (lx, lz) => [X + lx * c + lz * s, Z - lx * s + lz * c];
-  const GW = SITES.precinct.GW, PH = 5.9;
-  add('stone', box(2 * GW + 1.0, 0.4, 1.6, 0, -0.14, 0), mtx, 0.45); // flush threshold (top 6 cm above ground)
+  const GW = SITES.precinct.GW, PR = 0.3, PH = 3.2;
+  add('stone', box(2 * GW + 1.4, 0.4, 2.2, 0, -0.14, 0), mtx, 0.45); // flush threshold (top 6 cm above ground)
   for (const sx of [-1, 1]) {
-    add('stone', box(0.7, 0.06, 0.7, sx * GW, 0.09, 0), mtx, 0.45);
-    add('red', cyl(GATE_COL_R, GATE_COL_R, PH, 16, sx * GW, PH / 2, 0), mtx, 0.6);
-    add('dc', cyl(GATE_COL_R + 0.03, GATE_COL_R + 0.03, 0.22, 16, sx * GW, PH - 0.05, 0), mtx, 0.9);
+    add('stone', box(0.9, 0.06, 0.9, sx * GW, 0.09, 0), mtx, 0.45);
+    add('red', cyl(PR * 0.9, PR, PH, 16, sx * GW, 0.12 + PH / 2, 0), mtx, 0.6);
     const [wx, wz] = toW(sx * GW, 0);
-    colliders.push({ x: wx, z: wz, r: polyR(GATE_COL_R, 16) });
+    colliders.push({ x: wx, z: wz, r: polyR(PR, 16) });
   }
-  // two cross beams, a screen of red arrow shafts between them, taegeuk medallion and trident above
-  add('red', box(2 * GW + 0.5, 0.26, 0.26, 0, 4.55, 0), mtx, 0.6);
-  add('red', box(2 * GW + 0.9, 0.3, 0.3, 0, 5.55, 0), mtx, 0.6);
-  const n = Math.round(GW / 0.42);
-  for (let i = -n + 1; i < n; i++) {
-    if (i === 0) continue;
-    const x = (i * GW) / n;
-    add('red', box(0.045, 1.55, 0.045, x, 5.25, 0), mtx, 0);
-    const tip = new THREE.ConeGeometry(0.07, 0.28, 4);
-    tip.translate(x, 6.15, 0);
-    add('red', tip, mtx, 0);
+  const yb = 0.12 + PH;
+  add('dc', box(2 * GW + 1.2, 0.38, 0.36, 0, yb - 0.1, 0), mtx, 0.9); // 창방
+  add('dc', box(2 * GW + 1.5, 0.2, 0.62, 0, yb + 0.19, 0), mtx, 0.9); // 평방
+  // bracket sets (다포): stacked arms projecting front and back, coloured
+  for (let i = -3; i <= 3; i++) {
+    const x = (i * (GW + 0.6)) / 3;
+    for (let k = 0; k < 3; k++) {
+      add('dc', box(0.22, 0.17, 0.75 + k * 0.45, x, yb + 0.38 + k * 0.17, 0), mtx, 0.9);
+      add('dc', box(0.42 + k * 0.16, 0.15, 0.22, x, yb + 0.39 + k * 0.17, 0), mtx, 0.9);
+    }
   }
-  const disc = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 18);
-  disc.rotateX(Math.PI / 2); disc.translate(0, 5.95, 0);
-  add('dc', disc, mtx, 0.9);
-  add('red', box(0.05, 0.6, 0.05, 0, 6.55, 0), mtx, 0);
-  for (const sx of [-1, 0, 1]) {
-    const pr = new THREE.ConeGeometry(0.05, 0.34, 4);
-    pr.translate(sx * 0.17, 6.9 + (sx ? -0.1 : 0), 0);
-    add('red', pr, mtx, 0);
-  }
-  add('red', box(0.42, 0.05, 0.05, 0, 6.7, 0), mtx, 0);
+  // name board (현판) hung on the front of the 창방
+  add('wood', box(1.5, 0.62, 0.07, 0, yb - 0.6, 0.24), mtx, 0.6);
+  add('dc', box(1.32, 0.46, 0.03, 0, yb - 0.6, 0.28), mtx, 0.9);
+  roofParts(add, { A: GW + 2.0, B: 2.4, OUT: 0.55, YE: yb + 0.9, LIFT: 0.5, LP: 2.4, H: yb + 2.2, XG: GW - 0.2, VB: 0.5 }, res, mtx);
+  // the flanking lanterns' light catches the brackets and the board
+  const q = new THREE.Vector3(0, 2.6, 2.2).applyMatrix4(mtx);
+  addBounce(q.x, q.y, q.z, 7.5, 1.1, 0.35);
 }
 
 // ---------------------------------------------------------------- layout queries (terrain pads, clearing)

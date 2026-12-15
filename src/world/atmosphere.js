@@ -110,7 +110,8 @@ float worldFogAmount(vec3 wp){
   // hugging the valley floor so a layer's base is veiled while its top stands out against the next
   {
     float hA = max(wp.y - 1.0, 0.0);
-    float bands = 0.17 * smoothstep(36.0, 70.0, dist) * exp(-hA / 6.0)
+    float bands = 0.12 * smoothstep(14.0, 34.0, dist) * exp(-hA / 2.2) // ground mist under the mid-ground buildings
+                + 0.2 * smoothstep(40.0, 72.0, dist) * exp(-hA / 6.0)
                 + 0.24 * smoothstep(88.0, 135.0, dist) * exp(-hA / 15.0)
                 + 0.26 * smoothstep(185.0, 280.0, dist) * exp(-hA / 40.0);
     amt = 1.0 - (1.0 - amt) * (1.0 - bands);

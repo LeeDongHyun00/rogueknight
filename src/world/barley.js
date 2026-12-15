@@ -145,9 +145,38 @@ function makeBarleyTexture(rand) {
       else { out[di] = src[si]; out[di + 1] = src[si + 1]; out[di + 2] = src[si + 2]; out[di + 3] = a; }
     }
   }
+  // Mip chain built here with coverage-preserving alpha (Castano): every level keeps the same fraction of texels
+  // above the 0.5 alpha-test cutoff as level 0, so distant stalks neither thin out nor stipple.
+  const cover = (a) => { let n = 0; for (let i = 3; i < a.length; i += 4) if (a[i] >= 128) n++; return n / (a.length / 4); };
+  const c0 = cover(out);
+  const mips = [{ data: out, width: W * 3, height: H }];
+  for (let w = W * 3, h = H; w > 1 || h > 1;) {
+    const prev = mips[mips.length - 1];
+    const nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1);
+    const d = new Uint8Array(nw * nh * 4);
+    const hist = new Uint32Array(256);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      const x0 = Math.min(prev.width - 1, x * 2), x1 = Math.min(prev.width - 1, x * 2 + 1);
+      const y0 = Math.min(prev.height - 1, y * 2), y1 = Math.min(prev.height - 1, y * 2 + 1);
+      const o = (y * nw + x) * 4;
+      for (let c = 0; c < 4; c++) {
+        d[o + c] = (prev.data[(y0 * prev.width + x0) * 4 + c] + prev.data[(y0 * prev.width + x1) * 4 + c] + prev.data[(y1 * prev.width + x0) * 4 + c] + prev.data[(y1 * prev.width + x1) * 4 + c] + 2) >> 2;
+      }
+      hist[d[o + 3]]++;
+    }
+    // alpha value t above which a fraction c0 of the texels lie; scale so that t maps to the cutoff
+    const want = c0 * nw * nh;
+    let acc = 0, t = 255;
+    for (; t > 1; t--) { acc += hist[t]; if (acc >= want) break; }
+    const k = 128 / Math.max(t, 1);
+    for (let i = 3; i < d.length; i += 4) d[i] = Math.min(255, Math.round(d[i] * k));
+    mips.push({ data: d, width: nw, height: nh });
+    w = nw; h = nh;
+  }
   const tex = new THREE.DataTexture(out, W * 3, H, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
+  tex.mipmaps = mips;
+  tex.generateMipmaps = false;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -244,6 +273,9 @@ float baseY = terrainH(wxz);
   float dh = distance(wxz, cameraPosition.xz);
   float vg = max(cameraPosition.y - (baseY + Ht), 0.0);
   float nf = smoothstep(0.45, 1.1, length(vec2(dh, vg)));
+  // thin the crop near the follow camera so large blurred blades never fill the lower frame
+  float thin = (1.0 - smoothstep(1.5, 4.5, dh)) * (1.0 - uBillboard);
+  nf *= step(0.6 * thin, fract(seed * 5.77)) * mix(1.0, 0.75, thin);
   Ht *= nf; wsc *= nf;
 }
 vec2 lp; vec3 cn;
@@ -278,6 +310,11 @@ for (int i = 0; i < 4; i++) {
     vec2 vd = v / max(length(v), 1e-3);
     bend += dir * k * (1.6 + 0.35 * sp * dot(dir, vd));
     vPush = max(vPush, k);
+    if (i == 0) {
+      // around the hero: half the stalks drop away and the rest stay low, so boots and stride read
+      float hk = 1.0 - smoothstep(0.7, 2.6, r);
+      Ht *= (1.0 - 0.4 * hk) * step(0.55 * hk, fract(seed * 9.31));
+    }
   }
 }
 // the hero's wake (recent footsteps) and a soft parting toward the follow camera keep legs and cape readable
@@ -375,14 +412,14 @@ export function createBarley(ctx, terrain) {
   const widthComp = Math.pow(1 / dens, 0.3);
   const hi = quality.tier === 'high';
   const layers = hi ? [
-    { name: 'near', size: 36, perM2: 22, segs: [0, 0.3, 0.55, 0.78, 1], crossed: true, width: 0.55, fade: [-2, -1, 12, 20], ahead: 11, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
-    { name: 'mid', size: 124, perM2: 3.0, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [10, 18, 52, 80], ahead: 50, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
-    { name: 'far', size: 330, perM2: 0.9, segs: [0, 1], crossed: false, width: 0.7, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 0.8, aoMin: 0.95, boost: 1.8 },
+    { name: 'near', size: 36, perM2: 22, segs: [0, 0.3, 0.55, 0.78, 1], crossed: true, width: 0.55, fade: [-2, -1, 12, 20], ahead: 11, hScale: 1.0, aoMin: 0.28 },
+    { name: 'mid', size: 124, perM2: 3.0, segs: [0, 0.55, 1], crossed: true, width: 0.85, fade: [10, 18, 52, 80], ahead: 50, hScale: 1.0, aoMin: 0.55, boost: 1.3 },
+    { name: 'far', size: 330, perM2: 0.9, segs: [0, 1], crossed: false, width: 0.7, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, aoMin: 0.95, boost: 1.8 },
   ] : [
     // mobile tiers: smaller near ring with fewer segments; mid/far thinned harder (they are cheap to lose)
-    { name: 'near', size: 30, perM2: 18, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 9, 15], ahead: 9, hScale: 1.0, mipBoost: 0.4, aoMin: 0.28 },
-    { name: 'mid', size: 120, perM2: 1.1, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, mipBoost: 1.0, aoMin: 0.55, boost: 1.3 },
-    { name: 'far', size: 320, perM2: 0.3, segs: [0, 1], crossed: false, width: 1.1, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, mipBoost: 1.3, aoMin: 0.95, boost: 1.8 },
+    { name: 'near', size: 30, perM2: 17.5, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 9, 15], ahead: 9, hScale: 1.0, aoMin: 0.28 },
+    { name: 'mid', size: 120, perM2: 0.95, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, aoMin: 0.55, boost: 1.3 },
+    { name: 'far', size: 320, perM2: 0.3, segs: [0, 1], crossed: false, width: 1.1, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, aoMin: 0.95, boost: 1.8 },
   ];
   const meshes = [];
   for (const L of layers) {
@@ -414,7 +451,6 @@ export function createBarley(ctx, terrain) {
       uConv: { value: L.name === 'far' ? 0.95 : 0.6 },
       uNormUp: { value: L.name === 'far' ? 0.95 : 0.5 },
       uGlow: { value: L.name === 'far' ? 0.75 : L.name === 'mid' ? 0.45 : 0 },
-      uMipBoost: { value: L.mipBoost },
       uAOMin: { value: L.aoMin },
       uFarMatch: { value: L.name === 'near' ? 1.0 : 0.58 },
     };
@@ -427,7 +463,7 @@ export function createBarley(ctx, terrain) {
         .replace('#include <beginnormal_vertex>', VERT_MAIN)
         .replace('#include <begin_vertex>', 'vec3 transformed = bTransformed;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec2 uTexSize;\nuniform float uMipBoost;\nuniform float uAOMin;\nuniform float uConv;\nuniform float uGlow;\nuniform float uFarMatch;\n' + FRAG_PARS + GLSL_ATMOS)
+        .replace('#include <common>', '#include <common>\nuniform vec2 uTexSize;\nuniform float uAOMin;\nuniform float uConv;\nuniform float uGlow;\nuniform float uFarMatch;\n' + FRAG_PARS + GLSL_ATMOS)
         .replace('#include <alphatest_fragment>', `
   diffuseColor.rgb *= vTint;
   float dFar = smoothstep(28.0, 110.0, distance(vBWPos.xz, cameraPosition.xz));
@@ -458,11 +494,8 @@ export function createBarley(ctx, terrain) {
     float ph = 0.5 + 0.5 * dot(normalize(r + 1e-4), normalize(SUN_DIR.xz));
     diffuseColor.rgb *= mix(1.0, uFarMatch, smoothstep(30.0, 130.0, length(r)) * (1.0 - ph * ph));
   }
-  {
-    vec2 tdx = dFdx(vMapUv * uTexSize), tdy = dFdy(vMapUv * uTexSize);
-    float mip = 0.5 * log2(max(dot(tdx, tdx), dot(tdy, tdy)));
-    diffuseColor.a *= 1.0 + max(mip, 0.0) * uMipBoost;
-  }
+  // coverage is preserved in the mip chain itself; sharpen the test edge to about one pixel
+  diffuseColor.a = (diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a), 1e-4) + 0.5;
   if (diffuseColor.a < 0.5) discard;`)
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
         .replace('#include <opaque_fragment>', `

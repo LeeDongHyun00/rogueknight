@@ -85,8 +85,8 @@ export const SITES = {
   hallR: { x: 20.5, z: -30.5, rot: -Math.PI / 2, ...HALL, glow: 1.2, pats: [[0, 2], [3, 3], [1, 2], [3, 3], [0, 2]] },
   // low wall corner right of the path near the spawn (mid-ground depth, below the camera line)
   // open 정자 in the mid-ground left of the path (~19 m off it), lamp-lit, inside a low giwa-capped wall corner
-  midJeongja: { x: -20, z: 4, rot: Math.PI / 2, wall: { x: -27, z0: 14, x1: -20.5, z1: -5.69 } },
-  frameWall: { x: 6.8, z: 12.5, ax: 4.5, az: 5.0 },
+  midJeongja: { x: -13.5, z: 9, rot: Math.PI / 2, wall: { x: -20, z0: 16, x1: -13, z1: -5.69 } },
+  frameWall: { x: 6.8, z: 12.5, ax: 4.5, az: 18.19 }, // wall run beside the path down to the precinct front wall
   // walled compound behind the spawn (seen in the front / orbit views)
   hallB: { x: 25, z: 80, rot: Math.PI, wx: 13.5, wz: 11, ...HALL, glow: 1.1, pats: [[2, 2], [0, 3], [1, 2], [0, 3], [2, 2]] },
   // far rooflines beyond the play area: [x, z, rot, A, B]
