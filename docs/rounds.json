@@ -414,6 +414,16 @@
    "animQA": "foot sliding PASS, ground contact PASS, secondary PASS, popping FAIL (5.00% bone-frames over, 154 events); main fails sliding (up to 104 cm) and has the duplicate-sword bug",
    "accepted": true,
    "gap": "Plume reads as one opaque flat white sheet/ribbon hanging down the back over the emblem; wants 15-30 alpha-tested strand cards fanning from a raised crest, hair shading with root-to-tip darkening, an up-then-back rest arc clearing the emblem, 3-4 bone spring chain. Losses: mantle from the front reads as a smooth rubbery lump (best had sculpted folds). Secondary: cape still stiff; armor lacks engraved filigree/edge wear; idle A-pose arms; feet hidden by barley."
+  },
+  {
+   "id": "R37",
+   "track": "GAME",
+   "candidate": "GAME r7 (86d6cf2): wraith robe/cowl/mantle geometry, bevelled hwando + glaive meshes, ember-crack emissive, curved crimson-to-gold wind-up arc with white strike frame, black-gold contact spray, stacked pop-and-fade damage numbers (gold crits), boss wing ember shed on victory, feathered lantern pool + softer beam",
+   "against": "main 6dcbe6a",
+   "verdict": "blind pairs: candidate 3, best 1, tie 20 (medium; 20 views unchanged or particle noise only; candidate won all 3 combat views, lost defeat_moment marginally)",
+   "smoke": "58/58",
+   "accepted": true,
+   "gap": "Enemies still read as low-detail near-black hooded cones with stiff T-pose arms; want readable anatomy (hands, gauntlets, mask/gat with depth), moonlit/eclipse rim, real anticipation poses (crouch, blade drawn back, weight shift). Secondary: red telegraph AoE under player is a blurry blood-red smear (want crisp gold/black ring with fill timer); hit flash turns enemy olive/khaki (want gold-white); boss arena flat dark plane; damage number '12' floats above player in boss fight; lantern banner over eclipse."
   }
  ],
  "open": [
