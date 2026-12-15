@@ -1,0 +1,198 @@
+diff --git a/src/player/character.js b/src/player/character.js
+index c8f5887..184715a 100644
+--- a/src/player/character.js
++++ b/src/player/character.js
+@@ -185,6 +185,8 @@ export async function createCharacter(ctx) {
+   // few more frames (the sword arm never spins faster than ~20 deg per 60 Hz frame per joint)
+   const W_CAP = { shoulder_R: 14, upperarm_R: 18, forearm_R: 16, hand_R: 15 };
+   const wCap = allBones.map((b) => W_CAP[b.name] || 0);
++  const W_ACC = 420; // rad/s^2
++  const _sw = new THREE.Vector3();
+   function smoothPose(dt) {
+     if (!sm.init || dt <= 0) {
+       for (let i = 0; i < allBones.length; i++) { sm.q[i].copy(snapQ[i]); sm.p[i].copy(snapP[i]); sm.w[i].set(0, 0, 0); sm.v[i].set(0, 0, 0); }
+@@ -201,8 +203,17 @@ export async function createCharacter(ctx) {
+         const sn = Math.hypot(_sq.x, _sq.y, _sq.z);
+         const ang = 2 * Math.atan2(sn, _sq.w);
+         if (sn > 1e-9) _sv.set(_sq.x, _sq.y, _sq.z).multiplyScalar(ang / sn); else _sv.set(0, 0, 0);
++        if (wCap[i]) _sw.copy(w);
+         w.addScaledVector(_sv, om * om * h).multiplyScalar(1 / (1 + 2 * om * h)); // implicit damping
+-        if (wCap[i] && w.length() > wCap[i]) w.setLength(wCap[i]);
++        if (wCap[i]) {
++          // angular acceleration limit: the sword arm winds up into a fast turn over a few frames
++          _sw.subVectors(w, _sw);
++          const dw = _sw.length(), dm = W_ACC * h;
++          if (dw > dm) w.addScaledVector(_sw, dm / dw - 1);
++          // soft saturation (C1): the cap engages gradually, so it bends the swing instead of kinking it
++          const c = wCap[i], c0 = 0.55 * c, wn = w.length();
++          if (wn > c0) w.setLength(c0 + (c - c0) * Math.tanh((wn - c0) / (c - c0)));
++        }
+         const wl = w.length() * h;
+         if (wl > 1e-9) { _sq.setFromAxisAngle(_sv.copy(w).normalize(), wl); q.premultiply(_sq).normalize(); }
+       }
+@@ -503,6 +514,9 @@ export async function createCharacter(ctx) {
+     const shot = { name, action, t: 0, w: 0, r: 0, fade, outFade: END_FADE, ts, out: false, hold: name === 'Die', done: false, resolve: null };
+     const promise = new Promise((resolve) => { shot.resolve = resolve; });
+     st.shots.push(shot);
++    // any move (a dodge, a hit) interrupts a sheathe that has not finished: the sword stays in hand
++    // and is put away later, instead of flying from the swinging hand to the scabbard mid-roll
++    if (weap.sheathe && weap.drawn && name !== 'Die') { weap.sheathe = null; weap.linger = LINGER * 0.5; }
+     if (name.startsWith('Attack') || name.startsWith('Finisher')) {
+       weap.linger = 0;
+       if (weap.sheathe && weap.drawn) weap.sheathe = null; // interrupt a sheathe that has not finished
+@@ -568,8 +582,8 @@ export async function createCharacter(ctx) {
+   // go of it at the scabbard mouth (hand -> scabbard); the two holds differ by a roll about the blade.
+   // That switch is inertialized in the new holder's space: the previous frame's placement relative to
+   // the new holder fades onto the new hold over WB_T seconds (no single-frame 70-80 deg flip).
+-  const WB_T = 0.16;
+-  const wb = { prev: null, holder: null, t: 1, oq: new THREE.Quaternion(), op: new THREE.Vector3() };
++  const WB_T = 0.24;
++  const wb = { prev: null, holder: null, t: 1, from: null, fromRel: new THREE.Matrix4() };
+   const _wm = new THREE.Matrix4(), _wm2 = new THREE.Matrix4(), _wq = new THREE.Quaternion(), _wp = new THREE.Vector3(), _ws = new THREE.Vector3();
+   let scabRest = null; // weapon placement relative to the scabbard bone in the bind pose
+   function relTo(holderBone, out) { return out.copy(holderBone.matrixWorld).invert().multiply(weaponBone.matrixWorld); }
+@@ -579,8 +593,9 @@ export async function createCharacter(ctx) {
+     if (weap.ow > 0) {
+       _m.copy(weaponBone.parent.matrixWorld).invert().multiply(gripBone.matrixWorld);
+       _m.decompose(_mp, _mq, _ms);
+-      weaponBone.position.lerp(_mp, weap.ow);
+-      weaponBone.quaternion.slerp(_mq, weap.ow);
++      const k = smooth01(weap.ow); // C1 hand-over between the clip's sword and the fist
++      weaponBone.position.lerp(_mp, k);
++      weaponBone.quaternion.slerp(_mq, k);
+       weaponBone.updateMatrixWorld(true);
+     }
+     if (!scabBone) return;
+@@ -590,27 +605,24 @@ export async function createCharacter(ctx) {
+     if (_wp.length() < 0.01 && 2 * Math.acos(Math.min(1, Math.abs(_wq.w))) < 0.05) holder = gripBone;
+     else if (scabRest) {
+       relTo(scabBone, _wm).decompose(_wp, _wq, _ws);
+-      if (_wp.distanceTo(scabRest.p) < 0.01 && _wq.angleTo(scabRest.q) < 0.05) holder = scabBone;
++      if (_wp.distanceTo(scabRest.p) < 0.05 && _wq.angleTo(scabRest.q) < 0.25) holder = scabBone; // (loose: the pose filter lags the scabbard a little)
+     }
+     if (holder && wb.prev && wb.holder && holder !== wb.holder) {
+-      // offset = previous placement relative to the new holder (both measured last frame) vs now
+-      const prevRel = holder === gripBone ? wb.prev.grip : wb.prev.scab;
+-      relTo(holder, _wm).decompose(_wp, _wq, _ws);
+-      prevRel.decompose(_mp, _mq, _ms);
+-      wb.oq.copy(_wq).invert().premultiply(_mq); // prevQ * nowQ^-1
+-      wb.op.copy(_mp).sub(_wp);
++      // the sword keeps riding on its old holder (where it was last frame relative to it) and is
++      // blended over to the new one in world space with a smoothstep: its world velocity is continuous
++      // at the switch (it does not take on the fist's speed in one frame)
++      wb.from = wb.holder; wb.fromRel.copy(wb.holder === gripBone ? wb.prev.grip : wb.prev.scab);
+       wb.t = 0; wb.on = holder;
+     }
+     if (holder) wb.holder = holder;
+     if (wb.t < 1 && wb.on) {
+       wb.t = Math.min(1, wb.t + wb.dt / WB_T);
+-      const k = 1 - wb.t * wb.t * (3 - 2 * wb.t);
+-      relTo(wb.on, _wm).decompose(_wp, _wq, _ws);
+-      _mq.identity().slerp(wb.oq, k);
+-      _wq.premultiply(_mq);
+-      _wp.addScaledVector(wb.op, k);
+-      _wm.compose(_wp, _wq, _ws);
+-      _wm2.copy(weaponBone.parent.matrixWorld).invert().multiply(wb.on.matrixWorld).multiply(_wm);
++      const k = wb.t * wb.t * (3 - 2 * wb.t);
++      _wm.copy(wb.from.matrixWorld).multiply(wb.fromRel).decompose(_mp, _mq, _ms); // riding the old holder
++      weaponBone.matrixWorld.decompose(_wp, _wq, _ws); // on the new holder
++      _mp.lerp(_wp, k); _mq.slerp(_wq, k);
++      _wm.compose(_mp, _mq, _ws);
++      _wm2.copy(weaponBone.parent.matrixWorld).invert().multiply(_wm);
+       _wm2.decompose(weaponBone.position, weaponBone.quaternion, _ws);
+       weaponBone.updateMatrixWorld(true);
+     }
+@@ -871,7 +883,7 @@ export async function createCharacter(ctx) {
+   // drawn position of an animated world point p of the foot: ankle target + yaw-rotated offset
+   const drawn = (l, Aanim, p, psi, Tgt, out) => out.subVectors(p, Aanim).applyAxisAngle(_Y, psi).add(Tgt);
+   const STEP = { maxO: 0.12, maxPsi: 0.45, dur: 0.22, lift: 0.075 };
+-  function release(l, step, launch = false) {
++  function release(l, step, launch = false, toeOff = false) {
+     // let go of the pinned spot; a foot that is far from its animated place lifts on the way (a step),
+     // so it never drags along the ground. launch: the body is thrown forward (roll push-off), so the
+     // foot snaps up off the ground at once instead of being carried along it by the root
+@@ -879,8 +891,17 @@ export async function createCharacter(ctx) {
+     const big = l.O.length() > 0.025 || Math.abs(l.psi) > 0.08;
+     l.step = step || big;
+     l.fadeDur = l.step ? clamp(0.2 + 0.4 * l.O.length() + 0.08 * Math.abs(l.psi), 0.2, 0.36) : 0.16;
+-    l.lift = launch ? 0.07 : step ? STEP.lift : 0.05;
+-    l.rise = launch ? 0.07 : 0.22;
++    // the lift is scaled to the distance the foot has to travel and rises over a third of the step,
++    // so a release at a foot plant never snaps the shin up
++    const travel = l.O.length() + 0.1 * Math.abs(l.psi);
++    l.lift = launch ? 0.07 : Math.min(step ? STEP.lift : 0.05, 0.022 + 0.45 * travel);
++    l.rise = launch ? 0.07 : 0.24;
++    // locomotion toe-off: the animation lifts the foot by itself; fade the offset out on the way
++    l.toeOff = !launch && toeOff;
++    if (l.toeOff) {
++      l.step = false; l.lift = 0;
++      l.fadeDur = clamp(0.14 + 0.6 * l.O.length() + 0.1 * Math.abs(l.psi), 0.14, 0.26);
++    }
+   }
+   function updateFootIK(dt) {
+     if (!legs.length) return;
+@@ -907,6 +928,8 @@ export async function createCharacter(ctx) {
+     ik.rv = dt > 0 ? Math.hypot(root.position.x - ik.px, root.position.z - ik.pz) / dt : 0;
+     ik.px = root.position.x; ik.pz = root.position.z;
+     const slow = st.speed < 0.9 && ik.rv < 1.0;
++    // walking / running under the animation's own speed: releases are toe-offs
++    ik.locoRel = !st.stop && st.moveW > 0.5 && st.speed > 0.9 && ik.rv < st.speed + 1.0;
+     // only lock a foot that has come to rest: in runs it must have stopped sweeping, when the game
+     // pushes the root (lunges, rolls) it must have stopped coming down
+     const gateH = st.runW > 0.5, gateV = !gateH && ik.rv > 1.5 && st.speed < 0.5;
+@@ -952,14 +975,14 @@ export async function createCharacter(ctx) {
+         l.fadeT = Math.min(1, l.fadeT + dt / l.fadeDur);
+         // a step lifts first, moves across while high, then sets down (trapezoid); a plain release fades
+         const u = l.fadeT;
+-        const k = 1 - (l.step ? smooth01((u - 0.22) / 0.56) : smooth01(u));
++        const k = 1 - (l.step ? smooth01((u - 0.26) / 0.52) : smooth01(u));
+         l.O.copy(l.fadeO).multiplyScalar(k); l.psi = l.fadePsi * k;
+         l.stepH = l.step ? l.lift * smooth01(u / (l.rise || 0.22)) * smooth01((1 - u) / 0.22) : 0;
+         if (l.fadeT >= 1) { l.step = false; l.stepH = 0; }
+       }
+       _T.copy(_A).add(l.O);
+       if (l.mode === 'locked') {
+-        if (!down) release(l, free >= 0.5, free >= 0.5);
++        if (!down) release(l, free >= 0.5, free >= 0.5, ik.locoRel && free < 0.5);
+         else {
+           const psiNeed = wrapAngle(l.lockYaw - animYaw);
+           const psi = clamp(psiNeed, -1.0, 1.0);
+@@ -977,14 +1000,14 @@ export async function createCharacter(ctx) {
+           l.thigh.getWorldPosition(_H);
+           const reach = _H.distanceTo(_v.set(_T.x, terrainY(_T.x, _T.z) + l.h, _T.z)) > l.legLen * 0.985;
+           const far = l.O.length() > STEP.maxO || Math.abs(psiNeed) > STEP.maxPsi || reach;
+-          const otherOk = !other || (other.mode === 'locked' && !other.step) || (other.step && other.fadeT > 0.5 && other.stepH < 0.015);
++          const otherOk = !other || (other.mode === 'locked' && !other.step) || (other.mode !== 'locked' && other.fadeT > 0.5 && other.stepH < 0.015);
+           const yields = other && other.mode === 'locked' && other.far && other.O.length() > l.O.length() && !other.step;
+           // must go: beyond the twist limit, far beyond the stretch limit, or rolling away
+           const must = Math.abs(psiNeed) > 0.85 || l.O.length() > (otherOk ? 0.3 : 0.45) || free >= 0.5;
+           // the game shoving the root (lunge, roll) carries a released foot along at once: snap it up
+-          if ((far && otherOk && !yields) || must) release(l, true, free >= 0.5 || ik.rv > 1.5);
++          if ((far && otherOk && !yields && !(ik.locoRel && l.O.length() < 0.2 && Math.abs(psiNeed) <= STEP.maxPsi)) || must) release(l, true, free >= 0.5 || (ik.rv > 1.5 && ik.rv > st.speed + 1.2));
+         }
+-      } else if (down && !l.step && (!gateH || vc < 2.5) && (!gateV || vcy < 0.4 || (heelDown && ballDown && !rolling))) {
++      } else if (down && !l.step && !(l.toeOff && l.fadeT < 1) && (!gateH || vc < 2.5) && (!gateV || vcy < 0.4 || (heelDown && ballDown && !rolling))) {
+         // touch-down: pin where the foot is drawn right now (continuous with any fading offset)
+         drawn(l, _A, _Pc, l.psi, _T, _rel);
+         l.mode = 'locked'; l.contact = cNow; l.lockC.set(_rel.x, 0, _rel.z);
+@@ -996,7 +1019,10 @@ export async function createCharacter(ctx) {
+       // a target right at the hip (deep tuck in a roll) is ill-conditioned for the two-bone solve:
+       // fade the correction out there and keep the animated leg
+       l.thigh.getWorldPosition(_H);
+-      const wd = smooth(0.3, 0.42, Math.min(_H.distanceTo(_T), _H.distanceTo(_A)) / l.legLen);
++      const wd0 = smooth(0.3, 0.42, Math.min(_H.distanceTo(_T), _H.distanceTo(_A)) / l.legLen);
++      // (filtered in time: in a roll tuck the ratio swings fast and the switch made the knee flick)
++      l.wd = l.wd === undefined || wd0 > l.wd ? wd0 : damp(l.wd, wd0, 14, dt);
++      const wd = Math.min(l.wd, 1);
+       if (wd < 1) { _T.lerpVectors(_A, _T, wd); _fq2.slerpQuaternions(_fq, _fq2, wd); }
+       l.T.copy(_T);
+       solveLeg(l, _T, _fq2);
+@@ -1143,7 +1169,7 @@ export async function createCharacter(ctx) {
+     // every clip by name (locomotion actions + the first instance of each one-shot): the game checks
+     // actions[name] to decide whether a clip exists (otherwise it runs its procedural fallbacks)
+     actions: { ...actions, ...Object.fromEntries(Object.entries(shotActions).map(([n, p]) => [n, p[0]])), ...(sheatheAction ? { Sheathe: sheatheAction } : {}) },
+-    mixer, shotActions, bones, _state: st, _weapon: weap, _legs: legs, _ik: ik, _chains: chains,
++    mixer, shotActions, bones, _state: st, _weapon: weap, _legs: legs, _ik: ik, _chains: chains, _wb: wb,
+   };
+   return api;
+ }

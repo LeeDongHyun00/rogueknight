@@ -1,0 +1,236 @@
+diff --git a/src/world/atmosphere.js b/src/world/atmosphere.js
+index 06357f1..6879137 100644
+--- a/src/world/atmosphere.js
++++ b/src/world/atmosphere.js
+@@ -110,7 +110,7 @@ float worldFogAmount(vec3 wp){
+   // hugging the valley floor so a layer's base is veiled while its top stands out against the next
+   {
+     float hA = max(wp.y - 1.0, 0.0);
+-    float bands = 0.12 * smoothstep(14.0, 34.0, dist) * exp(-hA / 2.2) // ground mist under the mid-ground buildings
++    float bands = 0.07 * smoothstep(18.0, 40.0, dist) * exp(-hA / 2.2) // ground mist under the mid-ground buildings
+                 + 0.2 * smoothstep(40.0, 72.0, dist) * exp(-hA / 6.0)
+                 + 0.24 * smoothstep(88.0, 135.0, dist) * exp(-hA / 15.0)
+                 + 0.26 * smoothstep(185.0, 280.0, dist) * exp(-hA / 40.0);
+diff --git a/src/world/barley.js b/src/world/barley.js
+index a1fd92a..fc039cf 100644
+--- a/src/world/barley.js
++++ b/src/world/barley.js
+@@ -274,8 +274,8 @@ float baseY = terrainH(wxz);
+   float vg = max(cameraPosition.y - (baseY + Ht), 0.0);
+   float nf = smoothstep(0.45, 1.1, length(vec2(dh, vg)));
+   // thin the crop near the follow camera so large blurred blades never fill the lower frame
+-  float thin = (1.0 - smoothstep(1.5, 4.5, dh)) * (1.0 - uBillboard);
+-  nf *= step(0.6 * thin, fract(seed * 5.77)) * mix(1.0, 0.75, thin);
++  float thin = (1.0 - smoothstep(1.2, 3.2, dh)) * (1.0 - uBillboard);
++  nf *= step(0.35 * thin, fract(seed * 5.77)) * mix(1.0, 0.85, thin);
+   Ht *= nf; wsc *= nf;
+ }
+ vec2 lp; vec3 cn;
+@@ -313,7 +313,7 @@ for (int i = 0; i < 4; i++) {
+     if (i == 0) {
+       // around the hero: half the stalks drop away and the rest stay low, so boots and stride read
+       float hk = 1.0 - smoothstep(0.7, 2.6, r);
+-      Ht *= (1.0 - 0.4 * hk) * step(0.55 * hk, fract(seed * 9.31));
++      Ht *= (1.0 - 0.35 * hk) * step(0.3 * hk, fract(seed * 9.31));
+     }
+   }
+ }
+@@ -417,9 +417,9 @@ export function createBarley(ctx, terrain) {
+     { name: 'far', size: 330, perM2: 0.9, segs: [0, 1], crossed: false, width: 0.7, fade: [48, 74, 150, 205], ahead: 150, hScale: 1.0, billboard: true, aoMin: 0.95, boost: 1.8 },
+   ] : [
+     // mobile tiers: smaller near ring with fewer segments; mid/far thinned harder (they are cheap to lose)
+-    { name: 'near', size: 30, perM2: 17.5, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 9, 15], ahead: 9, hScale: 1.0, aoMin: 0.28 },
+-    { name: 'mid', size: 120, perM2: 0.95, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [7, 13, 50, 76], ahead: 48, hScale: 1.0, aoMin: 0.55, boost: 1.3 },
+-    { name: 'far', size: 320, perM2: 0.3, segs: [0, 1], crossed: false, width: 1.1, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, aoMin: 0.95, boost: 1.8 },
++    { name: 'near', size: 26, perM2: 16.5, segs: [0, 0.4, 0.75, 1], crossed: true, width: 0.55, fade: [-2, -1, 8, 12.5], ahead: 7.5, hScale: 1.0, aoMin: 0.28 },
++    { name: 'mid', size: 120, perM2: 0.82, segs: [0, 0.55, 1], crossed: true, width: 0.95, fade: [6, 11, 50, 76], ahead: 48, hScale: 1.0, aoMin: 0.55, boost: 1.3 },
++    { name: 'far', size: 320, perM2: 0.18, segs: [0, 1], crossed: false, width: 1.1, fade: [46, 72, 150, 205], ahead: 150, hScale: 1.0, billboard: true, aoMin: 0.95, boost: 1.8 },
+   ];
+   const meshes = [];
+   for (const L of layers) {
+diff --git a/src/world/bounce.js b/src/world/bounce.js
+index be8412f..b0c41a9 100644
+--- a/src/world/bounce.js
++++ b/src/world/bounce.js
+@@ -6,7 +6,7 @@
+ //    gameplay view as black shapes when the follow camera swings past them.
+ import * as THREE from 'three';
+ 
+-const MAX = 12;
++const MAX = 18;
+ const srcA = Array.from({ length: MAX }, () => new THREE.Vector4(0, -1e4, 0, 1)); // xyz, radius
+ const srcB = Array.from({ length: MAX }, () => new THREE.Vector4(0, 0, 0, 0)); // intensity, tint (0 warm .. 1 pale)
+ let count = 0;
+diff --git a/src/world/config.js b/src/world/config.js
+index 692de0f..ee2ffdd 100644
+--- a/src/world/config.js
++++ b/src/world/config.js
+@@ -72,6 +72,9 @@ export function glslVec3(a) {
+ // pats = [door lattice, transom lattice] per front bay (0 띠살, 1 빗살, 2 완자살, 3 정자살)
+ const HALL = { nx: 5, bay: 3.3, nz: 2, dbay: 3.0, toe: 1.5, margin: 1.6, P: 1.0, steps: 5, colH: 3.6, eave: 2.1, lift: 1.2, ridge: 4.2 };
+ 
++const OUTB = { nx: 3, bay: 2.7, nz: 1, dbay: 2.8, toe: 1.1, margin: 0.9, P: 0.6, steps: 2, colH: 2.9, eave: 1.5, lift: 0.85, ridge: 3.0, bn: 1 };
++const PLAZA_HALL = { nx: 5, bay: 3.0, nz: 1, dbay: 2.6, toe: 1.2, margin: 0.8, P: 0.8, steps: 3, colH: 3.3, eave: 1.8, lift: 1.0, ridge: 3.6, bn: 1 };
++
+ // Secondary structures that keep every view direction inhabited (see structures.js).
+ export const SITES = {
+   hongsal: { z: 58 }, // 홍살문 red arrow gate across the path behind the spawn
+@@ -87,6 +90,18 @@ export const SITES = {
+   // open 정자 in the mid-ground left of the path (~19 m off it), lamp-lit, inside a low giwa-capped wall corner
+   midJeongja: { x: -13.5, z: 9, rot: Math.PI / 2, wall: { x: -20, z0: 16, x1: -13, z1: -5.69 } },
+   frameWall: { x: 6.8, z: 12.5, ax: 4.5, az: 18.19 }, // wall run beside the path down to the precinct front wall
++  // mid-ground outbuildings around the field (20-60 m from the travelling cameras): 3-bay 행랑/곳간 on low 기단
++  // with lattice doors, real giwa roofs and a tile-capped yard wall behind each; rot faces the front to the path
++  outbuildings: [
++    { x: 20, z: 20, rot: -Math.PI / 2, ...OUTB, glow: 0.9, pats: [[0, 2], [1, 2], [0, 3]] },
++    { x: -25, z: 30, rot: Math.PI / 2, ...OUTB, glow: 0.85, pats: [[3, 2], [0, 3], [2, 2]] },
++    { x: 30, z: 46, rot: -Math.PI / 2, ...OUTB, glow: 0.7, pats: [[0, 3], [2, 2], [1, 3]] },
++  ],
++  // halls framing the boss plaza on both sides (open toward the fight, backs against the court walls)
++  plazaHalls: [
++    { x: 23.55, z: -64, rot: -Math.PI / 2, ...PLAZA_HALL, glow: 1.0, pats: [[0, 2], [1, 3], [2, 2], [1, 3], [0, 2]] },
++    { x: -23.55, z: -64, rot: Math.PI / 2, ...PLAZA_HALL, glow: 1.0, pats: [[2, 2], [0, 3], [1, 2], [0, 3], [2, 2]] },
++  ],
+   // walled compound behind the spawn (seen in the front / orbit views)
+   hallB: { x: 25, z: 80, rot: Math.PI, wx: 13.5, wz: 11, ...HALL, glow: 1.1, pats: [[2, 2], [0, 3], [1, 2], [0, 3], [2, 2]] },
+   // far rooflines beyond the play area: [x, z, rot, A, B]
+diff --git a/src/world/forest.js b/src/world/forest.js
+index 7c7eb1b..8d0e79f 100644
+--- a/src/world/forest.js
++++ b/src/world/forest.js
+@@ -253,7 +253,7 @@ export function createForest(ctx, { terrain, colliders, sunColor, extra = [] })
+   const uniforms = { uTime: { value: 0 }, uSunColor: { value: sunColor } };
+   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+   // depth layering: nearer groves stay crisp and dark, each further band steps into the haze
+-  mat.defines = { FOG_EXTRA: '(smoothstep(110.0, 340.0, dist) * 0.22 - 0.12 * (1.0 - smoothstep(70.0, 190.0, dist)))' };
++  mat.defines = { FOG_EXTRA: '(smoothstep(100.0, 340.0, dist) * 0.32 - 0.1 * (1.0 - smoothstep(70.0, 190.0, dist)))' };
+   mat.onBeforeCompile = (sh) => {
+     Object.assign(sh.uniforms, uniforms);
+     sh.vertexShader = sh.vertexShader
+@@ -269,6 +269,14 @@ vMapUv = vec2(((fract(aInfo.w * 3.7) < 0.5 ? 1.0 - uv.x : uv.x) + aInfo.x) / ${S
+       .replace('#include <alphatest_fragment>', `
+   diffuseColor.rgb *= vTint;
+   diffuseColor.rgb *= mix(0.65, 1.0, cloudShadow(vWP.xz, uTime));
++  {
++    // distant groves soften into silhouettes: less internal contrast, and their feet sink into the valley mist
++    float dC = length(vWP - cameraPosition);
++    float farK = smoothstep(110.0, 340.0, dC);
++    float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
++    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(0.92, 0.96, 1.05), farK * 0.65);
++    diffuseColor.a *= 1.0 + 0.6 * farK * (1.0 - smoothstep(0.0, 0.35, vQ.y)); // no flat-cut card bottoms
++  }
+   #include <alphatest_fragment>`)
+       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
+       .replace('#include <opaque_fragment>', `
+@@ -282,7 +290,7 @@ vMapUv = vec2(((fract(aInfo.w * 3.7) < 0.5 ? 1.0 - uv.x : uv.x) + aInfo.x) / ${S
+   }
+   #include <opaque_fragment>`);
+   };
+-  mat.customProgramCacheKey = () => 'forest-imp-v4';
++  mat.customProgramCacheKey = () => 'forest-imp-v5';
+   const mesh = new THREE.Mesh(geo, mat);
+   mesh.frustumCulled = false;
+   mesh.name = 'forest_impostors';
+diff --git a/src/world/index.js b/src/world/index.js
+index 23a3943..5381285 100644
+--- a/src/world/index.js
++++ b/src/world/index.js
+@@ -34,9 +34,9 @@ function makeMaterials() {
+     tile: std({ map: tile, bumpMap: tile, bumpScale: 2.5, color: 0x8a94a6, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide }),
+     soffit: std({ color: 0x24443c, roughness: 0.92, side: THREE.DoubleSide }),
+     rafter: std({ color: 0x2f5c50, roughness: 0.8 }),
+-    path: std({ map: granite, color: 0x9a968c, roughness: 0.92 }),
++    path: std({ map: granite, color: 0xb4ad9f, roughness: 0.88, emissive: 0x2a1c10 }), // backlit slabs keep a warm bounce from the lit crop
+     rubble: std({ map: rubbleTexture(), color: 0xc8c0b0, roughness: 1 }),
+-    wallTile: std({ map: wallTile, color: 0x8a94a6, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }),
++    wallTile: std({ map: wallTile, color: 0x7c8494, roughness: 0.86, metalness: 0, envMapIntensity: 0.35, side: THREE.DoubleSide }), // matte: no sky-glint sliver on the cap ridges
+     rock: std({ map: granite, color: 0x9d998f, roughness: 0.95 }),
+     bark: new THREE.MeshLambertMaterial({ map: barkTexture(), color: 0xffffff }),
+     pine: new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xffffff }),
+diff --git a/src/world/props.js b/src/world/props.js
+index 987eec2..44088b5 100644
+--- a/src/world/props.js
++++ b/src/world/props.js
+@@ -14,10 +14,10 @@ export function createPath(ctx, { heightAt, terrainHeight, mats }) {
+   const stones = [];
+   let z = PATH_Z0;
+   while (z > PATH_Z1 + 0.5) {
+-    const len = 0.7 + rand() * 0.55;
++    const len = 0.55 + rand() * 0.4;
+     const cx = pathX(z - len / 2);
+     // 1-2 stones across the path width
+-    const split = rand() < 0.55;
++    const split = rand() < 0.85; // mostly paired stones: many joints, never one big dark slab
+     const parts = split ? [[-PATH_HALF * 0.5, PATH_HALF * 0.95], [PATH_HALF * 0.5, PATH_HALF * 0.95]] : [[0, PATH_HALF * 1.9]];
+     for (const [ox, w] of parts) {
+       stones.push({ x: cx + ox + (rand() - 0.5) * 0.12, z: z - len / 2, w: w - 0.08 - rand() * 0.1, d: len - 0.08, r: (rand() - 0.5) * 0.12 });
+@@ -41,8 +41,8 @@ export function createPath(ctx, { heightAt, terrainHeight, mats }) {
+     // low walkable slabs: top 2.5 cm above the ground (never a step), so they need no collider
+     m.compose(new THREE.Vector3(s.x, y - 0.055, s.z), q, new THREE.Vector3(s.w, 0.16, s.d));
+     mesh.setMatrixAt(i, m);
+-    const v = 0.75 + rand() * 0.4;
+-    mesh.setColorAt(i, col.setRGB(v, v * 0.98, v * 0.93));
++    const v = 1.0 + rand() * 0.45;
++    mesh.setColorAt(i, col.setRGB(v * 1.04, v, v * 0.9));
+   });
+   mesh.receiveShadow = true;
+   mesh.castShadow = false;
+@@ -437,7 +437,10 @@ gl_Position = projectionMatrix * mvPosition;`);
+ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
+   const { scene, rand } = ctx;
+   // framing pines near the precinct and along the field edges (detailed, cast shadows)
+-  const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-8.5, -36, 0.9], [9.5, -18, 0.85], [-34, -30, 1.1], [34, -8, 1.0]]
++  const nearRaw = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-8.5, -36, 0.9], [9.5, -18, 0.85], [-34, -30, 1.1], [34, -8, 1.0]]
++  // pines beside the mid-ground outbuildings (desktop tier only: full-geometry trees are the med budget's largest cost)
++  if (ctx.quality.tier === 'high') nearRaw.push([19, 29, 1.05], [-22, 39.5, 1.0], [23, 56, 1.1], [-35, 19, 0.95]);
++  const near = nearRaw
+     .map(([x, z, s]) => ({ x, z, s })).filter((p) => !nearTemple(p.x, p.z, 3.5));
+   // hills: groves receding into fog (low detail, no shadow casting)
+   const far = [];
+diff --git a/src/world/structures.js b/src/world/structures.js
+index 5d0bcb8..c37e62b 100644
+--- a/src/world/structures.js
++++ b/src/world/structures.js
+@@ -240,7 +240,7 @@ export function createStructures(ctx, { heightAt, terrainHeight, mats, colliders
+ 
+   // mid-ground walled compounds (real-scale halls, gate, walls)
+   // temple precinct across the path: walls, 솟을삼문, flanking halls, framing wall corner, far rooflines
+-  buildTemple(near.add, far.add, lattice, colliders, { terrainHeight, res: hi ? 0.6 : 0.3, resFar: hi ? 0.3 : 0.2, rand });
++  buildTemple(near.add, far.add, lattice, colliders, { terrainHeight, res: hi ? 0.6 : 0.22, resFar: hi ? 0.3 : 0.15, rand });
+   // mid-ground open 정자 left of the path with a hanging paper lamp (warm bounce on its columns and beams)
+   {
+     const J = SITES.midJeongja;
+diff --git a/src/world/temple.js b/src/world/temple.js
+index 40e5faa..a3ca470 100644
+--- a/src/world/temple.js
++++ b/src/world/temple.js
+@@ -97,7 +97,7 @@ export function buildHall(add, lattice, mtx, H, res) {
+   for (const z of zsW) if (Math.abs(Math.abs(z) - hzW) > 1e-3) { cols.push([-hx, z]); cols.push([hx, z]); }
+   const cy0 = P + base;
+   // lamp-lit rooms behind the front doors: warm bounce onto columns, brackets and the dancheong eaves
+-  for (const sx of [-1, 1]) { const q = new THREE.Vector3(sx * hx * 0.42, P + 1.9, hzW + 1.1).applyMatrix4(mtx); addBounce(q.x, q.y, q.z, 9.5, 1.7 * H.glow, 0.3); }
++  for (const sx of H.bn === 1 ? [0] : [-1, 1]) { const q = new THREE.Vector3(sx * hx * 0.42, P + 1.9, hzW + 1.1).applyMatrix4(mtx); addBounce(q.x, q.y, q.z, H.bn === 1 ? 8 : 9.5, 1.7 * H.glow, 0.3); }
+   for (const [x, z] of cols) {
+     add('stone', box(0.66, base, 0.66, x, P + base / 2, z), mtx, 0.45);
+     add('red', cyl(colR * 0.86, colR, colH, segs, x, cy0 + colH / 2, z), mtx, 0.6);
+@@ -197,7 +197,7 @@ function gate(add, colliders, mtx, X, Z, rot, res) {
+ }
+ 
+ // ---------------------------------------------------------------- layout queries (terrain pads, clearing)
+-export function templeHalls() { return [SITES.hallL, SITES.hallR]; }
++export function templeHalls() { return [SITES.hallL, SITES.hallR, ...SITES.outbuildings, ...SITES.plazaHalls]; }
+ export function gatePos() { const P = SITES.precinct; return { x: pathX(P.z), z: P.z }; }
+ // world-space wall lines of the precinct (+ the framing corner)
+ export function templeWalls() {
+@@ -208,6 +208,11 @@ export function templeWalls() {
+     [P.x0 - 0.31, P.z, g.x - P.GW, P.z], [g.x + P.GW, P.z, P.x1 + 0.31, P.z],
+     [P.x0, P.z - 0.31, P.x0, P.zBack], [P.x1, P.z - 0.31, P.x1, P.zBack],
+     [F.x - 0.31, F.z, F.x + F.ax, F.z], [F.x, F.z - 0.31, F.x, F.z - F.az],
++    // tile-capped yard wall 3 m behind each outbuilding (parallel to its back)
++    ...SITES.outbuildings.map((O) => {
++      const L = hallLayout(O), c = Math.cos(O.rot), s = Math.sin(O.rot), lz = L.pz0 - 3.0, lx = L.px1 + 2.0;
++      return [O.x - lx * c + lz * s, O.z + lx * s + lz * c, O.x + lx * c + lz * s, O.z - lx * s + lz * c];
++    }),
+     // the mid-ground 정자's wall corner (side line meets the precinct front wall's north face)
+     [J.x - 0.31, J.z0, J.x1, J.z0], [J.x, J.z0 - 0.31, J.x, J.z1],
+   ];

@@ -1,0 +1,1016 @@
+diff --git a/src/dev/gameScenarios.js b/src/dev/gameScenarios.js
+index 00c84ad..f857a28 100644
+--- a/src/dev/gameScenarios.js
++++ b/src/dev/gameScenarios.js
+@@ -209,7 +209,7 @@ export const gameScenarios = {
+       place(g, 0, 0.3, 2.2); place(g, 0, -1.2, 2.8); place(g, 1, 2.2, 3.6);
+     },
+     script: (() => { const o = once(); return (t) => { const G = window.__game && window.__game.game; if (G && t > 0.8 && o('die')) { G.combat.st.iframes = 0; G.hurtPlayer(9999, G.player.position.x + 1, G.player.position.z + 1); } return {}; }; })(),
+-    captures: [{ at: 1.75, name: 'defeat_moment' }, { at: 4.4, name: 'defeat' }],
++    captures: [{ at: 1.75, name: 'defeat_moment' }, { at: 3.0, name: 'defeat_fall' }, { at: 4.6, name: 'defeat' }],
+   },
+ };
+ const g0 = (G) => G.player.position;
+diff --git a/src/game/combat.js b/src/game/combat.js
+index b0b0115..0d114bf 100644
+--- a/src/game/combat.js
++++ b/src/game/combat.js
+@@ -304,16 +304,16 @@ export function createCombat(game) {
+     for (let k = 0; k < n; k++) {
+       const u = k / (n - 1) - 0.5, w = 1 - Math.abs(u) * 1.6;
+       const sp = 4 + 4 * w;
+-      game.fx.particles.spawn(x + tx * u * L, y + ty * u * L, z + tz * u * L, tx * sp, ty * sp + 0.4, tz * sp, 0.1 + 0.06 * w, 0.07 + 0.07 * w, 3.0, 2.6, 1.9, 1, 0, 0, 6, -0.5);
++      game.fx.particles.spawn(x + tx * u * L, y + ty * u * L, z + tz * u * L, tx * sp, ty * sp + 0.4, tz * sp, 0.13 + 0.08 * w, 0.11 + 0.11 * w, 3.0, 1.75, 0.45, 1, 0, 0, 5, -0.4);
+     }
+   }
+   function hitFx(x, y, z, heavy, critHit) {
+     slashSpark(x, y, z, heavy);
+     // impact flare + saturated gold/ember sparks (sized to read against the bright barley)
+-    game.fx.flare(x, y, z, heavy ? 0.6 : 0.4, 2.4, 1.3, 0.35);
++    game.fx.flare(x, y, z, heavy ? 0.3 : 0.22, 2.4, 1.5, 0.6);   // small and hot: a big glow washes the struck shade out
+     game.fx.burst(x, y, z, heavy ? 20 : 13, 3.4, 1.7, 0.35, heavy ? 7 : 5.5, 2.0);
+     game.fx.burst(x, y, z, heavy ? 10 : 6, 3.0, 0.38, 0.06, 3.5, 2.4);
+-    if (critHit) { game.fx.flare(x, y + 0.1, z, 0.8, 2.8, 2.0, 0.8); game.fx.burst(x, y, z, 14, 3.6, 3.0, 1.6, 8, 1.8); }
++    if (critHit) { game.fx.flare(x, y + 0.1, z, 0.4, 2.8, 2.0, 0.8); game.fx.burst(x, y, z, 14, 3.6, 3.0, 1.6, 8, 1.8); }
+   }
+ 
+   // black-gold spray out of the wound along the blade's travel: gold embers that fall and
+@@ -361,13 +361,13 @@ export function createCombat(game) {
+     hitFx(hx, hy, hz, stage >= 2, c);
+     emberSpray(hx, hy, hz, kdx, kdz, stage >= 2);
+     // the number pops out of the point of impact and rides with the struck wraith
+-    game.ui?.damageNumber(hx, hy + 0.12, hz, dmg, c || !!A.fin, false, e, stage >= 2);
++    game.ui?.damageNumber(hx, hy + 0.12, hz, dmg, c, false, e, stage >= 2, !!A.fin);
+     landHit(A, stage, hx, hy, hz);
+     return true;
+   }
+ 
+-  const hitPt = new THREE.Vector3();
+-  function hitBoss(boss, A, stage, cx, cy, cz, mulExtra = 1, from = null) {
++  const hitPt = new THREE.Vector3(), numPt = new THREE.Vector3(), bossTag = { x: 0, y: 0, z: 0, alive: true };
++  function hitBoss(boss, A, stage, cx, cy, cz, mulExtra = 1, from = null, num = null) {
+     const c = crit();
+     let dmg = BASE_DMG * A.mul * game.stats.dmgMul * (c ? 1.8 : 1) * mulExtra;
+     if (A.fin && !st.finPower) dmg *= 0.5;
+@@ -378,7 +378,14 @@ export function createCombat(game) {
+     if (!landed) return false;
+     if (A.fin) st.finLanded = true;
+     hitFx(cx, cy, cz, true, c);
+-    game.ui?.damageNumber(cx, cy + 0.3, cz, dmg, c || !!A.fin, false, null, stage >= 2);
++    // the number sits on the boss where the blade bit (not at the knight's head height)
++    if (!num) num = numPt.set(cx, Math.max(cy + 0.3, player.position.y + 4.8), cz);
++    if (num) {
++      // one shared anchor on the boss so successive numbers stack instead of overprinting
++      const r = boss.root && boss.root.position;
++      bossTag.x = r ? r.x : num.x; bossTag.y = r ? r.y : num.y; bossTag.z = r ? r.z : num.z;
++      game.ui?.damageNumber(num.x, num.y, num.z, dmg, c, false, bossTag, stage >= 2, !!A.fin);
++    }
+     landHit(A, stage, cx, cy, cz);
+     game.audio?.play('hitBoss');
+     return true;
+@@ -433,7 +440,10 @@ export function createCombat(game) {
+             boss._swingHit = st.swingId;
+             const p = player.position, dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz) || 1;
+             const k = Math.max(0.5, d - h.r) / d;
+-            hitBoss(boss, A, stage, p.x + dx * k, Math.min(c.y, p.y + 1.2 + (h.weak ? 1 : 0)), p.z + dz * k, 1, h.weak ? c : null);
++            // number anchor: on the struck part's surface, facing the knight, at least chest-high on the boss
++            const kn = Math.max(0, d - h.r * 0.4) / d;
++            numPt.set(p.x + dx * kn, Math.max(c.y + h.r * 0.3, p.y + 4.8), p.z + dz * kn);
++            hitBoss(boss, A, stage, p.x + dx * k, Math.min(c.y, p.y + 1.2 + (h.weak ? 1 : 0)), p.z + dz * k, 1, h.weak ? c : null, numPt);
+             break;
+           }
+         }
+diff --git a/src/game/enemies.js b/src/game/enemies.js
+index 924108d..f8225bd 100644
+--- a/src/game/enemies.js
++++ b/src/game/enemies.js
+@@ -20,7 +20,10 @@ export function createEnemies(game, maxAlive) {
+   const aPose = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
+   const aSt = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
+   const aMisc = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
++  const aArm = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
++  const aHit = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
+   geo.setAttribute('aPose', aPose); geo.setAttribute('aSt', aSt); geo.setAttribute('aMisc', aMisc);
++  geo.setAttribute('aArm', aArm); geo.setAttribute('aHit', aHit);
+   const mat = createWraithMaterial(THREE);
+   const mesh = new THREE.InstancedMesh(geo, mat, MAX);
+   mesh.frustumCulled = false; mesh.count = 0;
+@@ -35,6 +38,7 @@ export function createEnemies(game, maxAlive) {
+       attackCd: 0, strafe: 1, token: false, swingHit: -1, waveHit: -1, cutHit: -1, struck: false, scale: 1, smokeT: 0,
+       pos: new THREE.Vector3(), radius: 0.45, def: DEF[0], lx: 0, lz: 0, hover: 0, dmgMul: 1,
+       look: 0, lift: 0, spd: 0, trailA: 0, trail0: 0, sx: 0, sz: 0, hitSide: 1, roll: 0, snap: 0,
++      re: 0.55, le: 0.7, crouch: 0, lr: 0.18, slash: 0, slashA: 0, slashH: 1.3, occ: 0, occT: 0,
+     });
+   }
+   const bolts = [];
+@@ -58,7 +62,7 @@ export function createEnemies(game, maxAlive) {
+       attackCd: 1.2 + game.rng() * 1.6, strafe: game.rng() < 0.5 ? -1 : 1, token: false,
+       swingHit: -1, waveHit: -1, cutHit: -1, struck: false, seed: game.rng(), scale: 0.95 + game.rng() * 0.12, smokeT: 0,
+       ra: -0.35, rw: -0.45, la: -0.3, lean: 0.12, twist: 0, dmgMul: 1 + (difficulty - 1) * 0.5,
+-      lift: 0, spd: 0, trailA: 0, roll: 0, snap: 0,
++      lift: 0, spd: 0, trailA: 0, roll: 0, snap: 0, re: 0.55, le: 0.7, crouch: 0, lr: 0.18, slash: 0,
+     });
+     e.look = Math.floor(e.seed * 21.37) % 3;   // void cowl / bone mask / gat (no extra rng draw)
+     e.hp = e.maxHp;
+@@ -78,11 +82,15 @@ export function createEnemies(game, maxAlive) {
+   // world-space blade tip (mirrors the vertex shader's arm pose), for the strike's ember streak
+   const tip = { x: 0, y: 0, z: 0 };
+   function bladeTip(e) {
+-    const L = 0.86 + e.def.blade * 0.9;
+-    let x = 0, y = -L, z = 0, c, s, t;
++    // blade from the hand (wrist), forearm to the elbow (elbow fold), upper arm to the shoulder
++    let x = 0, y = -e.def.blade * 0.95, z = 0, c, s, t;
++    c = Math.cos(e.rw); s = Math.sin(e.rw); t = y * c - z * s; z = y * s + z * c; y = t;        // rotX(rw) about the hand
++    y -= 0.46;
++    c = Math.cos(-e.re); s = Math.sin(-e.re); t = y * c - z * s; z = y * s + z * c; y = t;      // rotX(-elbow)
++    y -= 0.4;
+     c = Math.cos(e.ra); s = Math.sin(e.ra); t = y * c - z * s; z = y * s + z * c; y = t;        // rotX(ra)
+     c = Math.cos(e.roll); s = Math.sin(e.roll); t = x * c - y * s; y = x * s + y * c; x = t;    // rotZ(roll)
+-    x += -0.3; y += 1.56;
++    x += -0.25; y += 1.56 - e.crouch * 0.2;
+     c = Math.cos(e.twist); s = Math.sin(e.twist); t = x * c + z * s; z = -x * s + z * c; x = t; // rotY(twist)
+     y -= 0.8; c = Math.cos(e.lean * 0.85); s = Math.sin(e.lean * 0.85); t = y * c - z * s; z = y * s + z * c; y = t + 0.8;
+     c = Math.cos(e.lean * 0.3); s = Math.sin(e.lean * 0.3); t = y * c - z * s; z = y * s + z * c; y = t;
+@@ -108,9 +116,11 @@ export function createEnemies(game, maxAlive) {
+     let dx = e.x - fromX, dz = e.z - fromZ, d = Math.hypot(dx, dz) || 1;
+     dx /= d; dz /= d;
+     if (dirX || dirZ) { const dl = Math.hypot(dirX, dirZ) || 1; dx = dirX / dl; dz = dirZ / dl; }
+-    e.kx += dx * knock; e.kz += dz * knock;
++    e.kx += dx * knock * 1.2; e.kz += dz * knock * 1.2;
+     // which way the blow turns the body (cross of facing and push)
+     e.hitSide = Math.sin(e.yaw) * dz - Math.cos(e.yaw) * dx > 0 ? 1 : -1;
++    // a glowing cut across the body, slanted with the blow
++    e.slash = 1; e.slashA = e.hitSide * (0.35 + game.rng() * 0.45); e.slashH = 1.12 + game.rng() * 0.32;
+     hitBurst(e, dx, dz, heavy);
+     if (e.hp <= 0) { kill(e); return true; }
+     // lungers mid-dash have super armour; everything else recoils (and loses its wind-up)
+@@ -129,12 +139,12 @@ export function createEnemies(game, maxAlive) {
+     for (let k = 0; k < n; k++) {
+       const s = 1.2 + game.rng() * 2.4, u = (game.rng() - 0.5) * 1.2;
+       fx.spawn(e.x + dx * 0.15, cy + u * 0.5, e.z + dz * 0.15, dx * s + (game.rng() - 0.5), 0.3 + game.rng() * 0.9, dz * s + (game.rng() - 0.5),
+-        0.6 + game.rng() * 0.5, 0.2 + game.rng() * 0.16, 0.012, 0.009, 0.014, 0.85, 1, -0.1, 2.6, 1.3);
++        0.6 + game.rng() * 0.5, 0.2 + game.rng() * 0.16, 0.011, 0.007, 0.022, 0.85, 1, -0.1, 2.6, 1.3);
+     }
+     for (let k = 0; k < (heavy ? 9 : 6); k++) {
+       const s = 2.5 + game.rng() * 3.5;
+       fx.spawn(e.x, cy + (game.rng() - 0.5) * 0.6, e.z, dx * s + (game.rng() - 0.5) * 1.5, 1 + game.rng() * 2, dz * s + (game.rng() - 0.5) * 1.5,
+-        0.55 + game.rng() * 0.4, 0.06 + game.rng() * 0.04, 0.32, 0.025, 0.03, 1, 2, 4.5, 1.5, 0);
++        0.55 + game.rng() * 0.4, 0.06 + game.rng() * 0.04, 0.03, 0.02, 0.06, 1, 2, 4.5, 1.5, 0);
+     }
+   }
+ 
+@@ -149,7 +159,7 @@ export function createEnemies(game, maxAlive) {
+     for (let k = 0; k < 14; k++) {
+       const a = game.rng() * 6.283, r = game.rng() * 0.3;
+       fx.spawn(e.x + Math.cos(a) * r, e.y + FLOAT + 0.4 + game.rng() * 1.5, e.z + Math.sin(a) * r, Math.cos(a) * 0.9, 0.4 + game.rng() * 1.1, Math.sin(a) * 0.9,
+-        1.0 + game.rng() * 0.8, 0.3 + game.rng() * 0.25, 0.01, 0.008, 0.012, 0.8, 1, -0.25, 1.4, 1.1);
++        1.0 + game.rng() * 0.8, 0.3 + game.rng() * 0.25, 0.01, 0.006, 0.02, 0.8, 1, -0.25, 1.4, 1.1);
+     }
+     const [a, b] = e.def.drops;
+     game.shards.drop(e.x, e.z, a + Math.floor(game.rng() * (b - a + 1)));
+@@ -194,9 +204,11 @@ export function createEnemies(game, maxAlive) {
+       // pose targets (rest)
+       // rest: hunched forward, long arms hanging with a slow sway, blade trailing low
+       let tra = -0.22 + Math.sin(t * 1.3 + e.seed * 9) * 0.08, trw = -0.5, tla = -0.18 + Math.sin(t * 1.1 + e.seed * 5) * 0.07;
+-      let tlean = 0.24 + Math.sin(t * 0.9 + e.seed * 4) * 0.04, ttw = 0, tlift = 0, troll = 0;
+-      if (e.variant === V_ARCHER) { tla = -0.75; }
+-      if (e.variant === V_LUNGE) { tra = -0.75; trw = -0.3; tlean = 0.3; }
++      let tlean = 0.24 + Math.sin(t * 0.9 + e.seed * 4) * 0.04, ttw = 0, tlift = 0, troll = -0.12;
++      // elbows bent, claws carried forward, a slight crouch that breathes: never a straight-armed T
++      let tre = 0.4 + Math.sin(t * 1.3 + e.seed * 9) * 0.06, tle = 0.45, tcr = 0.12 + Math.sin(t * 1.7 + e.seed * 3) * 0.04, tlr = 0.2;
++      if (e.variant === V_ARCHER) { tla = -0.75; tle = 0.35; }
++      if (e.variant === V_LUNGE) { tra = -0.55; trw = -0.75; tre = 0.3; tlean = 0.3; tcr = 0.2; }
+       switch (e.state) {
+         case 'rise': {
+           e.rise = smooth(0, 1.1, e.t);
+@@ -233,14 +245,25 @@ export function createEnemies(game, maxAlive) {
+           turn = e.variant === V_LUNGE ? 3.0 : 3.6;
+           // rear back: the shade rises and arches away, blade raised high behind, claws reaching out
+           if (e.variant === V_MELEE) {
+-            const r = easeOut(Math.min(1, k * 1.4));
+-            tra = lerp(-0.22, 2.7, r); trw = -0.3; tla = lerp(-0.18, -1.15, r); ttw = -0.6 * r; tlean = lerp(0.24, -0.42, r); tlift = 0.28 * r; troll = -0.75 * r;
+-            mvx = -Math.sin(e.yaw) * 0.45; mvz = -Math.cos(e.yaw) * 0.45;
++            // anticipation read from the body: sink into a crouch, weight rocks back, the sword
++            // shoulder pulls away and the blade is drawn back over the shoulder (elbow folded),
++            // the clawed hand reaching out toward the target; it holds coiled for the last beat
++            const r = easeOut(Math.min(1, k * 1.5));
++            tra = lerp(-0.22, 2.85, r); tre = lerp(0.6, 1.75, r); trw = lerp(-0.5, 0.7, r);
++            tla = lerp(-0.18, -1.2, r); tle = lerp(0.75, 0.35, r); tlr = lerp(0.2, 0.35, r);
++            ttw = -0.8 * r; tlean = lerp(0.24, -0.22, r); tcr = lerp(0.12, 0.85, r); tlift = -0.1 * r; troll = lerp(-0.12, -0.4, r);
++            const back = 0.55 * (1 - k); mvx = -Math.sin(e.yaw) * back; mvz = -Math.cos(e.yaw) * back;
+           } else if (e.variant === V_LUNGE) {
+-            // coil: sink low and crouch over the glaive, drawn back along the body
++            // coil: sink low over the glaive, drawn back along the body, weight on the back foot
+             const r = easeOut(Math.min(1, k * 1.3));
+-            tra = lerp(-0.75, 0.75, r); trw = lerp(-0.3, -1.9, r); tla = lerp(-0.18, -0.9, r); tlean = lerp(0.3, 0.62, r); ttw = 0.55 * r; tlift = -0.16 * r;
+-          } else { tla = -1.52; tra = lerp(-0.5, -1.25, k); tlean = lerp(0.24, -0.18, k); tlift = 0.12 * k; }
++            tra = lerp(-0.75, 0.9, r); tre = lerp(0.35, 0.75, r); trw = lerp(-0.6, -1.3, r); tla = lerp(-0.18, -1.0, r); tle = 0.5;
++            tlean = lerp(0.3, 0.55, r); ttw = 0.6 * r; tlift = -0.12 * r; tcr = lerp(0.2, 1.0, r);
++            const back = 0.35 * (1 - k); mvx = -Math.sin(e.yaw) * back; mvz = -Math.cos(e.yaw) * back;
++          } else {
++            // archer: bow arm locks straight at the target, the right hand draws the string to the chest
++            tla = -1.52; tle = 0.0; tlr = 0.0; tra = lerp(-0.5, -1.3, k); tre = lerp(0.4, 1.9, k); trw = -0.2;
++            tlean = lerp(0.24, -0.12, k); tlift = 0.08 * k; tcr = 0.25 * k; ttw = -0.35 * k;
++          }
+           if (e.t >= d.windup) {
+             e.state = 'strike'; e.t = 0; e.trail0 = e.ra; e.trailA = 1; e.sx = e.x; e.sz = e.z; e.snap = 1;
+             if (e.variant === V_ARCHER) fireBolt(e);
+@@ -252,7 +275,11 @@ export function createEnemies(game, maxAlive) {
+           turn = 0;
+           if (e.variant === V_MELEE) {
+             const k = clamp(e.t / 0.2, 0, 1);
+-            tra = lerp(2.7, -1.3, easeOut(Math.min(1, k * 1.5))); ttw = lerp(-0.6, 0.55, k); tlean = lerp(-0.42, 0.55, Math.min(1, k * 1.6)); tla = 0.4 * k; tlift = 0.28 * (1 - k); troll = -0.75;
++            // release: the body uncoils upward and forward, the arm whips through and straightens
++            const ek = easeOut(Math.min(1, k * 1.5));
++            tra = lerp(2.85, -1.25, ek); tre = lerp(1.75, 0.1, Math.min(1, k * 2.2)); trw = lerp(0.7, -0.15, ek);
++            ttw = lerp(-0.8, 0.6, k); tlean = lerp(-0.22, 0.6, Math.min(1, k * 1.6)); tla = 0.35 * k; tle = 0.9; tlr = 0.45;
++            tcr = lerp(0.85, -0.3, Math.min(1, k * 2)); tlift = 0; troll = -0.5;
+             const sp = 3.2 * (1 - k); mvx = Math.sin(e.yaw) * sp; mvz = Math.cos(e.yaw) * sp;
+             if (!e.struck && e.t > 0.07) {
+               e.struck = true;
+@@ -261,19 +288,19 @@ export function createEnemies(game, maxAlive) {
+             }
+             if (e.t > 0.22) { e.state = 'recover'; e.t = 0; }
+           } else if (e.variant === V_LUNGE) {
+-            tra = -1.55; trw = -0.05; tlean = 0.6; tla = 0.5; ttw = 0.2;
++            tra = -1.55; trw = -0.05; tre = 0.05; tlean = 0.6; tla = 0.5; tle = 0.9; ttw = 0.2; tcr = -0.15;
+             const sp = 9.5 * (1 - smooth(0.25, 0.42, e.t)); mvx = Math.sin(e.yaw) * sp; mvz = Math.cos(e.yaw) * sp;
+             if (!e.struck && dist < 1.25 && Math.abs(p.y - e.y) < 1.5) { e.struck = true; game.hurtPlayer(d.dmg * e.dmgMul, e.x, e.z); }
+             if (e.t > 0.42) { e.state = 'recover'; e.t = 0; }
+           } else {
+-            tla = -1.52; tra = -0.3; tlean = 0.05;
++            tla = -1.52; tle = 0; tlr = 0; tra = -0.3; tre = 0.3; tlean = 0.05; tcr = 0.1;
+             if (e.t > 0.25) { e.state = 'recover'; e.t = 0; }
+           }
+           break;
+         }
+         case 'recover': {
+           turn = 2.5;
+-          tlean = 0.24 + 0.36 * (1 - Math.min(1, e.t / 0.7)); tra = e.variant === V_MELEE ? -1.0 : tra;
++          tlean = 0.24 + 0.36 * (1 - Math.min(1, e.t / 0.7)); tra = e.variant === V_MELEE ? -1.0 : tra; tcr = 0.3 * (1 - Math.min(1, e.t / 0.7)) + 0.12;
+           if (e.t > (e.variant === V_LUNGE ? 0.95 : 0.7)) {
+             releaseToken(e);
+             e.state = 'circle'; e.t = 0; e.attackCd = (e.variant === V_MELEE ? 1.6 : 2.6) + game.rng() * 1.8;
+@@ -285,7 +312,9 @@ export function createEnemies(game, maxAlive) {
+           const k = 1 - clamp(e.t / e.staggerDur, 0, 1);
+           // recoil: snap back hard, arms thrown, then settle
+           const kk = k * k * (3 - 2 * k);
+-          tlean = -0.95 * kk; tra = -0.2 + 1.3 * kk; tla = -0.18 + 1.1 * kk; ttw = 0.75 * kk * e.hitSide; tlift = 0.08 * kk;
++          // thrown back: chest caved, head snapped, both arms flung loose and wide
++          tlean = -1.0 * kk; tra = -0.2 + 1.2 * kk; tre = 0.6 - 0.45 * kk; tla = -0.18 + 1.0 * kk; tle = 0.75 - 0.5 * kk; tlr = 0.2 + 0.55 * kk;
++          ttw = 0.8 * kk * e.hitSide; tlift = 0.1 * kk; tcr = -0.25 * kk; troll = -0.12 - 0.5 * kk;
+           if (e.t > e.staggerDur) { e.state = 'circle'; e.t = 0; e.attackCd = Math.max(e.attackCd, 0.5); }
+           break;
+         }
+@@ -293,13 +322,13 @@ export function createEnemies(game, maxAlive) {
+           turn = 0;
+           const k = clamp(e.t / 1.05, 0, 1);
+           e.dissolve = smooth(0.05, 1, k);
+-          tlean = -0.3 - 0.45 * k; tra = 0.8; tla = 0.6; ttw = 0.5 * e.hitSide * k;
++          tlean = -0.3 - 0.45 * k; tra = 0.8; tla = 0.6; ttw = 0.5 * e.hitSide * k; tre = 0.2; tle = 0.3; tlr = 0.5; tcr = 0.7 * k;
+           e.y -= dt * 0.35 * k;
+           if (game.rng() < dt * 40 * (1 - k * 0.6)) {
+             const a = game.rng() * 6.283, r = game.rng() * 0.35, h = game.rng() * 1.6;
+-            fx.spawn(e.x + Math.cos(a) * r, e.y + h, e.z + Math.sin(a) * r, Math.cos(a) * 0.3, 0.6 + game.rng() * 0.9, Math.sin(a) * 0.3, 1.2 + game.rng() * 0.8, 0.05 + game.rng() * 0.04, 0.05, 0.045, 0.045, 0.9, 2, -0.15, 0.8);
+-            if (game.rng() < 0.5) fx.spawn(e.x + Math.cos(a) * r, e.y + FLOAT + h, e.z + Math.sin(a) * r, Math.cos(a) * 0.25, 0.7 + game.rng() * 0.8, Math.sin(a) * 0.25, 1.1 + game.rng() * 0.7, 0.24 + game.rng() * 0.2, 0.012, 0.009, 0.013, 0.7, 1, -0.2, 1.0, 1.2);
+-            if (game.rng() < 0.45) fx.spawn(e.x + Math.cos(a) * r, e.y + h, e.z + Math.sin(a) * r, (game.rng() - 0.5), 0.8 + game.rng() * 1.5, (game.rng() - 0.5), 0.6 + game.rng() * 0.6, 0.06, 2.4, 0.55, 0.12, 1, 0, -0.4, 1.0);
++            fx.spawn(e.x + Math.cos(a) * r, e.y + h, e.z + Math.sin(a) * r, Math.cos(a) * 0.3, 0.6 + game.rng() * 0.9, Math.sin(a) * 0.3, 1.2 + game.rng() * 0.8, 0.05 + game.rng() * 0.04, 0.03, 0.022, 0.06, 0.9, 2, -0.15, 0.8);
++            if (game.rng() < 0.5) fx.spawn(e.x + Math.cos(a) * r, e.y + FLOAT + h, e.z + Math.sin(a) * r, Math.cos(a) * 0.25, 0.7 + game.rng() * 0.8, Math.sin(a) * 0.25, 1.1 + game.rng() * 0.7, 0.24 + game.rng() * 0.2, 0.011, 0.006, 0.022, 0.7, 1, -0.2, 1.0, 1.2);
++            if (game.rng() < 0.45) fx.spawn(e.x + Math.cos(a) * r, e.y + h, e.z + Math.sin(a) * r, (game.rng() - 0.5), 0.8 + game.rng() * 1.5, (game.rng() - 0.5), 0.6 + game.rng() * 0.6, 0.05, 0.7, 0.45, 1.6, 0.8, 0, -0.4, 1.0);
+           }
+           if (e.t > 1.1) { e.alive = false; e.state = 'none'; continue; }
+           break;
+@@ -309,6 +338,8 @@ export function createEnemies(game, maxAlive) {
+       e.ra = damp(e.ra, tra, pr, dt); e.rw = damp(e.rw, trw, pr, dt); e.la = damp(e.la, tla, 12, dt);
+       e.lean = damp(e.lean, tlean, e.state === 'stagger' ? 26 : e.state === 'strike' ? 22 : 10, dt); e.twist = damp(e.twist, ttw, e.state === 'stagger' ? 26 : pr, dt);
+       e.lift = damp(e.lift, tlift, 9, dt); e.roll = damp(e.roll, troll, e.state === 'strike' ? 30 : 8, dt);
++      e.re = damp(e.re, tre, pr, dt); e.le = damp(e.le, tle, 12, dt); e.lr = damp(e.lr, tlr, 12, dt);
++      e.crouch = damp(e.crouch, tcr, e.state === 'strike' || e.state === 'stagger' ? 24 : 9, dt);
+       // facing
+       if (turn > 0) e.yaw += clamp(wrap(toYaw - e.yaw), -turn * dt, turn * dt);
+       // knockback (decays fast)
+@@ -341,6 +372,7 @@ export function createEnemies(game, maxAlive) {
+     let n = 0;
+     grass.length = 0;
+     const deco = game.fx.decals;
++    let occMax = 0, heroHidden = false;
+     trail.begin();
+     for (const e of list) {
+       if (!e.alive) continue;
+@@ -385,28 +417,49 @@ export function createEnemies(game, maxAlive) {
+         for (let k = 0; k < 3; k++) fx.spawn(tp.x + (game.rng() - 0.5) * 0.1, tp.y + (game.rng() - 0.5) * 0.1, tp.z + (game.rng() - 0.5) * 0.1, (game.rng() - 0.5) * 0.6, 0.3, (game.rng() - 0.5) * 0.6, 0.22 + game.rng() * 0.1, 0.1 + game.rng() * 0.06, 3.2, 0.5, 0.1, 1, 0, 0, 2, -0.6);
+       }
+       aPose.array[n * 4] = e.ra; aPose.array[n * 4 + 1] = e.rw; aPose.array[n * 4 + 2] = e.la; aPose.array[n * 4 + 3] = e.lean;
++      aArm.array[n * 4] = e.re; aArm.array[n * 4 + 1] = e.le; aArm.array[n * 4 + 2] = e.crouch; aArm.array[n * 4 + 3] = e.lr;
++      e.slash = Math.max(0, e.slash - dt * 2.2);
++      // a shade between the camera and the knight dithers out so it never hides him
++      {
++        const C = ctx.camera.position, hx = p.x - C.x, hy = p.y + 1.0 - C.y, hz = p.z - C.z;
++        const ex = e.x - C.x, ey = e.y + 1.1 * e.scale - C.y, ez = e.z - C.z;
++        const L2 = hx * hx + hy * hy + hz * hz || 1, tt = (ex * hx + ey * hy + ez * hz) / L2;
++        const qx = ex - hx * tt, qy = ey - hy * tt, qz = ez - hz * tt, perp = Math.sqrt(qx * qx + qy * qy + qz * qz);
++        const near = Math.sqrt(ex * ex + ey * ey + ez * ez);
++        e.occT = tt > 0 && tt < 1 ? smooth(1.25, 0.55, perp) * smooth(1.0, 0.82, tt) : 0;
++        e.occT = Math.max(e.occT, smooth(2.6, 1.4, near));
++        e.occ = dt > 0 ? damp(e.occ, e.occT, 10, dt) : e.occT;
++        if (e.occ > occMax) occMax = e.occ;
++        if (e.occT > 0.5 && e.occ < 0.55) heroHidden = true;
++      }
++      aHit.array[n * 4] = e.slash; aHit.array[n * 4 + 1] = e.slashA; aHit.array[n * 4 + 2] = e.slashH; aHit.array[n * 4 + 3] = e.occ * 0.82;
+       n++;
+       if (deco && e.state !== 'dying') deco.add(e.x, g + 0.05, e.z, 0.85 * e.rise, 0, 0, 0, 0, 0.55 * e.rise);
+-      // wind-up ground cue: a red danger disc where the blow will land (raised a little so the
+-      // parted barley does not swallow it); archers get a red ring at their feet
++      // wind-up ground cue: a crimson timer ring where the blow will land (raised a little so the
++      // parted barley does not swallow it); archers get a crimson ring at their feet
+       if (deco && e.state === 'windup') {
+         const k = clamp(e.t / e.def.windup, 0, 1), sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
+         const ty = g + 0.08;
+         if (e.variant === V_MELEE) deco.add(e.x + sy * 1.35, ty, e.z + cy * 1.35, 1.25, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13);
+         else if (e.variant === V_LUNGE) { deco.add(e.x + sy * 1.6, ty, e.z + cy * 1.6, 1.05, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13); deco.add(e.x + sy * 3.3, ty, e.z + cy * 3.3, 1.2, 3, 3.2, 0.22, 0.05, 0.7 + 0.3 * k, k, 0.13); }
+         else {
+-          // archers: a red ring at the feet and a dotted aim line along the shot
+-          deco.add(e.x, g + 0.34, e.z, 0.9 + 0.3 * k, 1, 2.6, 0.18, 0.05, 0.6 + 0.4 * k, 0, 0.1);
++          // archers: a crimson ring at the feet and a dotted aim line along the shot
++          deco.add(e.x, g + 0.34, e.z, 0.9 + 0.3 * k, 1, 2.4, 0.16, 0.06, 0.5 + 0.4 * k, 0, 0.06);
+           for (let j = 1; j <= 3; j++) { const dd = 0.4 + j * 1.55 * (0.5 + 0.5 * k); deco.add(e.x + sy * dd, ty, e.z + cy * dd, 0.42, 3, 3.2, 0.22, 0.05, (0.45 + 0.55 * k) * (1.1 - j * 0.2), k, 0.2); }
+         }
+       }
+       // trailing smoke from the hem, sparks from the eye during wind-up
+       e.smokeT -= dt;
+       if (e.smokeT <= 0 && e.state !== 'dying') {
+-        e.smokeT = 0.07 + game.rng() * 0.06;
+-        const a = game.rng() * 6.283;
+-        fx.spawn(e.x + Math.cos(a) * 0.3, e.y + FLOAT * e.rise + 0.1 + game.rng() * 0.35, e.z + Math.sin(a) * 0.3, Math.cos(a) * 0.2 - (e.x - e.lx) * 2, 0.35 + game.rng() * 0.3, Math.sin(a) * 0.2 - (e.z - e.lz) * 2, 0.8 + game.rng() * 0.5, 0.2 + game.rng() * 0.14, 0.012, 0.01, 0.015, 0.3, 1, -0.05, 0.6, 1.0);
+-        if (game.rng() < 0.3) fx.spawn(e.x + Math.cos(a) * 0.25, e.y + 0.3 + game.rng() * 0.8, e.z + Math.sin(a) * 0.25, 0, 0.5 + game.rng() * 0.5, 0, 0.9, 0.035, 1.8, 0.35, 0.08, 0.9, 0, -0.2, 0.3);
++        // ink wisps: a slow drift off the hem at rest; on the move they stream off the hem, the
++        // sleeves and the shoulders and trail behind (more and longer the faster it goes)
++        const mv = dt > 1e-5 ? Math.min(9, Math.hypot(e.x - e.lx, e.z - e.lz) / dt) : 0;
++        e.smokeT = (0.08 + game.rng() * 0.06) / (1 + mv * 0.9);
++        const a = game.rng() * 6.283, bx = dt > 1e-5 ? -(e.x - e.lx) / dt : 0, bz = dt > 1e-5 ? -(e.z - e.lz) / dt : 0;
++        const hy = game.rng() < Math.min(0.6, mv * 0.15) ? 1.0 + game.rng() * 0.6 : 0.1 + game.rng() * 0.4;
++        fx.spawn(e.x + Math.cos(a) * 0.28, e.y + FLOAT * e.rise + hy * e.scale, e.z + Math.sin(a) * 0.28, Math.cos(a) * 0.15 + bx * 0.35, 0.3 + game.rng() * 0.3, Math.sin(a) * 0.15 + bz * 0.35,
++          0.8 + game.rng() * 0.5 + mv * 0.05, 0.18 + game.rng() * 0.14, 0.01, 0.007, 0.02, 0.32 + Math.min(0.2, mv * 0.04), 1, -0.05, 0.9, 1.3);
++        if (game.rng() < 0.15) fx.spawn(e.x + Math.cos(a) * 0.25, e.y + 0.3 + game.rng() * 0.8, e.z + Math.sin(a) * 0.25, 0, 0.5 + game.rng() * 0.5, 0, 0.9, 0.035, 1.8, 0.35, 0.08, 0.9, 0, -0.2, 0.3);
+       }
+       if (e.state === 'windup' && game.rng() < dt * 18) {
+         const ex = e.x + Math.sin(e.yaw) * 0.16 * e.scale, ez = e.z + Math.cos(e.yaw) * 0.16 * e.scale;
+@@ -416,9 +469,11 @@ export function createEnemies(game, maxAlive) {
+     }
+     mesh.count = n; mesh.visible = n > 0;
+     trail.end();
+-    mesh.instanceMatrix.needsUpdate = true; aPose.needsUpdate = aSt.needsUpdate = aMisc.needsUpdate = true;
++    mesh.instanceMatrix.needsUpdate = true; aPose.needsUpdate = aSt.needsUpdate = aMisc.needsUpdate = aArm.needsUpdate = aHit.needsUpdate = true;
+     mat.uniforms.uTime.value = t;
++    if (game.world.sunDirection) mat.uniforms.uSunDir.value.copy(game.world.sunDirection).normalize();
+     api.aliveCount = aliveCount;
++    api.heroHidden = heroHidden;
+ 
+     // bolts
+     for (const b of bolts) {
+diff --git a/src/game/fx.js b/src/game/fx.js
+index 35d0fe4..3fc506c 100644
+--- a/src/game/fx.js
++++ b/src/game/fx.js
+@@ -125,7 +125,7 @@ export function createTrail(ctx, samples = 26, sub = 3) {
+   // Additive crescent ribbon: jade-white core, gold outer edge. The inner edge recedes with age so
+   // the ribbon reads as a crescent that thins toward its tail.
+   const mat = new THREE.ShaderMaterial({
+-    uniforms: { uCore: { value: new THREE.Color(0.95, 1.7, 1.35) }, uGold: { value: new THREE.Color(3.2, 1.75, 0.36) }, uJade: { value: new THREE.Color(0.1, 0.85, 0.55) }, uHeavy: { value: 0 }, uFade: { value: 1 } },
++    uniforms: { uCore: { value: new THREE.Color(0.55, 1.65, 1.0) }, uGold: { value: new THREE.Color(3.2, 1.6, 0.3) }, uJade: { value: new THREE.Color(0.08, 0.9, 0.5) }, uHeavy: { value: 0 }, uFade: { value: 1 } },
+     vertexShader: /* glsl */ `attribute vec2 aT; varying vec2 vT; void main(){ vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+     fragmentShader: /* glsl */ `
+       uniform vec3 uCore, uGold, uJade; uniform float uHeavy, uFade; varying vec2 vT;
+@@ -134,12 +134,12 @@ export function createTrail(ctx, samples = 26, sub = 3) {
+         float side = vT.y; // 0 inner .. 1 outer edge of the arc
+         float life = 1.0 - age;
+         // crescent: full width at the head, only the outer rim survives toward the tail
+-        float inner = mix(0.0, 0.8, pow(age, 1.3));
++        float inner = mix(0.0, 0.62, pow(age, 1.5));   // a broad band that thins late
+         float body = smoothstep(inner, inner + 0.3, side) * (1.0 - smoothstep(0.94, 1.0, side));
+         float fillK = smoothstep(inner, 1.0, side);
+-        float core = exp(-pow((side - mix(0.7, 0.86, age)) / 0.085, 2.0));
+-        float edge = exp(-pow((side - 0.9) / 0.06, 2.0));
+-        vec3 c = uJade * (0.12 + 0.3 * fillK * fillK) * body;
++        float core = exp(-pow((side - mix(0.64, 0.84, age)) / 0.15, 2.0));
++        float edge = exp(-pow((side - 0.9) / 0.075, 2.0));
++        vec3 c = uJade * (0.2 + 0.45 * fillK * fillK) * body;
+         c += uCore * core * (0.45 + 0.55 * life) * 0.8;
+         c += uGold * edge * (0.85 + 0.35 * uHeavy);
+         float a = body * pow(life, 1.2) * uFade * (0.9 + 0.3 * uHeavy);
+@@ -192,7 +192,7 @@ export function createTrail(ctx, samples = 26, sub = 3) {
+   }
+   return {
+     mesh, push, update,
+-    setStyle(heavy) { maxAge = heavy ? 0.24 : 0.19; mat.uniforms.uHeavy.value = heavy ? 1 : 0; },
++    setStyle(heavy) { maxAge = heavy ? 0.26 : 0.22; mat.uniforms.uHeavy.value = heavy ? 1 : 0; },
+     break() { count = 0; },
+     clear() { count = 0; mesh.visible = false; },
+   };
+@@ -243,24 +243,24 @@ export function createDecals(ctx, max = 48) {
+           float a = (ring * (0.25 + 0.75 * filled) + smoothstep(1.0, 0.0, d) * 0.06 * (0.4 + prog)) * rim;
+           o = vec4(vC * a * alpha, 0.0);
+         } else if (kind < 3.5) {
+-          // soft telegraph that sits in the trampled straw: a feathered rim, a soft advancing front
+-          // and a faint fill broken into straw-like streaks (no hard-edged slab)
+-          vec2 sp = vW * vec2(7.0, 1.6);
+-          vec2 si = floor(sp), sf = fract(sp); sf = sf * sf * (3.0 - 2.0 * sf);
+-          float h00 = fract(sin(dot(si, vec2(12.99, 78.23))) * 43758.5), h10 = fract(sin(dot(si + vec2(1.0, 0.0), vec2(12.99, 78.23))) * 43758.5);
+-          float h01 = fract(sin(dot(si + vec2(0.0, 1.0), vec2(12.99, 78.23))) * 43758.5), h11 = fract(sin(dot(si + vec2(1.0), vec2(12.99, 78.23))) * 43758.5);
+-          float straw = mix(mix(h00, h10, sf.x), mix(h01, h11, sf.x), sf.y);
+-          float grain = 0.35 + 0.65 * straw;
+-          float edge = exp(-pow((d - (1.0 - th * 1.5)) / (th * 1.6), 2.0)) * smoothstep(1.0, 0.86, d);
+-          float front = exp(-pow((d - prog) / 0.09, 2.0)) * smoothstep(0.02, 0.12, prog);
+-          float fill = smoothstep(prog + 0.12, prog - 0.2, d) * (0.05 + 0.1 * d);
+-          float pulse = 0.88 + 0.12 * sin(uTime * 18.0);
+-          float soft = grain * alpha * pulse * smoothstep(1.0, 0.8, d * 0.9 + 0.1 * straw);
+-          float glow = (edge * 0.5 + front * 0.35) * soft;           // emissive only at the rim and the front
+-          float a = (edge * 0.3 + front * 0.2 + fill * 1.6) * soft;  // the fill just darkens the straw
+-          // the depth bias would draw the disc over the knight's legs: cut a soft hole around his feet
+-          if (uHole.z > 0.0) a *= mix(0.12, 1.0, smoothstep(uHole.z * 0.6, uHole.z, length(vW - uHole.xy)));
+-          o = vec4(vC * glow * 0.42 + vec3(0.05, 0.0, 0.0) * a, a * 0.45);
++          // telegraph: a crisp crimson ring on a smoked-black disc; a crimson fill sweeps out from
++          // the centre as the blow approaches (prog = 0..1, time to impact) and the ring flares hot
++          // in the last instant before the strike
++          float aa = fwidth(d) * 1.5 + 0.004;
++          float ringR = 0.94, ringW = 0.028;
++          float ring = 1.0 - smoothstep(ringW, ringW + aa, abs(d - ringR));
++          float inner = (1.0 - smoothstep(0.008, 0.008 + aa, abs(d - 0.8))) * 0.35;   // fine inner guide line
++          float frontR = prog * ringR;
++          float front = (1.0 - smoothstep(0.012, 0.012 + aa, abs(d - frontR))) * smoothstep(0.03, 0.1, prog);
++          float fill = (1.0 - smoothstep(frontR - aa, frontR, d)) * (0.18 + 0.22 * prog);
++          float disc = 1.0 - smoothstep(ringR + ringW, ringR + ringW + aa, d);
++          float strike = smoothstep(0.9, 1.0, prog);
++          vec3 gold = vec3(2.2, 0.16, 0.06);                         // telegraphs are the one crimson cue
++          vec3 ringC = mix(gold, vec3(2.8, 0.7, 0.25), strike * 0.8);   // and flare hot at the strike
++          vec3 em = (ringC * ring + gold * (front * 0.9 + inner * 0.6 + fill * 0.35)) * alpha;
++          float a = (disc * 0.32 + ring * 0.55 + front * 0.3 + fill * 0.12) * alpha;
++          if (uHole.z > 0.0) { float hk = mix(0.15, 1.0, smoothstep(uHole.z * 0.6, uHole.z, length(vW - uHole.xy))); a *= hk; em *= hk; }
++          o = vec4(em * 0.5, clamp(a, 0.0, 1.0) * 0.8);
+         } else {
+           float r = 1.0 - th;
+           float a = exp(-pow((d - r) / th, 2.0) * 2.5) * rim;
+diff --git a/src/game/index.js b/src/game/index.js
+index b5a77ae..c00b222 100644
+--- a/src/game/index.js
++++ b/src/game/index.js
+@@ -282,7 +282,10 @@ export async function createGame(ctx, deps) {
+     if (game.state !== 'playing' && game.state !== 'boss') return false;
+     const before = game.combat.st.hp;
+     const r = game.combat.hurt(amount, fx, fz);
+-    if (r && game.combat.st.hp < before) game.ui.hurtPulse(0.75);
++    if (r && game.combat.st.hp < before) {
++      game.ui.hurtPulse(0.75);
++      game.ui.hurtNumber?.(before - game.combat.st.hp, game.combat.st.hp / Math.max(1, game.stats.maxHp));
++    }
+     return r;
+   };
+   game.onShard = (value) => {
+@@ -460,7 +463,8 @@ export async function createGame(ctx, deps) {
+     events.emit('cam:shake', { amount: 0.45 });
+     game.audio.play('defeat');
+     setState('defeat');
+-    after(2.2, () => { if (game.state === 'defeat') game.ui.showResults('defeat', summary(), () => game.retry()); });
++    // a beat before the panel: the knight falls, the world drains of colour and the edges close in
++    after(3.0, () => { if (game.state === 'defeat') game.ui.showResults('defeat', summary(), () => game.retry()); });
+   };
+   function summary() {
+     const r = game.run;
+diff --git a/src/game/wraithMesh.js b/src/game/wraithMesh.js
+index 94ee6d2..4350764 100644
+--- a/src/game/wraithMesh.js
++++ b/src/game/wraithMesh.js
+@@ -15,10 +15,13 @@ import { FOG_FACTOR, NOISE_GLSL } from './util.js';
+ // rest-frame landmarks shared by the geometry, the vertex shader and the enemy attack trail
+ export const WRAITH = {
+   RS: [-0.25, 1.56, 0.0], LS: [0.25, 1.56, 0.0], RH: [-0.26, 0.7, 0.05], ARM: 0.86, BEND_Y: 0.8,
++  EY: 1.16,   // elbow height in the rest frame (upper arm 0.4, forearm 0.46)
+ };
+ 
+-// part ids: 0 robe/cowl, 1 right arm, 2 left arm (+claws), 3 single eye, 4 blade, 5 cloth (tatters,
+-// mantle), 6 bow, 7 bone mask, 9 face void, 10 twin eyes, 11 gat, 12 right sleeve, 13 left sleeve
++// part ids: 0 inner robe/cowl, 1 right arm, 2 left arm, 3 single eye, 4 blade, 5 cloth (tatters,
++// mantle, sash ribbons), 6 bow, 7 bone mask, 9 face void, 10 twin eyes, 11 gat, 12 right sleeve,
++// 13 left sleeve, 14 glaive, 15 iron (gauntlets, bracers, claws; side from rest x), 16 tarnished
++// gold trim (cuffs), 17 open outer coat (durumagi), 18 iron half-mask (looks 0 and 2), 19 sash
+ export function buildWraithGeometry(THREE) {
+   const tag = (geo, part) => {
+     const g = geo.index ? geo.toNonIndexed() : geo;
+@@ -76,7 +79,7 @@ export function buildWraithGeometry(THREE) {
+   const voidD = new THREE.CircleGeometry(0.16, 12); voidD.scale(0.95, 1.15, 1); voidD.translate(0, 1.86, 0.075);
+   parts.push(tag(voidD, 9));
+   // single ember slit eye (looks 0, 2)
+-  const eye = new THREE.SphereGeometry(0.03, 8, 6); eye.scale(2.1, 0.5, 0.5); eye.translate(0.0, 1.87, 0.1);
++  const eye = new THREE.SphereGeometry(0.03, 8, 6); eye.scale(2.4, 0.72, 0.6); eye.translate(0.0, 1.87, 0.1);
+   parts.push(tag(eye, 3));
+   // gaunt bone mask (look 1): long, hollow-cheeked, with twin eyes in deep sockets
+   const mask = new THREE.SphereGeometry(0.12, 12, 10, 0, Math.PI);
+@@ -89,7 +92,7 @@ export function buildWraithGeometry(THREE) {
+   mask.translate(0, 1.85, 0.085);
+   parts.push(tag(mask, 7));
+   for (const s of [-1, 1]) {
+-    const te = new THREE.SphereGeometry(0.019, 7, 5); te.scale(1.5, 0.75, 0.5); te.translate(s * 0.046, 1.89, 0.142);
++    const te = new THREE.SphereGeometry(0.019, 7, 5); te.scale(1.7, 0.95, 0.6); te.translate(s * 0.046, 1.89, 0.142);
+     parts.push(tag(te, 10));
+   }
+   // gat (look 2): wide brim + tall crown, tilted forward, with bead strings to the chest
+@@ -110,7 +113,7 @@ export function buildWraithGeometry(THREE) {
+   // arms: long and thin, pivot at the shoulders, hanging down to the hands at ~0.7 m
+   for (const [side, part, sleevePart] of [[-1, 1, 12], [1, 2, 13]]) {
+     const x = side < 0 ? RSx : LSx;
+-    const arm = new THREE.CylinderGeometry(0.05, 0.028, WRAITH.ARM, 8, 4, true);
++    const arm = new THREE.CylinderGeometry(0.052, 0.03, WRAITH.ARM, 8, 12, true);
+     arm.translate(x, RSy - WRAITH.ARM / 2, 0.0);
+     parts.push(tag(arm, part));
+     // long trailing sleeve, frayed (cloth shading)
+@@ -125,15 +128,68 @@ export function buildWraithGeometry(THREE) {
+     sleeve.translate(x * 1.02, RSy - 0.31, -0.01);
+     parts.push(tag(sleeve, sleevePart));
+   }
+-  // right hand (sword grip)
+-  const hand = new THREE.SphereGeometry(0.045, 6, 4); hand.translate(RHx, RHy, RHz);
+-  parts.push(tag(hand, 1));
+-  // left hand: four long claws
+-  for (let k = 0; k < 4; k++) {
+-    const c = new THREE.ConeGeometry(0.013, 0.2, 4); c.rotateX(Math.PI); // tip down
+-    c.translate(0, -0.1, 0); c.rotateZ((k - 1.5) * 0.16); c.rotateX(-0.35);
+-    c.translate(LSx + (k - 1.5) * 0.018, RHy + 0.02, 0.05);
+-    parts.push(tag(c, 2));
++  // iron gauntlets: a bracer with a gold cuff on each forearm, an armoured fist round the grip
++  // (right) and a clawed iron hand (left)
++  for (const x of [RSx, LSx]) {
++    const br = new THREE.CylinderGeometry(0.056, 0.047, 0.24, 10, 1, true); br.translate(x, RHy + 0.2, 0.0);
++    parts.push(tag(br, 15));
++    const cuff = new THREE.CylinderGeometry(0.066, 0.058, 0.035, 10, 1, true); cuff.translate(x, RHy + 0.33, 0.0);
++    parts.push(tag(cuff, 16));
++    const elbow = new THREE.SphereGeometry(0.05, 8, 6); elbow.scale(1, 0.9, 1.1); elbow.translate(x, WRAITH.EY, -0.01);
++    parts.push(tag(elbow, 15));
++  }
++  const fist = new THREE.SphereGeometry(0.052, 8, 6); fist.scale(0.95, 1.2, 1.15); fist.translate(RHx, RHy, RHz);
++  parts.push(tag(fist, 15));
++  for (let k = 0; k < 4; k++) {   // knuckle claws curled over the grip
++    const c = new THREE.ConeGeometry(0.011, 0.055, 4); c.rotateX(Math.PI / 2 + 0.6);
++    c.translate(RHx, RHy + 0.04 - k * 0.026, RHz + 0.055);
++    parts.push(tag(c, 15));
++  }
++  const palm = new THREE.SphereGeometry(0.05, 8, 6); palm.scale(1.05, 1.15, 0.7); palm.translate(LSx, RHy + 0.03, 0.02);
++  parts.push(tag(palm, 15));
++  for (let k = 0; k < 5; k++) {   // long hooked claws fanned forward (the fifth is the thumb)
++    const th = k === 4, len = th ? 0.15 : 0.26 - Math.abs(k - 1.5) * 0.03;
++    const c = new THREE.ConeGeometry(0.016, len, 5); c.rotateX(Math.PI); c.translate(0, -len / 2, 0);
++    // hook: bend the tip forward
++    const pa = c.attributes.position;
++    for (let i = 0; i < pa.count; i++) { const y = pa.getY(i), t = Math.max(0, -y / len); pa.setZ(i, pa.getZ(i) + t * t * 0.07); }
++    c.computeVertexNormals();
++    if (th) { c.rotateZ(-0.7); c.rotateX(-0.6); c.translate(LSx - 0.04, RHy + 0.02, 0.05); }
++    else { c.rotateZ((k - 1.5) * 0.2); c.rotateX(-0.2); c.translate(LSx + (k - 1.5) * 0.024, RHy - 0.01, 0.04); }
++    parts.push(tag(c, 15));
++  }
++  // open outer coat (durumagi) over the inner robe: front left open, torn hem, longer at the back
++  const cprof = [[0.27, 1.5], [0.25, 1.38], [0.228, 1.2], [0.222, 1.05], [0.245, 0.86], [0.29, 0.62], [0.335, 0.4], [0.35, 0.3]]
++    .map(([r, y]) => new THREE.Vector2(r, y));
++  const coat = new THREE.LatheGeometry(cprof, 24, 0.32, Math.PI * 2 - 0.64);
++  coat.scale(1.0, 1, 0.8);
++  edit(coat, (v) => {
++    const ang = Math.atan2(v.x, v.z), si = Math.round((ang + Math.PI) * 4);
++    const fold = Math.sin(ang * 8 + v.y * 2.0) * 0.014 * (0.4 + Math.max(0, 1.2 - v.y));
++    const r = Math.hypot(v.x, v.z) || 1; v.x += (v.x / r) * fold; v.z += (v.z / r) * fold;
++    if (v.y < 0.5) { const k = (0.5 - v.y) / 0.2; v.y -= hash(si + 3) * 0.22 * k + (v.z < 0 ? 0.1 * k : 0); }
++    if (v.z > 0.05 && v.y < 1.0) { const k = (1.0 - v.y); v.x *= 1 + k * 0.18; }   // the open front swings apart
++    if (v.y > 1.3) v.z += (v.y - 1.3) * 0.22;
++  });
++  parts.push(tag(coat, 17));
++  // sash cinching the coat, with a knot and two long ribbons (goreum) at the front
++  const sash = new THREE.TorusGeometry(0.226, 0.026, 6, 24); sash.rotateX(Math.PI / 2); sash.scale(1, 1.3, 0.8); sash.translate(0, 1.03, 0);
++  parts.push(tag(sash, 19));
++  const knot = new THREE.SphereGeometry(0.04, 8, 6); knot.scale(1.3, 1, 0.6); knot.translate(0.09, 1.03, 0.175);
++  parts.push(tag(knot, 19));
++  for (const [x, h, ry] of [[0.07, 0.62, 0.15], [0.12, 0.5, -0.25]]) {
++    const rb = new THREE.PlaneGeometry(0.06, h, 1, 6); rb.translate(0, -h / 2, 0); rb.rotateY(ry); rb.rotateX(-0.06); rb.translate(x, 1.02, 0.19);
++    parts.push(tag(rb, 5));
++  }
++  // iron half-mask over the lower face (looks 0 and 2): a jutting jaw guard with two tusks
++  const hm = new THREE.SphereGeometry(0.115, 14, 8, Math.PI * 0.08, Math.PI * 0.84, Math.PI * 0.5, Math.PI * 0.34);
++  hm.scale(0.92, 1.1, 0.9);
++  edit(hm, (v) => { v.z += Math.max(0, 0.02 - Math.abs(v.x)) * 0.6; });   // a keel down the centre
++  hm.translate(0, 1.875, 0.045);
++  parts.push(tag(hm, 18));
++  for (const sx of [-1, 1]) {
++    const tu = new THREE.ConeGeometry(0.01, 0.05, 4); tu.rotateX(-0.5); tu.translate(sx * 0.04, 1.79, 0.14);
++    parts.push(tag(tu, 18));
+   }
+   // weapons: real blade meshes with a bevelled edge (extruded profiles), hanging from the hand
+   // (wrist pose rotates them). 4 = curved hwando (blade wraiths), 14 = long glaive (lungers)
+@@ -216,8 +272,10 @@ export function createWraithMaterial(THREE) {
+       attribute vec4 aPose;   // rightArm, rightWrist, leftArm, lean
+       attribute vec4 aSt;     // dissolve, flash, glint, right-arm roll (diagonal swing plane)
+       attribute vec4 aMisc;   // seed, archetype + 3 * look, twist, speed (local forward, for trailing cloth)
++      attribute vec4 aArm;    // right elbow, left elbow, crouch, left-arm roll
++      attribute vec4 aHit;    // slash mark (1 -> 0), slash angle, slash height, -
+       uniform float uTime;
+-      varying vec3 vN; varying vec3 vRest; varying vec3 vWorld; varying float vPart; varying vec4 vSt; varying vec4 vMisc;
++      varying vec3 vN; varying vec3 vRest; varying vec3 vWorld; varying float vPart; varying vec4 vSt; varying vec4 vMisc; varying vec4 vHit;
+       #include <fog_pars_vertex>
+       ${WRAITH_POSE_GLSL}
+       void main() {
+@@ -230,7 +288,8 @@ export function createWraithMaterial(THREE) {
+           || (part > 6.5 && part < 7.5 && abs(look - 1.0) > 0.5)      // mask
+           || (part > 9.5 && part < 10.5 && abs(look - 1.0) > 0.5)     // twin eyes
+           || (part > 2.5 && part < 3.5 && abs(look - 1.0) < 0.5)      // single eye
+-          || (part > 10.5 && part < 11.5 && abs(look - 2.0) > 0.5);   // gat
++          || (part > 10.5 && part < 11.5 && abs(look - 2.0) > 0.5)    // gat
++          || (part > 17.5 && part < 18.5 && abs(look - 1.0) < 0.5);   // iron half-mask (not under the bone mask)
+         if (hide) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+         const vec3 RS = vec3(${f(WRAITH.RS)});
+         const vec3 LS = vec3(${f(WRAITH.LS)});
+@@ -251,10 +310,28 @@ export function createWraithMaterial(THREE) {
+           p.x += sin(uTime * 2.5 + p.y * 3.0 + seed * 3.0) * 0.04 * w;
+           p.y += aMisc.w * 0.04 * w * w;
+         }
+-        bool rightArm = (part > 0.5 && part < 1.5) || isBlade || (part > 11.5 && part < 12.5);
+-        bool leftArm = (part > 1.5 && part < 2.5) || isBow || (part > 12.5 && part < 13.5);
+-        if (rightArm) { p -= RS; p = rotX(p, aPose.x); n = rotX(n, aPose.x); p = rotZ(p, aSt.w); n = rotZ(n, aSt.w); p += RS; }
+-        if (leftArm) { p -= LS; p = rotX(p, aPose.z); n = rotX(n, aPose.z); p += LS; }
++        bool gauntlet = part > 14.5 && part < 16.5;
++        bool rightArm = (part > 0.5 && part < 1.5) || isBlade || (part > 11.5 && part < 12.5) || (gauntlet && position.x < 0.0);
++        bool leftArm = (part > 1.5 && part < 2.5) || isBow || (part > 12.5 && part < 13.5) || (gauntlet && position.x > 0.0);
++        // elbows: the forearm (and everything it carries) folds forward about the elbow; a short
++        // blend band keeps the sleeve and arm skin continuous. Weapons are rigid with the forearm.
++        const float EY = ${WRAITH.EY.toFixed(2)};
++        float fw = isBlade || isBow ? 1.0 : smoothstep(EY + 0.07, EY - 0.07, position.y);
++        if (rightArm) {
++          vec3 E = vec3(RS.x, EY, 0.0);
++          p -= E; p = rotX(p, -aArm.x * fw); n = rotX(n, -aArm.x * fw); p += E;
++          p -= RS; p = rotX(p, aPose.x); n = rotX(n, aPose.x); p = rotZ(p, aSt.w); n = rotZ(n, aSt.w); p += RS;
++        }
++        if (leftArm) {
++          vec3 E = vec3(LS.x, EY, 0.0);
++          p -= E; p = rotX(p, -aArm.y * fw); n = rotX(n, -aArm.y * fw); p += E;
++          p -= LS; p = rotX(p, aPose.z); n = rotX(n, aPose.z); p = rotZ(p, aArm.w); n = rotZ(n, aArm.w); p += LS;
++        }
++        // crouch: the shade sinks and its robe bunches and spreads (negative = stretched tall)
++        float cr = aArm.z;
++        float crW = smoothstep(0.0, 1.35, vRest.y);
++        p.y -= cr * 0.2 * ((rightArm || leftArm) ? 1.0 : crW);
++        if (!(rightArm || leftArm)) p.xz *= 1.0 + cr * 0.1 * (1.0 - smoothstep(0.3, 1.3, vRest.y));
+         // smoky lower robe swirl
+         float low = 1.0 - smoothstep(0.1, 0.8, vRest.y);
+         if (!rightArm && !leftArm) {
+@@ -270,14 +347,14 @@ export function createWraithMaterial(THREE) {
+         vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
+         vWorld = wp.xyz;
+         vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * n);
+-        vPart = part; vSt = aSt; vMisc = aMisc;
++        vPart = part; vSt = aSt; vMisc = aMisc; vHit = aHit;
+         vec4 mvPosition = viewMatrix * wp;
+         gl_Position = projectionMatrix * mvPosition;
+         #include <fog_vertex>
+       }`,
+     fragmentShader: /* glsl */ `
+       uniform float uTime; uniform vec3 uSunDir;
+-      varying vec3 vN; varying vec3 vRest; varying vec3 vWorld; varying float vPart; varying vec4 vSt; varying vec4 vMisc;
++      varying vec3 vN; varying vec3 vRest; varying vec3 vWorld; varying float vPart; varying vec4 vSt; varying vec4 vMisc; varying vec4 vHit;
+       #include <fog_pars_fragment>
+       ${NOISE_GLSL}
+       void main() {
+@@ -291,6 +368,10 @@ export function createWraithMaterial(THREE) {
+         bool isMask = P > 6.5 && P < 7.5;
+         bool isVoid = P > 8.5 && P < 9.5;
+         bool isGat = P > 10.5 && P < 11.5;
++        bool isIron = (P > 14.5 && P < 15.5) || (P > 17.5 && P < 18.5);
++        bool isTrim = P > 15.5 && P < 16.5;
++        bool isCoat = P > 16.5 && P < 17.5;
++        bool isSash = P > 18.5;
+         float n = fbm3(vRest * vec3(7.0, 4.0, 7.0) + seed * 13.0 + vec3(0.0, -uTime * 0.8, 0.0));
+         // the robe thins into smoke toward the hem
+         if (isRobe) { float hem = smoothstep(0.12, 0.75, vRest.y); if (n > hem + 0.3) discard; }
+@@ -302,6 +383,13 @@ export function createWraithMaterial(THREE) {
+           if (rip > 0.8 - hang * 0.28) discard;              // frayed, more holes toward the ends
+           if (n > 1.05 - hang * 0.55) discard;               // ends burn away into smoke
+         }
++        if (isCoat) {
++          float rip = vnoise(vRest * vec3(22.0, 3.0, 22.0) + seed * 4.0);
++          rip0 = rip;
++          float hang = smoothstep(0.75, 0.15, vRest.y);
++          if (rip > 0.86 - hang * 0.3) discard;
++          if (n > 1.1 - hang * 0.6) discard;
++        }
+         if (isGat) {
+           float r = length(vRest.xz - vec2(0.0, 0.02));
+           if (r > 0.2 && vnoise(vRest * vec3(16.0, 1.0, 16.0) + seed * 9.0) > 0.86 - (r - 0.2) * 0.5) discard; // torn brim
+@@ -311,6 +399,15 @@ export function createWraithMaterial(THREE) {
+         float th = vSt.x * 1.25 - 0.12;
+         if (dn < th) discard;
+         float burn = (1.0 - smoothstep(0.0, 0.09, dn - th)) * step(0.002, vSt.x);
++        float inkW = (1.0 - smoothstep(0.0, 0.22, dn - th)) * step(0.002, vSt.x);
++        // ordered dither (4x4 Bayer): the lower body thins to smoke, and a shade standing between
++        // the camera and the knight fades out (vHit.w) instead of hiding him
++        vec2 fc = mod(floor(gl_FragCoord.xy), 4.0);
++        vec2 f0 = mod(fc, 2.0), f1 = floor(fc / 2.0);
++        float bay = (4.0 * (2.0 * f0.x + 3.0 * f0.y - 4.0 * f0.x * f0.y) + (2.0 * f1.x + 3.0 * f1.y - 4.0 * f1.x * f1.y) + 0.5) / 16.0;
++        float vis = 1.0 - vHit.w;
++        if (isRobe || isCoat || isSash || (isCloth && !(P > 11.5 && P < 13.5))) vis *= smoothstep(0.0, 0.62, vRest.y + (n - 0.5) * 0.3);
++        if (vis < bay) discard;
+         vec3 N = normalize(vN);
+         vec3 V = normalize(cameraPosition - vWorld);
+         if (dot(N, V) < 0.0) N = -N;
+@@ -329,14 +426,17 @@ export function createWraithMaterial(THREE) {
+         float flick = 0.7 + 0.3 * sin(uTime * 2.2 + seed * 10.0 + vRest.y * 3.0);
+         vec3 col;
+         if (isEye) {
+-          col = vec3(4.6, 0.55, 0.1) * (1.0 + g * 4.0);
++          col = vec3(5.5, 0.7, 0.12) * (1.0 + g * 4.0);
+         } else if (isVoid) {
+-          col = vec3(0.004, 0.0, 0.0) + vec3(0.5, 0.04, 0.01) * g * 0.25;
++          col = vec3(0.002, 0.0, 0.004) + vec3(0.5, 0.04, 0.01) * g * 0.25;
++        } else if (P > 5.5 && P < 6.5) {
++          // the bow: black lacquered horn with a dull gold grip glint
++          col = vec3(0.025, 0.012, 0.01) * (0.5 + ndl * 1.2) + vec3(0.4, 0.28, 0.12) * pow(ndl, 12.0) * 0.4;
+         } else if (isBlade) {
+           // dark blued steel; the bevelled edge catches a cold highlight
+-          col = vec3(0.035, 0.035, 0.042) + vec3(0.45, 0.42, 0.4) * pow(ndl, 8.0) + vec3(0.32, 0.3, 0.3) * pow(fres, 4.0) * 0.5;
++          col = vec3(0.03, 0.03, 0.036) + vec3(0.42, 0.38, 0.33) * pow(ndl, 10.0) * 0.6 + vec3(0.32, 0.3, 0.3) * pow(fres, 5.0) * 0.25;
+           float stripe = exp(-pow((vRest.y - mix(0.65, -0.6, g)) * 5.0, 2.0));
+-          col += vec3(2.0, 0.4, 0.08) * g * (0.08 + rimLo * 0.5 + stripe * 0.45);
++          col += vec3(2.6, 0.3, 0.06) * g * (0.12 + rimLo * 0.6 + stripe * 0.8);   // bright red glint
+         } else if (isMask) {
+           vec2 q = vRest.xy - vec2(0.0, 1.89);
+           float sock = min(length((q - vec2(0.046, 0.0)) * vec2(1.0, 1.5)), length((q + vec2(0.046, 0.0)) * vec2(1.0, 1.5)));
+@@ -345,30 +445,61 @@ export function createWraithMaterial(THREE) {
+           bone *= 1.0 - crack * 0.6;
+           bone *= smoothstep(0.018, 0.04, sock);                         // deep black sockets
+           float tear = smoothstep(0.012, 0.0, abs(abs(vRest.x) - 0.048)) * smoothstep(1.88, 1.84, vRest.y) * smoothstep(1.7, 1.8, vRest.y);
+-          col = mix(bone, vec3(0.5, 0.03, 0.02), tear * 0.9);
++          col = mix(bone, vec3(0.008, 0.006, 0.014), tear * 0.95);   // ink tears
+           col += vec3(1.2, 0.15, 0.03) * g * smoothstep(0.07, 0.02, sock);
+         } else if (isGat) {
+-          col = vec3(0.01, 0.009, 0.011) * (0.6 + n) + vec3(0.2, 0.19, 0.18) * pow(ndl, 10.0) * 0.5 + vec3(0.5, 0.07, 0.03) * pow(fres, 5.0) * 0.35;
++          col = vec3(0.008, 0.007, 0.013) * (0.6 + n) + vec3(0.16, 0.17, 0.22) * pow(ndl, 10.0) * 0.5;
++        } else if (isIron) {
++          // blackened iron: dark, with a warm specular glint and a faint hammered texture
++          float ham = vnoise(vRest * 60.0 + seed);
++          col = vec3(0.022, 0.022, 0.03) * (0.5 + ndl * 1.3) * (0.8 + 0.4 * ham) + vec3(0.34, 0.37, 0.46) * pow(ndl, 14.0) * 0.4;
++        } else if (isTrim) {
++          col = vec3(0.1, 0.1, 0.13) * (0.35 + ndl * 1.1) + vec3(0.5, 0.52, 0.62) * pow(ndl, 10.0) * 0.35;   // dull pewter
++        } else if (isSash) {
++          float thread = smoothstep(0.86, 0.95, abs(sin(vRest.y * 140.0)));
++          col = vec3(0.026, 0.016, 0.045) * (0.4 + ndl * 1.2) + vec3(0.14, 0.14, 0.2) * thread * (0.3 + ndl);
++        } else if (isCoat) {
++          // heavy crimson-black outer coat with a faint woven sheen; the hem smoulders
++          // violet-black outer coat with a faint cold sheen; its torn hem dissolves into ink smoke
++          vec3 base = vec3(0.02, 0.012, 0.036) * (0.5 + 0.8 * n);
++          col = base * (0.4 + ndl * 1.25) + vec3(0.05, 0.05, 0.09) * pow(ndl, 5.0) * 0.4;
++          col *= lowShade;
++          col += vec3(0.9, 0.22, 0.04) * crack * breathe * 0.05;
+         } else if (isCloth) {
+-          vec3 base = vec3(0.11, 0.008, 0.014) * (0.45 + 0.9 * n);
+-          col = base * (0.4 + ndl * 1.2) + vec3(0.6, 0.05, 0.02) * rimHi * 0.3;
++          vec3 base = vec3(0.016, 0.01, 0.03) * (0.45 + 0.9 * n);
++          col = base * (0.4 + ndl * 1.2);
+           col *= lowShade;
+-          col += vec3(1.1, 0.16, 0.03) * smoothstep(0.7, 0.8, rip0) * (1.0 - smoothstep(0.1, 0.8, vRest.y)) * 0.16;  // smouldering ends
+           col += vec3(0.9, 0.22, 0.04) * crack * breathe * 0.07;
+         } else {
+-          // the shade itself: near-black smoke with a thin ember ink-edge so it separates from the barley
+-          vec3 base = vec3(0.026, 0.018, 0.022) * (0.5 + 0.9 * n);
+-          col = base * (0.45 + ndl * 1.4) + vec3(0.03, 0.03, 0.04) * pow(ndl, 6.0);
++          // the inner robe / cowl: charcoal-black smoke; a crossed collar (deep crimson git with a
++          // bone-white dongjeong band at the neck) on the chest
++          vec3 base = vec3(0.011, 0.009, 0.02) * (0.5 + 0.9 * n);
++          col = base * (0.45 + ndl * 1.4) + vec3(0.025, 0.028, 0.05) * pow(ndl, 6.0);
+           col *= lowShade;
+-          col += vec3(1.1, 0.2, 0.04) * rimHi * flick * 0.28;
+           col += vec3(1.3, 0.3, 0.05) * crack * breathe * (0.14 + 0.3 * (1.0 - smoothstep(0.2, 1.4, vRest.y)));
+           float vein = smoothstep(0.7, 0.76, vnoise(vRest * 9.0 + vec3(0.0, uTime * 0.4, seed)));
+           col += vec3(1.2, 0.18, 0.03) * vein * (1.0 - smoothstep(0.1, 1.1, vRest.y)) * 0.5;
++          if (vRest.z > 0.04 && vRest.y > 1.08 && vRest.y < 1.66) {
++            float u = 1.62 - vRest.y;
++            float lap = min(abs(vRest.x - (-0.15 + u * 0.42)), abs(vRest.x - (0.15 - u * 0.62)) + (vRest.x > 0.0 ? 0.0 : 0.02));
++            float band = smoothstep(0.034, 0.026, lap);
++            float white = smoothstep(0.016, 0.01, abs(lap - 0.019)) * smoothstep(1.3, 1.5, vRest.y);
++            col = mix(col, vec3(0.03, 0.02, 0.06) * (0.4 + ndl * 1.2), band);
++            col = mix(col, vec3(0.2, 0.2, 0.24) * (0.35 + ndl * 1.0), white);
++          }
++        }
++        // eclipse rim: a thin pale-gold edge (strongest when the shade stands against the corona)
++        // so the forms read against the dark sky and the barley
++        if (!isEye && !isVoid) {
++          // cold moonlit rim, the same on every side so the shades always separate from the warm field
++          float back = pow(max(dot(-V, normalize(uSunDir)), 0.0), 2.0);
++          float rimC = pow(smoothstep(0.45, 1.0, fres), 2.5);
++          col += vec3(0.42, 0.5, 1.0) * rimC * (0.2 + 0.22 * back) * (isBlade || isIron ? 0.4 : 1.0);
+         }
+         // wind-up: the shade stokes up red; the weapon arm and claws burn red-hot from the hand up
+         if (!isEye && !isBlade && !isVoid) col += vec3(1.2, 0.25, 0.04) * g * g * crack * 0.6;   // the cracks flare
+-        if (isArm) {
+-          float hand = 1.0 - smoothstep(0.6, 0.95, vRest.y);        // only the hand and claws burn
++        if (isArm || isIron) {
++          float hand = (1.0 - smoothstep(0.6, 0.95, vRest.y)) * (P > 17.5 ? 0.0 : 1.0);        // only the hand and claws burn
+           col += vec3(2.4, 0.35, 0.06) * g * hand * (0.2 + rimLo * 0.7);
+         }
+         // hit flash: white-hot outer rim over an ember inner rim (<= 0.08 s); keeps the smoke texture
+@@ -376,11 +507,26 @@ export function createWraithMaterial(THREE) {
+           float fl = vSt.y;
+           // kept under the bloom threshold so the flash stays an edge, not a glow over the body
+           // a brief gold flash over the body, ember-red at the edge (no white)
+-          col += vec3(0.32, 0.17, 0.04) * fl * (0.35 + 0.65 * n);
+-          col += vec3(1.0, 0.42, 0.08) * fl * rimLo * 0.5;
+-          col += vec3(1.2, 0.7, 0.2) * fl * crack * 0.5;
++          // a clean gold-white flash: mixes toward bright warm white (no muddy olive add)
++          // bright gold-white at the silhouette edge, a warm (never olive) lift inside
++          // a clean saturated gold flash over the body with a white-gold edge
++          col = mix(col, vec3(0.3, 0.135, 0.014) * (0.75 + 0.35 * n), fl * 0.75);   // dim in value: the exposure is high
++          col += vec3(1.2, 0.72, 0.18) * fl * smoothstep(0.6, 0.95, fres) * 0.8;
++        }
++        // slash mark: a hot gold line across the body where the blade bit, cooling to ember
++        if (vHit.x > 0.001 && !isEye && !isVoid) {
++          vec2 c = vec2(0.0, vHit.z);
++          vec2 dir = vec2(cos(vHit.y), sin(vHit.y));
++          vec2 q = vRest.xy - c;
++          float along = dot(q, dir), across = dot(q, vec2(-dir.y, dir.x));
++          float len = 0.3 * smoothstep(0.0, 0.25, 1.0 - vHit.x) + 0.1;   // the cut opens quickly
++          float m = exp(-pow(across / (0.012 + 0.01 * vHit.x), 2.0)) * smoothstep(len, len * 0.55, abs(along)) * step(-0.02, vRest.z);
++          vec3 hot = mix(vec3(1.4, 0.3, 0.05), vec3(2.0, 1.55, 0.8), smoothstep(0.45, 1.0, vHit.x));
++          col += hot * m * vHit.x;
+         }
+-        col += vec3(3.2, 0.75, 0.14) * burn;
++        // ink dissolve: the body blackens ahead of the edge, which glows a cold violet with a thin ember core
++        col = mix(col, vec3(0.0), inkW * 0.9);
++        col += vec3(0.45, 0.3, 1.0) * burn * 0.9 + vec3(1.6, 0.4, 0.08) * pow(burn, 4.0) * 0.6;
+         ${FOG_FACTOR}
+         #ifdef USE_FOG
+           col = mix(col, fogColor, fogF);
+@@ -439,7 +585,7 @@ export function createWraithTrail(THREE, max = 8) {
+     fragmentShader: /* glsl */ `
+       varying vec2 vUv; varying float vA; varying float vW; varying float vM;
+       void main() {
+-        vec3 crimson = vec3(1.6, 0.08, 0.04), gold = vec3(2.2, 1.25, 0.32);
++        vec3 crimson = vec3(1.8, 0.07, 0.04), gold = vec3(2.6, 0.55, 0.12);   // crimson -> hot red-orange
+         float a; vec3 c;
+         if (vM > 1.5) {
+           // wind-up: a thin curved glow along the path the weapon will take, crimson at the
+diff --git a/src/ui/index.js b/src/ui/index.js
+index 8dc6e80..416773c 100644
+--- a/src/ui/index.js
++++ b/src/ui/index.js
+@@ -27,7 +27,9 @@ export function createUI(game) {
+   const xpBar = h('div', 'rk-bar rk-xp', '<div class="f"></div>');
+   const meta = h('div', 'rk-meta', '<span class="hpn">100 / 100</span><span class="rk-dodge ready"><i class="pip"></i><span class="ko">회피</span></span>');
+   const blessRow = h('div', 'rk-blessrow');
+-  bars.append(hpBar, xpBar, meta, blessRow);
++  const hurtEl = h('div', 'rk-hurtn');
++  bars.append(hpBar, xpBar, meta, blessRow, hurtEl);
++  let hurtT = 9, hurtX = 0;
+   tl.append(lv, bars);
+   const tr = h('div', 'rk-tr');
+   const shardsEl = h('div', 'rk-panel rk-shards', '<span class="lbl ko">빛 조각</span><i class="gem"></i><b>0</b>');
+@@ -119,6 +121,16 @@ export function createUI(game) {
+   // victory light returns FROM the eclipse: the rays and the corona sit on the sky's black sun
+   let dawnEl = null;
+   const sunV = new ctx.THREE.Vector3();
++  const ecl = { x: 50, y: 16, on: false };
++  function eclipseAt() {
++    const W = game.world, cam = ctx.camera;
++    ecl.on = false;
++    if (W && W.sunDirection && cam) {
++      sunV.copy(W.sunDirection).normalize().multiplyScalar(1000).add(cam.position).project(cam);
++      if (sunV.z < 1 && Math.abs(sunV.x) < 1.1 && Math.abs(sunV.y) < 1.1) { ecl.x = (sunV.x * 0.5 + 0.5) * 100; ecl.y = (-sunV.y * 0.5 + 0.5) * 100; ecl.on = true; }
++    }
++    return ecl;
++  }
+   function placeDawn() {
+     if (!dawnEl || !dawnEl.isConnected) { dawnEl = null; return; }
+     const W = game.world, cam = ctx.camera;
+@@ -157,6 +169,7 @@ export function createUI(game) {
+   function toast(ko, en, dur = 2.6, low = false) {
+     toastEl.innerHTML = `<span class="ko">${ko}</span>${en ? `<span class="en">${en}</span>` : ''}<div class="rule"></div>`;
+     toastEl.classList.toggle('low', !!low);
++    if (low) { toastEl.style.left = ''; toastEl.style.top = ''; }
+     toastEl.classList.remove('rk-hide'); toastT = dur;
+   }
+   // short centre callout (perfect dodge / execution): pops in, drifts up, fades (CSS animation)
+@@ -257,7 +270,7 @@ export function createUI(game) {
+     }
+ 
+     // finisher available: key prompt on desktop, glowing attack button on touch
+-    const finOn = !!(game.combat && game.combat.finisherReady) && (st === 'playing' || st === 'boss');
++    const finOn = !!(game.combat && game.combat.finisherReady) && (st === 'playing' || st === 'boss') && !(game.enemies && game.enemies.heroHidden);
+     set('fin', finOn, (v) => {
+       const touch = game.input.device === 'touch' || (isTouchDev && game.input.device !== 'keyboard' && game.input.device !== 'gamepad');
+       fin.classList.toggle('rk-hide', !v || touch);
+@@ -268,7 +281,7 @@ export function createUI(game) {
+ 
+     // boss bar
+     const B = game.bossActiveOrDying();
+-    const showBoss = !!B && game.bossFightOn;
++    const showBoss = !!B && game.bossFightOn && B.alive !== false && st !== 'victory';   // gone once the guardian falls
+     set('bossOn', showBoss, (v) => { boss.classList.toggle('rk-hide', !v); hud.classList.toggle('bossfight', v); bossLayoutT = 0; });
+     if (showBoss) {
+       // keep the boss bar clear of the knight's bars at every HUD scale: it spans the free space to
+@@ -339,9 +352,31 @@ export function createUI(game) {
+       n.e.style.opacity = String(Math.min(1, n.t * 14, (1 - n.t) * 3).toFixed(2));
+     }
+ 
++    if (hurtT < 1) {
++      hurtT += dt * 1.1;
++      const k = Math.min(1, hurtT);
++      const sc = k < 0.1 ? 1.4 - k * 4 : 1;
++      hurtEl.style.left = `${(hurtX * 100).toFixed(1)}%`;
++      hurtEl.style.transform = `translate(-50%,${(-110 + easeOutQ(k) * 70).toFixed(1)}%) scale(${sc.toFixed(2)})`;
++      hurtEl.style.opacity = String(Math.min(1, (1 - k) * 2.5).toFixed(2));
++    } else if (hurtT < 9) { hurtT = 9; hurtEl.style.opacity = '0'; }
+     if (dawnEl) placeDawn();
+     // toast, flash, damage vignette
+     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.classList.add('rk-hide'); }
++    // banners never sit on the eclipse: if the black sun is in the upper centre, the banner moves
++    // above it, to the side (wide screens) or below it
++    if (toastT > 0 || callT >= 0) {
++      const ec = eclipseAt();
++      let tx = 50, tTop = 24, cTop = 27;
++      if (ec.on && Math.abs(ec.x - 50) < 26 && ec.y > 2 && ec.y < 52) {
++        const topMin = st === 'boss' ? 14 : 9, wide = innerWidth / Math.max(1, innerHeight) > 1.2;
++        if (ec.y - 21 >= topMin) { tTop = ec.y - 21; cTop = ec.y - 15; }
++        else if (wide) { tx = ec.x > 50 ? Math.max(26, ec.x - 34) : Math.min(74, ec.x + 34); }
++        else { tTop = ec.y + 10; cTop = ec.y + 15; }
++      }
++      if (toastT > 0 && !toastEl.classList.contains('low')) { toastEl.style.left = tx.toFixed(1) + '%'; toastEl.style.top = tTop.toFixed(1) + '%'; }
++      if (callT >= 0) { callEl.style.left = tx.toFixed(1) + '%'; callEl.style.top = cTop.toFixed(1) + '%'; }
++    }
+     // callout animation on sim time (deterministic in captures): pop in, hold, drift up, fade
+     if (callT >= 0) {
+       callT += dt;
+@@ -361,7 +396,7 @@ export function createUI(game) {
+     set('vig', Math.round(vigA * 100), () => { vig.style.opacity = vigA.toFixed(2); });
+     // death beat (sim time): the world drains of colour and the edges close in over ~1.5 s
+     deathT = st === 'defeat' ? deathT + dt : 0;
+-    const dkk = deathT > 0 ? Math.min(1, deathT / 1.4) : 0, dke = 1 - (1 - dkk) * (1 - dkk) * (1 - dkk); // fast drain, slow settle
++    const dkk = deathT > 0 ? Math.min(1, deathT / 2.0) : 0, dke = 1 - (1 - dkk) * (1 - dkk) * (1 - dkk); // fast drain, slow settle
+     set('death', Math.round(dke * 100), () => { desat.style.opacity = dke.toFixed(2); dvig.style.opacity = dke.toFixed(2); });
+   }
+   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+@@ -371,7 +406,12 @@ export function createUI(game) {
+     setState, update, toast, flash, callout,
+     clearToast() { toastT = 0; toastEl.classList.add('rk-hide'); },
+     hurtPulse(k = 0.7) { vigA = Math.max(vigA, k); },
+-    damageNumber(x, y, z, amount, crit, dot, target = null, heavy = false) {
++    // damage taken: a crimson number that drops off the HP bar where the health was lost
++    hurtNumber(amount, hpFrac) {
++      hurtEl.textContent = `\u2212${Math.round(amount)}`;
++      hurtX = clamp(hpFrac, 0.04, 0.96); hurtT = 0;
++    },
++    damageNumber(x, y, z, amount, crit, dot, target = null, heavy = false, finisher = false) {
+       const n = nums[numI]; numI = (numI + 1) % nums.length;
+       n.x = x; n.y = y; n.z = z; n.t = 0; n.dx = ((numI * 7919) % 13) / 13 - 0.5;
+       n.tg = target; if (target) { n.ox = x - target.x; n.oy = y - target.y; n.oz = z - target.z; }
+@@ -379,10 +419,11 @@ export function createUI(game) {
+       // anything pushed past the third row hurries its fade
+       n.lift = 0; n.ls = 0; n.big = crit ? 1 : 0;
+       if (target) for (const o of nums) if (o !== n && o.t < 1 && o.tg === target) {
+-        o.lift += 1; if (crit) o.big = 1;
++        o.lift += 1; if (crit || finisher) o.big = 1;
+         if (o.lift >= 3) o.t = Math.max(o.t, 0.78);
+       }
+-      n.e.className = `rk-dmg${crit ? ' crit' : heavy ? ' heavy' : ''}${dot ? ' dot' : ''}`;
++      n.e.className = `rk-dmg${finisher ? ' fin' : crit ? ' crit' : heavy ? ' heavy' : ''}${dot ? ' dot' : ''}`;
++      n.big = finisher || crit ? 1 : 0;
+       n.e.textContent = String(Math.round(amount));
+     },
+     showTitle(onStart) { titleCb = onStart; showTitle(() => { if (titleCb) { const f = titleCb; titleCb = null; f(); } }); },
+diff --git a/src/ui/styles.js b/src/ui/styles.js
+index 71c44d5..cdb7b6f 100644
+--- a/src/ui/styles.js
++++ b/src/ui/styles.js
+@@ -38,7 +38,10 @@ export const CSS = `
+ .rk-lv i{font:500 8.5px/1 "RK Garamond",serif;letter-spacing:.2em;color:rgba(var(--goldL),.6);margin-top:2px;font-style:normal}
+ .rk-lv.up{animation:rkPulse .9s ease}
+ @keyframes rkPulse{0%{box-shadow:inset 0 0 0 1px rgba(var(--goldL),.75),0 0 0 0 rgba(var(--goldL),.8)}100%{box-shadow:inset 0 0 0 1px rgba(var(--goldL),.75),0 0 0 22px rgba(var(--goldL),0)}}
+-.rk-bars{display:flex;flex-direction:column;gap:6px;padding-top:5px;width:clamp(150px,24vw,250px)}
++.rk-bars{position:relative;display:flex;flex-direction:column;gap:6px;padding-top:5px;width:clamp(150px,24vw,250px)}
++.rk-hurtn{position:absolute;left:0;top:-4px;font:700 calc(19px * var(--hz))/1 "RK Garamond",serif;color:#ff6a52;letter-spacing:.02em;
++  -webkit-text-stroke:3px rgba(22,2,2,.96);paint-order:stroke fill;text-shadow:0 1px 2px #000,0 0 10px rgba(200,20,10,.45);
++  opacity:0;pointer-events:none;white-space:nowrap;will-change:transform,opacity}
+ .rk-bar{position:relative;height:9px;background:rgba(var(--ink),.62);border-radius:1px;
+   box-shadow:inset 0 0 0 1px rgba(var(--gold),.42),0 1px 6px rgba(0,0,0,.5);overflow:hidden}
+ .rk-bar::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.14),transparent 55%);pointer-events:none}
+@@ -125,15 +128,19 @@ export const CSS = `
+ .rk-call .en{display:block;margin-top:4px;font-size:calc(12px * var(--hz));letter-spacing:.3em;text-transform:uppercase;color:rgba(var(--goldL),.9);text-shadow:0 1px 3px #000}
+ .rk-call.jade .ko{color:#dffff2;text-shadow:0 2px 4px #000,0 0 18px rgba(70,255,190,.75),0 0 40px rgba(40,200,150,.4)}
+ .rk-call.jade .en{color:rgba(170,255,220,.9)}
+-.rk-dmg{position:absolute;left:0;top:0;font:700 calc(28px * var(--hz))/1 "RK Garamond",serif;color:#ffe9c2;letter-spacing:.01em;
++.rk-dmg{position:absolute;left:0;top:0;font:700 calc(24px * var(--hz))/1 "RK Garamond",serif;color:#f3e7d2;letter-spacing:.01em;
+   -webkit-text-stroke:3.6px rgba(26,8,2,.96);paint-order:stroke fill;
+   text-shadow:0 2px 2px rgba(0,0,0,.95),0 0 6px rgba(20,6,0,.9),0 0 16px rgba(255,140,50,.35);will-change:transform,opacity;white-space:nowrap}
+ .rk-dmg.crit{font-size:calc(38px * var(--hz));color:#ffd469;-webkit-text-stroke:4px rgba(50,14,3,.97);
+   text-shadow:0 2px 2px #000,0 0 8px rgba(30,8,0,.9),0 0 18px rgba(255,150,40,.8),0 0 34px rgba(255,90,20,.45)}
+ .rk-dmg.crit::before{content:"";position:absolute;left:50%;top:50%;width:150%;height:2px;transform:translate(-50%,-50%) rotate(-12deg);
+   background:linear-gradient(90deg,transparent,rgba(255,220,140,.95),transparent);z-index:-1}
+-.rk-dmg.heavy{font-size:calc(34px * var(--hz));color:#ffbe6e;-webkit-text-stroke:4px rgba(40,10,2,.97);
++.rk-dmg.heavy{font-size:calc(32px * var(--hz));color:#ffa64a;-webkit-text-stroke:4px rgba(40,10,2,.97);
+   text-shadow:0 2px 2px #000,0 0 8px rgba(30,8,0,.9),0 0 16px rgba(255,120,40,.65)}
++.rk-dmg.fin{font-size:calc(50px * var(--hz));color:#fff1c0;-webkit-text-stroke:5px rgba(44,12,2,.98);letter-spacing:.02em;
++  text-shadow:0 3px 3px #000,0 0 10px rgba(40,10,0,.95),0 0 22px rgba(255,190,70,.95),0 0 48px rgba(255,120,30,.6)}
++.rk-dmg.fin::after{content:"처단";position:absolute;left:50%;top:100%;transform:translate(-50%,2px);font:700 calc(12px * var(--hz))/1 "RK Myeongjo",serif;
++  letter-spacing:.4em;padding-left:.4em;color:#f2d68c;-webkit-text-stroke:0;text-shadow:0 1px 2px #000,0 0 6px #000}
+ .rk-dmg.dot{font-size:calc(16px * var(--hz));color:#ffb07a;-webkit-text-stroke:2.4px rgba(26,8,2,.9)}
+ 
+ .rk-vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(120,8,8,.65) 100%);opacity:0;will-change:opacity}

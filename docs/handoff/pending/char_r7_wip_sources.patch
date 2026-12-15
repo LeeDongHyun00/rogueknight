@@ -1,0 +1,631 @@
+diff --git a/blender/README.md b/blender/README.md
+index 8eb3dcd..c047cf4 100644
+--- a/blender/README.md
++++ b/blender/README.md
+@@ -18,8 +18,9 @@ blender -b --factory-startup -P blender/build_knight.py
+ 
+ This takes about 45 s without baking. Options go after `--`:
+ 
+-- `--bake` also runs the high-poly bake (Cycles CPU, about 7 min on 4 cores) and rewrites `textures/baked/`. Run it after any change to geometry, UVs or source textures: the game UVs are regenerated on every export, so stale bakes no longer line up.
++- `--bake` also runs the high-poly bake (Cycles CPU, about 12 min on 4 cores) and rewrites `textures/baked/`. Run it after any change to geometry, UVs or source textures: the game UVs are regenerated on every export, so stale bakes no longer line up.
+ - `--skip-textures` reuses existing source PNGs; use it if you hand-painted them.
++- `--no-baked` ignores `textures/baked/` and exports the tiled source materials (quick geometry checks; run `--bake` before committing).
+ - `--no-export` saves the `.blend` only.
+ - `--preview DIR` renders Cycles stills. Related options:
+   - `--views front,back,side,face`
+@@ -32,7 +33,7 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
+ ## Edit by hand, then re-export
+ 
+ 1. Open `blender/knight.blend`. Everything is in the `Knight` collection:
+-   - Each part is its own object (`Helmet`, `Plume`, `Cape`, `Pauldrons`, `Boot_Shaft` and so on), skinned to the armature object `Knight_Rig` with an Armature modifier.
++   - Each part is its own object (`Helmet`, `Plume`, `Cape`, `Pauldron_Lames`, `Cuirass_Plastron`, `Vambrace`, `Greave`, `Boot_Shaft` and so on), skinned to the armature object `Knight_Rig` with an Armature modifier.
+    - Symmetric parts are modelled on +X, which is the knight's left. They use a live Mirror modifier with vertex-group mirroring.
+    - Smooth parts keep a live Subdivision modifier.
+ 2. Edit the meshes, weights, materials or actions. There are 14 actions:
+@@ -60,7 +61,7 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
+ 
+ ## High-poly source and bake
+ 
+-- Collection `HighPoly` (hidden, never exported) holds `HP_<part>` copies of every opaque part with live modifiers: bevelled hard edges (metal), +2 subdivision levels, `HP_Engrave` displacement from `textures/armor_height.png` (hammered dents, engraved trim and cloud scrolls, lamellar rows and lacing), `HP_Hammer` Voronoi dimples on metal, `HP_Wrinkles` on cloth, `HP_Embroidery` on the cape (one more subdivision level, displaced by `textures/cloth_emboss.png` so the gold emblem and border are raised stitching in the baked normal), plus `HP_Rivets` (real rivet domes snapped onto the lamellar plates). Sculpt or edit these freely.
++- Collection `HighPoly` (hidden, never exported) holds `HP_<part>` copies of every opaque part with live modifiers: bevelled hard edges (metal), +2 subdivision levels, `HP_Engrave` displacement from `textures/armor_height.png` (hammered dents, engraved trim and cloud scrolls, lamellar rows and lacing), `HP_Hammer` Voronoi dimples on metal, `HP_Wrinkles` on cloth, `HP_Embroidery` on the cape (one more subdivision level, displaced by `textures/cloth_emboss.png` so the gold emblem and border are raised stitching in the baked normal), plus `HP_Rivets` (real rivet domes snapped onto the plates: lamellar rows, tassets, pauldron lames, vambrace lames, greaves and the breast plate; hosts in `RIVET_HOSTS`, positions queued by the part builders in `RIVETS_PENDING`). Sculpt or edit these freely.
+ - `--bake` merges the high-poly per material (Cycles syncs the scene once per source object), then bakes selected-to-active per material with its own cage distance (`BAKE_SETS`; cloth uses a short ray so the cape lining never sees the outer layer): tangent normal, AO (16 samples, 9 cm), and base colour / roughness / metal / alpha through temporary emission rewiring of the source materials. Empty atlas space is filled by pull-push so mip-mapping never bleeds black into seams.
+ - The source materials' own normal maps are part of the high-poly shading, so the baked normal carries both the geometric detail and the hammered / woven micro-detail.
+ 
+@@ -75,7 +76,7 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
+   - `M_Cloth`: cape, scarf, skirt and trousers. The baked alpha makes the ragged hem.
+   - `M_Plume`: alpha-tested horsehair strand cards (generated strand normal + ORM, not baked). The runtime shades it as hair: hashed (dithered) alpha sharpened to about 1 px, no alpha-to-coverage, a Kajiya-Kay style sheen along the strands and a little backlit translucency.
+   - `M_Visor`: emissive jade. The runtime boosts its emissive intensity so it blooms.
+-- **Plume:** 26 locks, each two crossed strand cards (an X in section, so it has thickness), plus 18 thin single wisp cards, rising from a raised gold crest socket (`Helmet_Crown_Ring_Gold`). They go up first, arc back over the crown and fan out wide behind the shoulders, clear of the cape emblem (`PLUME_PTS`). The strip texture has about 40 separate strands with gaps, staggered tips, and darkening toward the root. Bones `plume_01-06`.
++- **Plume:** 22 locks, each two crossed strand cards (an X in section, so it has thickness), plus 16 thin single wisp cards, rising from the gold finial (`Helmet_Crown_Ring_Gold`). A tight bundle goes up out of the finial, arcs back over the crown and ends as a slim tapered tail at the nape (about 1.7 m), well above the cape emblem (`PLUME_PTS`); the cards narrow to about a quarter of their width at the tips so the tips read as see-through strands. The strip texture has about 40 separate strands with gaps, staggered tips, and darkening toward the root. Bones `plume_01-06`.
+ - **Bones:**
+   - Humanoid set: `root`, `hips`, `spine_01-03`, `neck`, `head`, `shoulder/upperarm/forearm/hand_L/R`, `thigh/shin/foot/toe_L/R`.
+   - Spring chains: `cape_{LL,L,R,RR}_01-05`, `plume_01-06`, `skirt_{FL,FR,L,R,BL,BR,B}_01-02`, `tassel_01-02`. Every chain ends in an `_end` bone.
+@@ -105,13 +106,19 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
+   - `Sheathe` (0.8 s) is played by the runtime as a right-arm-only layer. Its frame 0 is the low-ready carry pose, and the sword is home at 0.48 s.
+ - **Cape:**
+   - The outer cloth has geometric folds (`cape_fold`) and a back slit from `CAPE_SLIT_V` to the hem. Two vertex copies run along the slit: the left flap is skinned to the L columns, the right flap to R.
+-  - Five broad vertical folds (centre, shoulder blades, sides) fan out toward the hem, with narrow valleys and rounded ridges. The hem is at mid-calf (`CAPE_KEYS`) and the back slit (`CAPE_SLIT_V`, `CAPE_SLIT_GAP`) opens so the stride reads.
++  - Five broad vertical folds (centre, shoulder blades, sides), up to about 7 cm deep, fan out toward the hem with narrow valleys and rounded ridges; a secondary set of smaller folds breaks up the lower half. The bottom 7% is a doubled, weighted hem band (thicker, rounded outward). The hem is at mid-calf (`CAPE_KEYS`) and the back slit (`CAPE_SLIT_V`, `CAPE_SLIT_GAP`) opens so the stride reads.
+   - An inner lining layer sits `CAPE_LINING` (11 mm) inside the outer cloth, offset along the true surface normal (outer normals face out, lining normals face in). Rim strips join the two layers along the side edges, the slit and the top, so the cloth shows its thickness. The vertex colour attribute `Col` darkens the lining to 0.34, and the same attribute adds fold occlusion on the outer face.
+   - The source `M_Cloth` multiplies its base colour by `Col`; the bake carries that into the baked base colour, so the GLB has no `COLOR_0`.
+   - The colour is one solid deep crimson wool (no thread-group tone, so no plaid): only soft large-scale dye unevenness and a wear gradient that dulls and desaturates toward the hem. A fine 3 px twill is in the normal and roughness.
+   - A gold-thread embroidered border (two couched lines with running cloud scrolls) follows the hem and both front edges. The tears cut through it and the gold is rubbed off in places toward the hem.
+   - Emblem: metallic gold satin-stitch with a dark couching outline, raised in the bake.
+-- **Scarf (hood mantle, object `Scarf`):** `mantle_point` defines a soft rolled cowl tucked under the helmet rim that falls over the shoulders, low at the back over the top of the cape, shorter at the front so the brooch shows, with deep diagonal folds. The front is a looser wrap of 2-3 layered swags stepping down the chest, drooping lower on the knight's left. After the armour is built, every vertex is pushed clear of the pauldrons, cuirass, sleeves and strap (1.1 cm), and the mesh is solidified (6 mm). The lip follows `neck`; the parts lying on the pauldrons are partly weighted to `shoulder_L/R`. Same crimson wool as the cape.
++- **Armour plates:** all plates are separate objects with real thickness (solidified in the build) so edges catch light, and the HP bevel turns their edges into chamfers in the bake.
++  - `Pauldron_Lames`: four overlapping lames per shoulder built by `shell_lame` (bell-flared, a rolled lower lip, rounded lower corners, a raised keel on the cap, rivets along the upper band). `Pauldrons_Trim_Gold` is a raised gold rim riding on each lip.
++  - `Cuirass_Plastron`: a separate breast plate over `Cuirass` with a V lower edge, a keel and rolled edges; the gold V (`Cuirass_Trim_Gold`) sits on its edge; rivets along the V.
++  - `Vambrace`: five overlapping forearm lames, each flaring at its wrist end; `Vambrace_Trim_Gold` rims at the elbow and wrist; `Vambrace_Lacing` is blue cord crossing over the forearm.
++  - `Greave`: a keeled shin plate over the boot with a flared, gold-rimmed top (`Greave_Trim_Gold`) and a two-lame knee cop.
++  - `Lamellar_Abdomen` and `Tassets`: lamellar rows with domed plates (6 mm / 5.5 mm thick).
++- **Scarf (hood mantle, object `Scarf`):** `mantle_point` defines a soft rolled cowl tucked under the helmet rim that falls over the shoulders, low at the back over the top of the cape, shorter at the front so the brooch shows, with deep diagonal folds. The front is a looser wrap of 2-3 layered swags stepping down the chest, drooping lower on the knight's left. After the armour is built, every vertex is pushed clear of the pauldrons, cuirass, sleeves and strap (1.1 cm), and the mesh is solidified (6 mm). The lip follows `neck`; the parts lying on the pauldrons are partly weighted to `shoulder_L/R`. The cowl is three stacked, slightly spiralling wraps; folds are deeper with narrow valleys. `Scarf_Tail` is the loose end hanging over the knight's right breast (folds, frayed end). The scarf texture is a coarse hand-woven crimson basket weave with uneven, partly madder-brown threads (darker than the cape).
+ - **Spring bones:** the chains carry only a light authored motion in the clips. Cape, plume, skirt and tassel motion comes from the spring simulation in `src/player/character.js` (`CHAIN_DEFS`, `COLLIDERS`).
+ 
+ ## Budgets (current export)
+diff --git a/blender/build_knight.py b/blender/build_knight.py
+index 64587d8..bde381b 100644
+--- a/blender/build_knight.py
++++ b/blender/build_knight.py
+@@ -651,19 +651,24 @@ def build_cloth_textures(N=1024):
+     c[..., 3] = alpha
+     col[sl] = c
+ 
+-    # ---------------- scarf / hood mantle: the same crimson wool as the cape, a little brighter (it
+-    # catches the key light at the top of the figure); fine twill, very soft dye unevenness
++    # ---------------- scarf / hood mantle: coarse hand-woven crimson (the reference's homespun scarf):
++    # a loose basket weave with uneven, partly darker madder-brown threads, slubs and faded patches
+     sl = rsl(C_SCARF, H, W)
+     h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+-    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+-    twill = 0.5 + 0.5 * np.sin((xs * 0.5 + ys) * (2 * math.pi / 3.0))
+-    wh = 0.65 * twill + 0.35 * value_noise(h, w, 2, rng, 1)
++    wh, tid, over = weave(h, w, 6, rng, 0.45)
+     mott = value_noise(h, w, 70, rng, 3)
+-    base = np.array([0.54, 0.055, 0.055])
+-    tcol = base * (0.92 + 0.14 * (mott[..., None] - 0.5)) * (0.95 + 0.07 * wh[..., None])
++    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
++    # uneven dye per thread (rows and columns), a few darker brown-red threads in both directions
++    rowv = rng.random(h // 6 + 2).astype(np.float32)[(ys // 6).astype(int)]
++    colv = rng.random(w // 6 + 2).astype(np.float32)[(xs // 6).astype(int)]
++    dark = np.clip((np.maximum(rowv, colv) - 0.80) * 5.0, 0, 1)
++    base = np.array([0.31, 0.040, 0.038])
++    brown = np.array([0.20, 0.045, 0.035])
++    tcol = base * (0.80 + 0.35 * tid[..., None]) * (0.78 + 0.32 * mott[..., None]) * (0.72 + 0.4 * wh[..., None])
++    tcol = tcol * (1 - 0.6 * dark[..., None]) + brown * 0.6 * dark[..., None] * (0.7 + 0.5 * wh[..., None])
+     col[sl] = np.concatenate([tcol, np.ones((h, w, 1))], -1)
+-    rough[sl] = 0.88 + 0.05 * mott
+-    hgt[sl] = wh * 0.55
++    rough[sl] = 0.92 + 0.05 * mott
++    hgt[sl] = wh
+ 
+     # ---------------- skirt: indigo-navy weave + gold barley embroidery near the hem (v small)
+     sl = rsl(C_SKIRT, H, W)
+@@ -994,10 +999,11 @@ def cape_fold(u, v):
+     folds (centre, two over the shoulder blades, two at the sides) that fan out toward the hem; the
+     valleys are narrower than the rounded ridges, as in heavy hanging wool."""
+     uf = u * (0.78 + 0.22 * v)
+-    f = math.cos(math.pi * 4.0 * uf) + 0.30 * math.sin(math.pi * 6.6 * uf + 0.6 + 0.9 * v) + 0.12 * math.sin(math.pi * 10.3 * uf + 2.0)
+-    f = max(-1.0, min(1.0, f / 1.25))
++    f = (math.cos(math.pi * 4.0 * uf) + 0.30 * math.sin(math.pi * 6.6 * uf + 0.6 + 0.9 * v) + 0.12 * math.sin(math.pi * 10.3 * uf + 2.0)
++         + 0.28 * math.sin(math.pi * 9.1 * uf + 1.3 + 2.2 * v) * smoothstep(0.45, 1.0, v))
++    f = max(-1.0, min(1.0, f / 1.3))
+     f = 1 - 2 * ((1 - f) / 2) ** 0.75
+-    amp = 0.006 + 0.050 * smoothstep(0.04, 0.9, v) ** 1.05
++    amp = 0.008 + 0.064 * smoothstep(0.04, 0.9, v) ** 1.05
+     return f, amp
+ 
+ 
+@@ -1035,8 +1041,8 @@ def skirt_point(a, v, pleat=True):
+ 
+ SKIRT_CHAINS = {'FL': 0.62, 'FR': -0.62, 'L': 1.55, 'R': -1.55, 'BL': 2.35, 'BR': -2.35, 'B': math.pi}
+ CAPE_COLS = {'RR': -0.78, 'R': -0.26, 'L': 0.26, 'LL': 0.78}
+-PLUME_PTS = [(0, 0.034, 1.872), (0, 0.050, 1.990), (0, 0.105, 2.078), (0, 0.205, 2.080), (0, 0.300, 2.000),
+-             (0, 0.360, 1.850), (0, 0.380, 1.665)]   # up out of the crest socket, then back and down
++PLUME_PTS = [(0, 0.030, 1.872), (0, 0.040, 1.956), (0, 0.085, 2.016), (0, 0.165, 2.012), (0, 0.235, 1.946),
++             (0, 0.282, 1.840), (0, 0.304, 1.705)]   # up out of the finial, then back and down (above the emblem)
+ TASSEL_PTS = [(0.062, -0.128, 1.092), (0.062, -0.165, 0.935), (0.062, -0.21, 0.735)]
+ SCAB_TOP = Vector((0.262, -0.085, 1.075))
+ SCAB_TIP = Vector((0.445, 0.300, 0.455))
+@@ -1277,6 +1283,7 @@ ARM = None
+ MATS = {}
+ PARTS = []
+ RIVETS, RIVETS_PENDING = [], []
++RIVET_HOSTS = ('Lamellar', 'Pauldron_Lames', 'Vambrace', 'Greave', 'Cuirass_Plastron', 'Tassets')
+ 
+ 
+ def finalize(name, mb, mat, mirror=False, subsurf=0, solidify=0.0, sharp=None, smooth=True, recalc=True):
+@@ -1570,7 +1577,7 @@ def part_plume():
+     # Each lock is two crossed alpha cards (an X in section, so it has thickness from every view) carrying
+     # a strip of individual strands; a few single thin wisp cards fill the gaps between the locks.
+     lat = Vector((1, 0, 0))
+-    nlocks, nwisp, nseg = 26, 18, 12
++    nlocks, nwisp, nseg = 22, 16, 12
+ 
+     def card(rows, nrms, wts, u0, uw):
+         base = len(mb.v)
+@@ -1590,9 +1597,9 @@ def part_plume():
+         k = (c + 0.5) / nlocks if not wisp else rng.random()
+         phi = (k * 2 - 1) * (1.0 if not wisp else 1.15) + rng.normal() * 0.08   # lateral fan position
+         psi = rng.normal() * 0.6                                                  # depth (front/back) spread
+-        Lk = (0.80 + 0.20 * rng.random()) if not wisp else (0.55 + 0.4 * rng.random())
+-        width0 = (0.034 + 0.016 * rng.random()) if not wisp else (0.010 + 0.008 * rng.random())
+-        sag = 0.02 + 0.05 * rng.random()
++        Lk = (0.78 + 0.22 * rng.random()) if not wisp else (0.50 + 0.45 * rng.random())
++        width0 = (0.028 + 0.012 * rng.random()) if not wisp else (0.009 + 0.006 * rng.random())
++        sag = 0.015 + 0.03 * rng.random()
+         tw0 = rng.random() * math.pi
+         ph = rng.random() * 6.283
+         u0 = rng.random() * 0.5
+@@ -1601,13 +1608,14 @@ def part_plume():
+             s = Lk * jj / nseg
+             p, T = curve(s)
+             nn = T.cross(lat).normalized()
+-            spread = 0.010 + 0.17 * smoothstep(0.12, 1.0, s) ** 1.15
+-            off = lat * (phi * spread + 0.006 * math.sin(7 * s + ph) * s) + nn * (psi * (0.006 + 0.05 * s))
++            # a tight bundle out of the finial that loosens into a slim tapered tail (not a wig)
++            spread = 0.006 + 0.085 * smoothstep(0.15, 1.0, s) ** 1.3
++            off = lat * (phi * spread + 0.005 * math.sin(7 * s + ph) * s) + nn * (psi * (0.004 + 0.03 * s))
+             off += Vector((0, 0, -1)) * (sag * s * s * (0.3 + abs(phi)))
+             # the plume as a whole sweeps a little toward the knight's right shoulder as it falls
+-            off += Vector((-1, 0, 0)) * (0.05 * smoothstep(0.35, 1.0, s))
++            off += Vector((-1, 0, 0)) * (0.025 * smoothstep(0.35, 1.0, s))
+             q = p + off
+-            hw = width0 * 0.5 * (0.35 + 0.65 * smoothstep(0.0, 0.25, s)) * (1 - 0.55 * (jj / nseg) ** 2)
++            hw = width0 * 0.5 * (0.45 + 0.55 * smoothstep(0.0, 0.2, s)) * (1 - 0.72 * (jj / nseg) ** 1.6)
+             tw = tw0 + 0.6 * s
+             d1 = lat * math.cos(tw) + nn * math.sin(tw)
+             d2 = lat * -math.sin(tw) + nn * math.cos(tw)
+@@ -1655,9 +1663,14 @@ def mantle_point(a, t):
+     f = (0.70 * math.sin(5 * a + 1.6 * t + 0.3) + 0.42 * math.sin(8 * a - 2.4 * t + 1.1)
+          + 0.20 * math.sin(13 * a + 3.0 * t + 0.4))
+     f = max(-1.0, min(1.0, f / 1.1))
+-    amp = 0.0045 + 0.018 * smoothstep(0.38, 1.0, t) + 0.006 * math.exp(-((t - 0.24) / 0.1) ** 2)
++    f = math.copysign(abs(f) ** 0.7, f)    # narrower valleys, fuller ridges: heavy cloth
++    amp = 0.007 + 0.030 * smoothstep(0.38, 1.0, t) + 0.008 * math.exp(-((t - 0.24) / 0.1) ** 2)
+     ry = lerp(ryb, ryf, front)
+     r_off = f * amp
++    # the cowl is wound round the neck: three stacked wraps spiralling a little, each a soft roll
++    lay2 = t / 0.14 + 0.45 * math.sin(a + 0.6)
++    roll = (1 - abs(2 * (lay2 - math.floor(lay2)) - 1)) ** 1.6
++    r_off += 0.013 * roll * (1 - smoothstep(0.34, 0.46, t))
+     # front: a looser wrap with layered swags (2-3 overlapping drapes stepping down the chest, each with
+     # a soft roll on top and a shadowed undercut), drooping a little lower on the knight's left
+     fw = smoothstep(0.25, 0.85, front)
+@@ -1697,7 +1710,7 @@ def part_scarf():
+     from mathutils.bvhtree import BVHTree
+     bpy.context.view_layer.update()
+     dg = bpy.context.evaluated_depsgraph_get()
+-    trees = [BVHTree.FromObject(o, dg) for o in PARTS if o.name in ('Pauldrons', 'Pauldrons_Trim_Gold', 'Cuirass',
++    trees = [BVHTree.FromObject(o, dg) for o in PARTS if o.name in ('Pauldron_Lames', 'Pauldrons_Trim_Gold', 'Cuirass', 'Cuirass_Plastron',
+                                                                     'Cuirass_Trim_Gold', 'Rerebrace', 'Sleeves',
+                                                                     'Chest_Strap')]
+     clear = 0.011
+@@ -1732,6 +1745,32 @@ def part_scarf():
+     mb.grid(rows, closed=True, rect=inset(C_SCARF), W=W)
+     finalize('Scarf', mb, 'cloth', solidify=0.006)
+ 
++    # the loose end: hangs from the wrap over the knight's right breast, heavy folds, frayed end
++    mb = MB()
++    mb.col = []
++    rng = np.random.default_rng(11)
++    nu, nv = 9, 12
++    rows = []
++    for j in range(nv + 1):
++        t = j / nv
++        z = lerp(1.535, 1.315, t)
++        ac = lerp(-0.42, -0.78, t ** 1.2)
++        hw = lerp(0.30, 0.22, t)        # half width in cuirass angle units
++        row = []
++        for i in range(nu + 1):
++            u = lerp(-1, 1, i / nu)
++            fold = math.sin(math.pi * 1.5 * u + 0.8 + 1.2 * t) * (0.006 + 0.016 * t)
++            off = 0.034 + 0.010 * (1 - t) + fold + 0.006 * math.cos(math.pi * u * 0.5)
++            zz = z
++            if j == nv:
++                zz += 0.012 * rng.random() - 0.006 * abs(u)
++            row.append(cuirass_point(ac + u * hw, zz, off))
++            ao = 0.75 + 0.25 * (fold / (0.006 + 0.016 * t) * 0.5 + 0.5)
++            mb.col.append((ao, ao, ao, 1.0))
++        rows.append(row)
++    mb.grid(rows, rect=inset(C_SCARF), W=lambda i, j, p: {'spine_03': 1.0} if p.z > 1.36 else torso_w(p.z), flip=True)
++    finalize('Scarf_Tail', mb, 'cloth', solidify=0.007)
++
+ 
+ CUIRASS = [  # z, rx, ry_front, ry_back
+     (1.200, 0.148, 0.114, 0.105), (1.235, 0.144, 0.110, 0.101), (1.285, 0.152, 0.120, 0.105),
+@@ -1772,7 +1811,33 @@ def part_torso():
+         z = lerp(1.20, 1.548, j / nz)
+         rows.append([cuirass_point(math.pi + 2 * math.pi * i / nu, z) for i in range(nu)])
+     mb.grid(rows, closed=True, rect=inset(A_ENGR), W=lambda i, j, p: torso_w(p.z))
+-    finalize('Cuirass', mb, 'armor', subsurf=1)
++    finalize('Cuirass', mb, 'armor')  # (the breast plate covers the front; no subdivision needed)
++
++    # breast plate (plastron): a separate thick plate over the cuirass, its lower edge a V, a raised keel
++    # down the middle, rolled edges; rivets along the V
++    mb = MB()
++    nu, nv = 26, 12
++    zV = lambda a: 1.47 - 0.22 * max(0.0, 1 - abs(a) / 0.98) ** 1.15
++    rows = []
++    for j in range(nv + 1):
++        t = j / nv
++        row = []
++        for i in range(nu + 1):
++            a = lerp(-1.02, 1.02, i / nu)
++            z = lerp(zV(a) - 0.004, 1.532, t)
++            keel = 0.006 * math.exp(-(a / 0.10) ** 2) * smoothstep(1.24, 1.32, z)
++            edge = 1 - smoothstep(0.0, 0.08, t) * (1 - smoothstep(0.86, 1.0, t))
++            row.append(cuirass_point(a, z, 0.0075 + keel - 0.004 * edge))
++        rows.append(row)
++    mb.grid(rows, rect=inset(A_ENGR), W=lambda i, j, p: torso_w(p.z))
++    for k in range(7):
++        a = lerp(-0.85, 0.85, k / 6)
++        if abs(a) < 0.1:
++            continue
++        z = zV(a) + 0.018
++        q = cuirass_point(a, z, 0.0075)
++        RIVETS_PENDING.append((q, (q - Vector((0, 0.008, z))).normalized()))
++    finalize('Cuirass_Plastron', mb, 'armor', solidify=0.005, sharp=55)
+ 
+     # gold trims: bottom edge + plastron V
+     mb = MB()
+@@ -1785,8 +1850,8 @@ def part_torso():
+             t = k / 15
+             a = sg * 0.98 * (1 - t)
+             z = 1.47 - 0.22 * t ** 1.15
+-            pts.append(cuirass_point(a, z, 0.0035))
+-        rows = tube_rows(pts, lambda j, a: 0.0032, 6, ref=Vector((0, -1, 0)))
++            pts.append(cuirass_point(a, z - 0.002, 0.0115))
++        rows = tube_rows(pts, lambda j, a: 0.0042, 6, ref=Vector((0, -1, 0)))
+         mb.grid(rows, closed=True, W=lambda i, j, p: torso_w(p.z))
+     finalize('Cuirass_Trim_Gold', mb, 'gold')
+ 
+@@ -1838,7 +1903,7 @@ def ellipse_pt(a, rx, ryf, ryb, cy, z, p=2.2):
+     return Vector((rx * math.sin(a), cy - ry * math.cos(a), z))
+ 
+ 
+-def lamellar_plate(mb, a0, a1, z0, z1, rad_fn, rect, W, bulge=0.003, nu=3, nv=2):
++def lamellar_plate(mb, a0, a1, z0, z1, rad_fn, rect, W, bulge=0.005, nu=3, nv=2):
+     rows = []
+     for j in range(nv + 1):
+         t = j / nv
+@@ -1874,7 +1939,7 @@ def part_waist():
+                 f = sc * (1.0 + 0.045 * (1 - t))
+                 return ellipse_pt(a, 0.150 * f, 0.116 * f, 0.108 * f, 0.008, z)
+             lamellar_plate(mb, a0, a1, zb, zt, rf, inset(A_LAMEL), W)
+-    finalize('Lamellar_Abdomen', mb, 'armor', solidify=0.004, sharp=45)
++    finalize('Lamellar_Abdomen', mb, 'armor', solidify=0.006, sharp=45)
+ 
+     # belt + buckle + cord
+     mb = MB()
+@@ -1914,7 +1979,7 @@ def part_waist():
+                                   0.126 + d * 0.31, 0.01, z)
+             W = {'hips': 1.0} if r == 0 else ({'hips': 0.7, 'thigh_L': 0.3} if r == 1 else {'hips': 0.45, 'thigh_L': 0.55})
+             lamellar_plate(mb, a0, a1, zb, zt, rf, inset(A_LAMEL), W, bulge=0.004)
+-    finalize('Tassets', mb, 'armor', mirror=True, solidify=0.0045, sharp=45)
++    finalize('Tassets', mb, 'armor', mirror=True, solidify=0.0055, sharp=45)
+ 
+     # skirt (navy pleated, open slit at the front)
+     mb = MB()
+@@ -1953,29 +2018,66 @@ def part_waist():
+     finalize('Skirt', mb, 'cloth')
+ 
+ 
++def shell_lame(mb, trim, frame, R0, th0, th1, ph, W, rect, flare=0.08, ridge=0.0, nu=18, nv=5, rivets=3,
++               trim_r=0.0042, roll=0.006):
++    """One curved armour lame on a sphere-ish shell: frame(r, th, phi) -> (point, outward normal).
++    The lower edge flares out (bell) and ends in a rolled lip (gives the plate a visible thick, chamfered
++    edge); `ridge` raises a keel down the middle; the lower corners are rounded. A raised gold rim rides
++    on the roll; rivet heads are queued along the upper band (built in the high-poly, baked to normal)."""
++    rows = []
++    for j in range(nv + 1):
++        t = j / nv
++        row = []
++        for k in range(nu + 1):
++            u = lerp(-1, 1, k / nu)
++            th = lerp(th0, th1 - 9 * smoothstep(0.62, 1.0, abs(u)) * t, t) * D2R
++            r = R0 * (1 + flare * t ** 1.6) + ridge * math.exp(-(u / 0.16) ** 2) * (1 - 0.6 * t)
++            p, n = frame(r, th, u * ph * D2R)
++            row.append(p)
++        rows.append(row)
++    # rolled lip: out and slightly up from the last row
++    last = rows[-1]
++    lip1, lip2 = [], []
++    for k, p in enumerate(last):
++        u = lerp(-1, 1, k / nu)
++        th = lerp(th0, th1 - 9 * smoothstep(0.62, 1.0, abs(u)), 1.0) * D2R
++        _, n = frame(R0 * (1 + flare), th, u * ph * D2R)
++        lip1.append(p + n * roll * 0.7 + Vector((0, 0, -0.002)))
++        lip2.append(p + n * roll + Vector((0, 0, 0.003)))
++    rows += [lip1, lip2]
++    mb.grid(rows, rect=rect, W=W, flip=True)
++    edge = [q for q in lip1]
++    trow = tube_rows(edge, lambda j, a: trim_r, 4, ref=Vector((0, 0, 1)), a0=math.pi / 4)
++    trim.grid(trow, closed=True, W=W)
++    for k in range(rivets):
++        u = lerp(-0.7, 0.7, k / max(1, rivets - 1)) if rivets > 1 else 0.0
++        th = lerp(th0, th1, 0.28) * D2R
++        p, n = frame(R0 * (1 + flare * 0.28 ** 1.6), th, u * ph * D2R)
++        RIVETS_PENDING.append((p, n))
++    return rows
++
++
+ def part_pauldrons():
+-    mb = MB()
+-    C = Vector((0.19, 0.008, 1.405))
+-    trim = MB()
+-    for i, (R, th0, th1, ph) in enumerate(((0.112, 24, 64, 74), (0.126, 47, 84, 70), (0.140, 68, 106, 66))):
+-        nu, nv = 14, 6
+-        rows = []
+-        for j in range(nv + 1):
+-            th = lerp(th1, th0, j / nv) * D2R
+-            row = []
+-            for k in range(nu + 1):
+-                phi = lerp(-ph, ph, k / nu) * D2R
+-                rr = R + (0.008 if j == 0 else 0.0)
+-                row.append(C + Vector((rr * math.sin(th) * math.cos(phi), rr * math.sin(th) * math.sin(phi) * 1.12,
+-                                       rr * math.cos(th))))
+-            rows.append(row)
+-        sw = [(0.78, 0.22), (0.58, 0.42), (0.42, 0.58)][i]
+-        mb.grid(rows, rect=inset(A_ENGR), W={'shoulder_L': sw[0], 'upperarm_L': sw[1]}, flip=True)
+-        # gold edge along the lower rim
+-        edge = [r + (r - C).normalized() * 0.004 for r in rows[0]]
+-        trow = tube_rows(edge, lambda j, a: 0.0042, 6, ref=Vector((0, 0, 1)))
+-        trim.grid(trow, closed=True, W={'shoulder_L': sw[0], 'upperarm_L': sw[1]})
+-    finalize('Pauldrons', mb, 'armor', mirror=True, solidify=0.006, sharp=40)
++    """Layered lamellar shoulder guards (left built, mirrored): four overlapping lames, each bell-flared
++    with a rolled, gold-rimmed lower edge, the cap with a raised keel; real plate thickness (solidified)."""
++    mb, trim = MB(), MB()
++    C = Vector((0.19, 0.008, 1.408))
++
++    def frame(r, th, phi):
++        d = Vector((math.sin(th) * math.cos(phi), math.sin(th) * math.sin(phi) * 1.12, math.cos(th)))
++        n = Vector((d.x, d.y / 1.12, d.z)).normalized()
++        return C + d * r, n
++    lames = [  # R0, th0, th1, half-span (deg), flare, keel, weights (shoulder, upperarm)
++        (0.112, 4, 50, 82, 0.07, 0.007, (0.85, 0.15)),
++        (0.124, 38, 70, 78, 0.09, 0.0, (0.62, 0.38)),
++        (0.136, 58, 88, 74, 0.10, 0.0, (0.45, 0.55)),
++        (0.148, 77, 106, 70, 0.11, 0.0, (0.30, 0.70)),
++    ]
++    for i, (R0, th0, th1, ph, fl, kl, sw) in enumerate(reversed(lames)):
++        W = {'shoulder_L': sw[0], 'upperarm_L': sw[1]}
++        shell_lame(mb, trim, frame, R0, th0, th1, ph, W, inset(A_ENGR), flare=fl, ridge=kl, nv=5 if i < 3 else 6,
++                   rivets=3 if i < 3 else 0)
++    finalize('Pauldron_Lames', mb, 'armor', mirror=True, solidify=0.0055, sharp=50)
+     finalize('Pauldrons_Trim_Gold', trim, 'gold', mirror=True)
+ 
+ 
+@@ -2015,13 +2117,56 @@ def part_arms():
+                 rows.append(row)
+             mb.grid(rows, rect=inset(A_LAMEL), W='upperarm_L')
+     finalize('Rerebrace', mb, 'armor', mirror=True, solidify=0.0035, sharp=45)
+-    # vambrace with ridges + elbow cop
++    # vambrace: five overlapping lames (each flares at its wrist end and overlaps the next), real thickness,
++    # a raised gold rim on the wrist lame, rivets, and blue cord lacing over the forearm
++    mb, trim = MB(), MB()
++    L = REST['forearm_L']['len']
++    nlam = 5
++    for k in range(nlam):
++        t0 = lerp(0.06, 0.80, k / nlam)
++        t1 = t0 + 0.74 / nlam + 0.05
++        rows = []
++        nv = 3
++        for j in range(nv + 1):
++            tt = lerp(t0, t1, j / nv)
++            fl = (j / nv) ** 1.6
++            row = []
++            for i in range(16):
++                a = 2 * math.pi * i / 16
++                rx = 0.0525 - 0.0115 * tt + 0.0045 * fl
++                rz = 0.0485 - 0.0105 * tt + 0.0045 * fl
++                row.append(bone_frame_point('forearm_L', (rx * math.cos(a), L * tt, rz * math.sin(a))))
++            rows.append(row)
++        mb.grid(rows, closed=True, rect=inset(A_STEEL), W='forearm_L')
++        for a in (0.6, 2.2, 3.9):
++            tt = lerp(t0, t1, 0.3)
++            rx, rz = 0.0525 - 0.0115 * tt, 0.0485 - 0.0105 * tt
++            q = bone_frame_point('forearm_L', (rx * math.cos(a), L * tt, rz * math.sin(a)))
++            n = (REST['forearm_L']['m3'] @ Vector((math.cos(a) / rx, 0, math.sin(a) / rz))).normalized()
++            RIVETS_PENDING.append((q, n))
++        if k == nlam - 1 or k == 0:
++            tt = t1 if k == nlam - 1 else t0
++            fl = 1.0 if k == nlam - 1 else 0.0
++            ring = [bone_frame_point('forearm_L', ((0.0535 - 0.0115 * tt + 0.0045 * fl) * math.cos(2 * math.pi * i / 16), L * tt,
++                                                   (0.0495 - 0.0105 * tt + 0.0045 * fl) * math.sin(2 * math.pi * i / 16))) for i in range(16)]
++            trim.grid(tube_rows(ring + [ring[0]], lambda j, a: 0.0038, 4, ref=REST['forearm_L']['m3'] @ Vector((0, 1, 0))),
++                      closed=True, W='forearm_L')
++    finalize('Vambrace', mb, 'armor', mirror=True, solidify=0.0035, sharp=50)
++    finalize('Vambrace_Trim_Gold', trim, 'gold', mirror=True)
++    # cord lacing: two helices crossing over the back of the forearm
+     mb = MB()
+-    limb_tube(mb, 'forearm_L', 0.06, 0.98,
+-              lambda t, a: (0.051 - 0.011 * t + 0.0035 * max(0, math.cos(2 * math.pi * 4 * t)) ** 6,
+-                            (0.047 - 0.010 * t + 0.0035 * max(0, math.cos(2 * math.pi * 4 * t)) ** 6)),
+-              16, 18, inset(A_STEEL), 'forearm_L')
+-    finalize('Vambrace', mb, 'armor', mirror=True, sharp=60)
++    for ph0 in (0.0, math.pi):
++        pts = []
++        for k in range(33):
++            t = k / 32
++            tt = lerp(0.22, 0.62, t)
++            a = ph0 + 2 * math.pi * 2.0 * t * (1 if ph0 == 0 else -1)
++            rx = 0.0525 - 0.0115 * tt + 0.0075
++            rz = 0.0485 - 0.0105 * tt + 0.0075
++            pts.append(bone_frame_point('forearm_L', (rx * math.cos(a), L * tt, rz * math.sin(a))))
++        mb.grid(tube_rows(pts, lambda j, a: 0.0035, 4, ref=REST['forearm_L']['m3'] @ Vector((0, 1, 0)), a0=math.pi / 4),
++                closed=True, rect=inset(A_BLUE), W='forearm_L')
++    finalize('Vambrace_Lacing', mb, 'armor', mirror=True)
+     mb = MB()
+     E = REST['forearm_L']['head']
+     m3 = REST['forearm_L']['m3']
+@@ -2150,6 +2295,52 @@ def part_legs():
+     mb.grid(rows, closed=True, rect=inset(A_LEATHER), W=lambda i, j, p: {'shin_L': 1.0})
+     finalize('Boot_Shaft', mb, 'armor', mirror=True, solidify=0.004, sharp=55)
+ 
++    # greave: a shin plate over the front of the boot (keel, flared rolled top edge, gold rim, rivets)
++    # and a two-lame knee cop above it
++    mb, trim = MB(), MB()
++
++    def shaft(a, z, off):
++        f = (K.z - z) / (K.z - A.z)
++        c = K.lerp(A, clamp(f, 0, 1.1))
++        r = interp_keys(rk, z) + off
++        return Vector((c.x + r * math.sin(a), c.y - r * 1.06 * math.cos(a), z))
++    rows = []
++    nv, nu = 9, 14
++    for j in range(nv + 1):
++        t = j / nv
++        z = lerp(0.13, 0.445, t)
++        row = []
++        for i in range(nu + 1):
++            u = lerp(-1, 1, i / nu)
++            a = u * 1.25
++            keel = 0.006 * math.exp(-(u / 0.15) ** 2)
++            row.append(shaft(a, z, 0.0075 + keel + 0.006 * smoothstep(0.75, 1.0, t)))
++        rows.append(row)
++    rows.append([shaft(lerp(-1, 1, i / nu) * 1.25, 0.448, 0.019) for i in range(nu + 1)])
++    mb.grid(rows, rect=inset(A_STEEL), W='shin_L')
++    for u in (-0.6, 0.6):
++        for z in (0.20, 0.39):
++            q = shaft(u * 1.25, z, 0.0075)
++            RIVETS_PENDING.append((q, Vector((math.sin(u * 1.25), -math.cos(u * 1.25), 0))))
++    trim.grid(tube_rows([shaft(lerp(-1, 1, i / 20) * 1.25, 0.448, 0.017) for i in range(21)], lambda j, a: 0.0042, 6,
++                        ref=Vector((0, 0, 1))), closed=True, W='shin_L')
++    # knee cop: two lames on the front of the knee
++    for k, (z0, z1, R) in enumerate(((0.505, 0.585, 0.090), (0.565, 0.635, 0.096))):
++        rows = []
++        for j in range(4):
++            t = j / 3
++            z = lerp(z0, z1, t)
++            row = []
++            for i in range(13):
++                u = lerp(-1, 1, i / 12)
++                a = u * (1.05 - 0.15 * k)
++                rr = R + 0.012 * math.cos(u * 1.4) * math.sin(math.pi * t) - 0.006 * t
++                row.append(Vector((0.103 + rr * math.sin(a), -0.012 - rr * 1.05 * math.cos(a), z)))
++            rows.append(row)
++        mb.grid(rows, rect=inset(A_STEEL), W=lambda i, j, p: leg_w_z(p.z) if p.z > 0.55 else {'shin_L': 1.0})
++    finalize('Greave', mb, 'armor', mirror=True, solidify=0.005, sharp=50)
++    finalize('Greave_Trim_Gold', trim, 'gold', mirror=True)
++
+     # boot foot + toe
+     mb = MB()
+     fx = 0.112
+@@ -2266,8 +2457,11 @@ def part_cape():
+             n = outward(u, v)
+             ao = 1 - 0.42 * max(0.0, -f) * smoothstep(0.08, 0.5, v)
+             ao *= 1 - 0.18 * (1 - smoothstep(0.0, 0.07, v))
++            # weighted hem: a turned-up, doubled hem band (thicker, rounded outward a little)
++            hem = smoothstep(0.93, 0.995, v)
++            p = p + n * (0.0035 * hem)
+             if layer == 1:
+-                p = p - n * CAPE_LINING
++                p = p - n * (CAPE_LINING * (1 + 1.4 * hem))
+                 ao *= 0.34
+             index[(i, j, side)] = len(mb.v)
+             mb.v.append(p)
+@@ -3420,7 +3614,7 @@ def build_highpoly():
+             bv.angle_limit = math.radians(38)
+             bv.harden_normals = False
+         sd = c.modifiers.new('HP_Subdiv', 'SUBSURF')
+-        sd.levels = sd.render_levels = 2
++        sd.levels = sd.render_levels = 1 if (has_arg("--hp-lite") and metal) else 2
+         sd.quality = 3
+         if mat == 'M_Armor':
+             d = c.modifiers.new('HP_Engrave', 'DISPLACE')
+@@ -3443,7 +3637,7 @@ def build_highpoly():
+             d.strength = 0.0022
+         if o.name == 'Cape':
+             # raised gold embroidery (emblem + border): one more subdivision level so the relief resolves
+-            sd.levels = sd.render_levels = 3
++            sd.levels = sd.render_levels = 3 if has_arg("--hp-full") else 2
+             d = c.modifiers.new('HP_Embroidery', 'DISPLACE')
+             d.texture = tex_h['emboss']
+             d.texture_coords = 'UV'
+@@ -3462,7 +3656,7 @@ def build_highpoly():
+     for (q, n) in RIVETS:
+         n = Vector(n).normalized()
+         hit, loc, nrm, _, ob, _ = bpy.context.scene.ray_cast(dg, q + n * 0.02, -n, distance=0.035)
+-        if not hit or ob is None or 'Lamellar' not in ob.name:
++        if not hit or ob is None or not ob.name.removeprefix('HP_').startswith(RIVET_HOSTS) or ob.name.endswith(('_Gold', '_Lacing')):
+             continue
+         e1 = n.cross(Vector((0, 0, 1)))
+         e1 = e1.normalized() if e1.length > 1e-4 else Vector((1, 0, 0))
+@@ -3501,9 +3695,41 @@ def build_highpoly():
+     return hp_objs
+ 
+ 
++def _uv_key(o):
++    co = np.empty(len(o.data.vertices) * 3, np.float32)
++    o.data.vertices.foreach_get('co', co)
++    return '%d_%d_%.4f' % (len(o.data.vertices), len(o.data.loops), float(np.abs(co).sum()))
++
++
+ def unwrap_bake_uvs(objs):
+     """Unique, non-overlapping 'UVBake' layout per material (every material gets its own 0-1 atlas). Hair-card
+-    faces keep their strand UVs. Deterministic for a given mesh."""
++    faces keep their strand UVs. Blender's island packer is not bit-for-bit repeatable between runs, so the
++    layout is cached next to the baked maps (textures/baked/uvbake_<mesh>.npz, keyed by the mesh's vertex and
++    loop counts and a position checksum) and reused while the geometry is unchanged: the saved bakes always
++    line up with the exported UVs, and a bake can be split over several runs (--bake-only)."""
++    cached = {}
++    for o in objs:
++        f = os.path.join(BAKE_DIR, 'uvbake_%s.npz' % o.name)
++        if os.path.exists(f):
++            d = np.load(f)
++            if str(d['key']) == _uv_key(o):
++                cached[o.name] = d['uv']
++    if len(cached) == len(objs):
++        for o in objs:
++            uvb = o.data.uv_layers.new(name='UVBake', do_init=False)
++            uvb.data.foreach_set('uv', cached[o.name].tolist())
++            o.data.uv_layers.active = uvb
++        log('export: reusing the cached UVBake layout')
++        return
++    _unwrap_bake_uvs(objs)
++    os.makedirs(BAKE_DIR, exist_ok=True)
++    for o in objs:
++        buf = np.empty(2 * len(o.data.loops), np.float32)
++        o.data.uv_layers['UVBake'].data.foreach_get('uv', buf)
++        np.savez(os.path.join(BAKE_DIR, 'uvbake_%s.npz' % o.name), key=np.array(_uv_key(o)), uv=buf)
++
++
++def _unwrap_bake_uvs(objs):
+     for o in objs:
+         src = o.data.uv_layers['UVMap']
+         uvb = o.data.uv_layers.new(name='UVBake', do_init=False)
+@@ -3700,7 +3926,12 @@ def bake_highpoly(lowpolys, hp_objs):
+         log('bake %-8s %-9s %dpx %.1fs' % (mname, kind, size, time.time() - t0))
+         return px
+ 
++    only = arg_val('--bake-only')  # e.g. M_Armor,M_Gold: bake in stages on a low-memory machine
++    only = set(only.split(',')) if only else None
+     for mname, objs in proxies.items():
++        if only and mname not in only:
++            log('bake %s skipped (--bake-only); keeping the saved maps' % mname)
++            continue
+         size = BAKE_SETS[mname][0]
+         nrm = run(mname, objs, 'normal', size, 'Non-Color', 'NORMAL', 4)
+         ao = run(mname, objs, 'ao', size, 'Non-Color', 'AO', 16)
+@@ -3840,7 +4071,7 @@ def export_glb():
+     if has_arg('--bake'):
+         hp = bpy.data.collections.get(HP_COLL)
+         bake_highpoly(lows, list(hp.objects) if hp else [])
+-    use_baked = have_bakes()
++    use_baked = have_bakes() and not has_arg('--no-baked')
+     swapped = []
+     if use_baked:
+         G = {n: (bpy.data.materials.get('GAME_' + n) or None) for n in BAKE_SETS}
+diff --git a/src/player/character.js b/src/player/character.js
+index 184715a..081f6a5 100644
+--- a/src/player/character.js
++++ b/src/player/character.js
+@@ -30,7 +30,7 @@ const seq = (pre, n, end) => [...Array.from({ length: n }, (_, i) => `${pre}${St
+ const CHAIN_DEFS = [
+   // heavy wool cape: first link pinned to the shoulders (kinematic), low drag per mass, strong damping,
+   // lift limited against world-down (no flags/balloon), bend limit between links (no kinks)
+-  ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 11, drag: 1.15, grav: 1.0, wind: 0.6, maxAngle: 0.95, damping: 0.975, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
++  ...['LL', 'L', 'R', 'RR'].map((c) => ({ id: 'cape' + c, group: 'cape', names: seq(`cape_${c}_`, 5, `cape_${c}_end`), stiff: 9, drag: 0.85, grav: 1.0, wind: 0.6, maxAngle: 1.0, damping: 0.985, pinned: 2, maxLift: 1.05, maxBend: 0.55, maxSide: 0.42 })),
+   // horsehair tail: softer than the cloth so it lags and streams behind, whips on turns and swings;
+   // the bend between links is limited relative to the authored arc (no folding back on itself / flips)
+   { id: 'plume', group: 'plume', names: seq('plume_', 6, 'plume_end'), stiff: 34, drag: 2.4, grav: 0.3, wind: 0.7, maxAngle: 0.85, damping: 0.95, maxBendRel: 0.6, follow: 0.55 },

@@ -1,0 +1,818 @@
+diff --git a/src/camera/followCam.js b/src/camera/followCam.js
+index db15c5f..1237cf3 100644
+--- a/src/camera/followCam.js
++++ b/src/camera/followCam.js
+@@ -6,7 +6,8 @@
+ // - Occlusion: raycasts against real scene geometry (see occlusion.js) — a wide "soft" probe eases
+ //   the boom in before anything reaches the lens, a tight "hard" probe guarantees the near plane
+ //   never enters geometry, and the boom eases back out. Terrain is handled with heightAt().
+-// Contract: docs/CONTRACTS.md. yaw = boom azimuth: cam = pivot + (sin yaw, ., cos yaw) * dist.
++// Contract: docs/CONTRACTS.md. cam.yaw = control yaw (latched while the stick is held); the visual boom
++// azimuth adds the three-quarter, eclipse and avoidance biases: cam = pivot + (sin a, ., cos a) * dist.
+ import * as THREE from 'three';
+ import { createOcclusion } from './occlusion.js';
+ import { sweepSegment, clearance } from '../core/collide.js';
+@@ -15,13 +16,23 @@ const TAU = Math.PI * 2;
+ const FRUSTUM_RAYS = [[0.9, 0], [0.9, 0.7], [0.9, -0.6], [0.55, 0.85], [-0.9, 0], [-0.9, 0.7], [-0.9, -0.6], [-0.55, 0.85]];
+ const LANES = [-1.6, -0.8, 0, 0.8, 1.6];
+ // near-frustum grid (NDC), skipping the hero's own area on the left third
+-const NEAR_RAYS = [[-0.85, 0.5], [-0.85, -0.2], [0.1, 0.55], [0.1, -0.35], [0.45, 0.5], [0.45, -0.25], [0.8, 0.5], [0.8, -0.3], [-0.45, 0.75], [0.3, 0.15]];
++const NEAR_RAYS = [[-0.45, 0.75], [0.1, 0.55], [0.1, -0.35], [0.45, 0.5], [0.45, -0.25], [0.3, 0.15], [0.65, 0.45], [0.65, -0.2]];
+ const AVOID = [0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6];
+ const wrap = (a) => { a = (a + Math.PI) % TAU; return a < 0 ? a + Math.PI : a - Math.PI; };
+ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+ const lerp = (a, b, t) => a + (b - a) * t;
+ const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+ 
++// rate- and acceleration-limited follower (no pops): approaches `target` with time constant tau,
++// never faster than vUp (increasing) / vDown (decreasing) per second, velocity changes at most acc/s^2
++function chase(cur, target, st, tau, vUp, vDown, acc, dt) {
++  const vw = clamp((target - cur) / Math.max(1e-3, tau), -vDown, vUp);
++  st.v += clamp(vw - st.v, -acc * dt, acc * dt);
++  const next = cur + st.v * dt;
++  if ((target - cur) * (target - next) < 0) { st.v = 0; return target; }
++  return next;
++}
++
+ function damp(cur, target, st, smoothTime, dt) {
+   const omega = 2 / Math.max(1e-4, smoothTime);
+   const x = omega * dt;
+@@ -33,13 +44,22 @@ function damp(cur, target, st, smoothTime, dt) {
+ }
+ 
+ export const CAM_TUNING = {
+-  // --- composition (r3): cinematic over-the-shoulder rule ---
++  // --- composition (r4) ---
+   //   * hero on the left vertical third (NDC x -0.32), full body, ~45% of frame height exploring,
+-  //     ~40% running, ~55% in combat; feet never below feetSafe, plume never above headSafe
+-  //   * low boom, view pitched slightly up: horizon ~56% from the top, hero silhouette against sky/fog
++  //     feet never below feetSafe, plume never above headSafe
++  //   * raised boom (lens ~2.3 m, above the barley) looking slightly down so legs and stride read,
++  //     with a gentle three-quarter offset (camera swung ~19 deg toward the knight's right, visual only:
++  //     the control frame stays on the travel line) so the stride and cape silhouette read in profile
+   //   * eclipse safe area: when the black sun is near the view, yaw/pitch are biased (visual only) so the
+-  //     disc + corona sit inside the frame, below the HUD band, on the opposite third from the hero
+-  lookHeight: 0.7,      // boom pivot above the feet (name kept for callers that poke cam.tuning)
++  //     disc + corona sit inside the frame, clear of every visible HUD element (read from the DOM) and
++  //     of the hero, preferably on the opposite side from the hero
++  //   * smooth by construction: occlusion dolly, avoidance swing, whisker slide and FOV are rate- and
++  //     acceleration-limited followers (no pops); hard lens-in-geometry limits are the only instant moves
++  lookHeight: 1.35,     // boom pivot above the feet (name kept for callers that poke cam.tuning)
++  lookHeightCombat: 0.8, // lower pivot in combat (close boom): more room above the hero for the eclipse
++  rise: 0.08,           // extra boom elevation (rad) while exploring (fades out in combat / setFraming)
++  quarter: 0.33,        // three-quarter offset (rad): camera swung toward the knight's right (visual only)
++  tQuarter: 0.8, quarterClear: 3.4, // lens wants this much room from props (ENV dithers props within ~2.5 m)
+   shoulder: 0.42,       // lateral boom offset (camera sits over the right shoulder)
+   bodyHeight: 1.0,      // composition target: knight body centre above the feet
+   frameLift: 0.0,       // extra aim lift (m): view pitches up by atan(lift / distance)
+@@ -47,15 +67,18 @@ export const CAM_TUNING = {
+   knightHeight: 2.13,   // visible knight: footDrop below the root to the plume top
+   footDrop: 0.17,       // lowest visible point (boots/cape) below the root
+   screenX: -0.32,       // NDC x of the hero (left third line is -0.333)
+-  viewPitch: 0.058,     // view pitch (rad, + = up) at the default boom pitch -> horizon ~56% from top
++  viewPitch: -0.03,     // view pitch (rad, + = up) at the default boom pitch: slightly down
+   pitchFollow: 0.7,     // view pitch change per rad of boom pitch away from pitchDefault (look down/up)
+-  feetSafe: -0.88, headSafe: 0.8,
++  feetSafe: -0.76, headSafe: 0.8, feetHard: -0.86,
++  feetSafeFraming: -0.74, // setFraming shots (boss): more ground under the hero's feet
+   leadMax: 0.08,        // max NDC lead shift toward the direction of travel
+-  distWalk: 5.4, distRun: 5.6, distCombat: 4.0,
+-  fovWalk: 48, fovRun: 51, fovCombat: 50,
+-  heroMaxPct: 0.5,      // pull-in: FOV widens so the hero never exceeds this share of frame height
++  distWalk: 5.0, distRun: 5.2, distCombat: 4.0,
++  fovWalk: 56, fovRun: 57, fovCombat: 52,
++  heroMaxPct: 0.45,      // pull-in: FOV widens (a little) so the hero does not balloon
+   heroMaxPctCombat: 0.6,
+-  fovMax: 80,
++  fovKick: 4,           // max FOV widening over the base lens for any reason (no stretched eclipse)
++  fovMax: 58, fovMaxNoSun: 63, // (boss fit with the eclipse out of view)
++  fovRate: 8,           // max FOV change, deg/s
+   tDistFov: 0.6,
+   pitchMin: -0.35, pitchMax: 0.9, pitchDefault: 0.18,
+   sens: 0.0026,         // rad per mouse px
+@@ -68,14 +91,28 @@ export const CAM_TUNING = {
+   // the boom swings gently behind the travel direction. The control frame (cam.yaw) is latched while
+   // the stick is held, so the swing never steers the knight; it re-syncs when the stick is released or
+   // turned by more than latchBreak.
+-  followDelay: 0.6, followLookPause: 1.0, followGain: 1.5, followMax: 1.7, latchBreak: 0.45,
++  //   (calm and deliberate: <= 0.7 rad/s, eased in over ~1.2 s; a full reversal waits longer)
++  followDelay: 0.6, followLookPause: 1.0, followGain: 0.8, followMax: 0.7, latchBreak: 0.45,
++  followRamp: 1.2, reverseDelay: 1.3, followAcc: 0.9,
+   // combat: live enemies within combatRange tighten the shot; the nearest attacker is kept in frame
+   combatRange: 9, attackerMargin: 0.8,
+-  // eclipse safe area (NDC): corona radius sunR rad, top edge below sunTop (HUD band), min separation
+-  // from the hero; active when the sun is within sunNear..sunFar rad of the view direction
+-  sunR: 0.12, sunTop: 0.58, sunBottom: -0.1, sunEdge: 0.94, sunSep: 0.38,
+-  hudBandY: 0.62, hudLeftX: -0.33, hudRightX: 0.68, // HUD at 1.3x on 1280x720: bars x<33% y<15%, objective x>85%
+-  sunNear: 0.62, sunFar: 0.8, sunYawMax: 0.3, sunFovMax: 8, sunPitchMax: 0.12, tSun: 0.7,
++  // encounter framing (mobs and the boss): hero and threat framed together, off-axis. The hero holds a
++  // lower third at encHeroPct of the frame height (feet at encFeet NDC), the threat's upper body the
++  // opposite third; the boom swings (calmly, only without look input) to the azimuth that puts them
++  // there, keeps every other enemy out of the line to the hero and away from the lens, and keeps the
++  // lens clear of props. Distance / FOV follow the hero-threat distance.
++  encHeroPct: [0.38, 0.3], encBossPct: 0.26, encFov: [50, 54], encBossFov: 57, encBossFitMax: 1.8, encSun: 0.8,
++  encFeet: -0.74, encPitch: 0.2, encBossPitch: 0.1, encThird: 0.33,
++  encFitRange: 6, encRate: 0.9, encGain: 1.6, encAcc: 2.2, encLookPause: 0.9, encFitMax: 1.25,
++  // eclipse safe area (NDC): corona radius sunR rad, kept inside sunEdge, clear of HUD rects (+hudMargin)
++  // and the hero; active when the sun is within sunNear..sunFar rad of the view direction
++  sunOvalX: 0.68,
++  sunDrop: 0.45,        // how far the pivot may come down (m) for the eclipse (sunLow)       // eclipse centre kept inside this ellipse (NDC): no corner stretch
++  sunR: 0.1, sunBottom: -0.1, sunEdge: 0.95, sunTopEdge: 0.88, sunSep: 0.38, hudMargin: 0.07, hudSlide: false,
++  // banner zone (toasts / callouts, top-centre) kept free of the eclipse whenever the HUD is up, so a
++  // toast that pops in never lands on the sun: NDC x0, x1, y0, y1
++  banner: [-0.37, 0.37, 0.3, 0.52],
++  sunNear: 0.62, sunFar: 0.8, sunYawMax: 0.45, sunFovMax: 2, sunPitchMax: 0.12, tSun: 0.7,
+   groundClear: 0.3,
+   lensFloor: 1.6,       // min lens height above the terrain: barley tops reach ~1.32 m (+ wind), so the
+                         // near zone stays above the stalks (ENV also culls blades within ~0.6 m of the lens)
+@@ -90,7 +127,8 @@ export const CAM_TUNING = {
+   nearPush: 0.0,
+   whiskerMax: 1.6,      // max sideways slide
+   tWhisker: 0.16,
+-  tPullIn: 0.07, tEaseOut: 0.5,
++  tPullIn: 0.12, tEaseOut: 0.5,
++  pullSpeed: 3.2, releaseSpeed: 1.4, pullAcc: 14,  // occlusion dolly limits (m/s, m/s^2)
+   avoidMax: 0.7, avoidLook: 0.45,        // max visual boom swing (rad) around a prop that blocks the line to the knight
+   colliderPad: 0.3,     // lens radius vs world.colliders when the scene has no occluder meshes
+   colliderSoft: 0.4,    // with meshes: colliders still ease the boom in (safety net for box walls/plinths)
+@@ -116,11 +154,22 @@ export function createFollowCam(ctx, { input, target, world }) {
+   let yawGoal = r.yaw, pitchGoal = r.pitch;
+   let orb = r.yaw;                      // damped boom azimuth (before the visual sun bias)
+   let latched = false, latchA = 0;      // control-frame latch (see followDelay)
+-  let moveT = 0, followW = 0, followSide = 0;
++  let moveT = 0, followW = 0, followSide = 0, followRate = 0, followD = 0, revT = 0;
++  let sunW = 0, quarterNow = 0, hudShift = 0, hudShiftT = 0; const hudShiftSt = { v: 0 }; const quarterSt = { v: 0 };
++  let frameW = 0; const frameWSt = { v: 0 };
++  let sunLow = 0, sunLowT = 0; const sunLowSt = { v: 0 };
++  let fitK = 1, fitKT = 1; const fitKSt = { v: 0 };       // boom multiplier: fit all attackers / the boss
++  let fitYaw = 0, fitYawT = 0; const fitYawSt = { v: 0 }; // visual yaw centring the boss in boss framing
++  let quarterSel = C.quarter, quarterTick = 1;            // three-quarter offset chosen against nearby props
++  let boss = null; const bossPts = []; let bossPtN = 0; const tmpBox = new THREE.Box3(); const bossBox = new THREE.Box3(), bossCorners = []; let bossT = 1, bossOk = false;
++  for (let i = 0; i < 8; i++) bossCorners.push(new THREE.Vector3());
++  const fovV = { v: 0 };
+   let nearLimC = Infinity, fovSunT = 0;
+   let avoidYaw = 0, avoidYawT = 0, avoidTick = 0; const avoidSt = { v: 0 };
+   let sunYaw = 0, sunPitch = 0, sunYawT = 0, sunPitchT = 0; const sunYawSt = { v: 0 }, sunPitchSt = { v: 0 };
+-  let cw = 0; const cwSt = { v: 0 };    // combat weight
++  let cw = 0; const cwSt = { v: 0 };    // encounter weight (mobs or the boss)
++  const thr = { on: false, boss: false, x: 0, y: 0, z: 0, d: 0 }; // current threat (upper-body point)
++  let encCrowd = 0, encA = 0, encSide = -1, encTick = 1, encSwitchT = 9, encRate = 0, encDist = C.distCombat, encFovV = C.fovCombat, encOk = false;
+   let sideX = C.screenX; const sideSt = { v: 0 }; let sideSign = -1;
+   let fovFitT = 0, fovNow = C.fovWalk; const fovNowSt = { v: 0 };
+   let attacker = null, snapState = true, snapFrames = 12;
+@@ -129,6 +178,7 @@ export function createFollowCam(ctx, { input, target, world }) {
+   const foes = new Set();
+   if (ctx.events && ctx.events.on) {
+     ctx.events.on('enemy:spawned', (d) => { if (d && d.enemy) foes.add(d.enemy); });
++    ctx.events.on('boss:spawned', (d) => { if (d && d.boss) boss = d.boss; });
+   }
+   const yawSt = { v: 0 }, pitchSt = { v: 0 };
+   const pivot = new THREE.Vector3();
+@@ -219,8 +269,9 @@ export function createFollowCam(ctx, { input, target, world }) {
+   // Is the line shoulder -> lens (and head -> lens) clear for a boom at azimuth `yaw`?
+   // (fx, fz): horizontal offset of the knight, to test where he will be shortly
+   const Ps = new THREE.Vector3(), Es = new THREE.Vector3(), Hs = new THREE.Vector3();
++  let bpitch = C.pitchDefault;
+   function boomClear(yaw, D, p, fx = 0, fz = 0) {
+-    const cp = Math.cos(r.pitch), sp = Math.sin(r.pitch);
++    const cp = Math.cos(bpitch), sp = Math.sin(bpitch);
+     const bx = Math.sin(yaw) * cp, bz = Math.cos(yaw) * cp, rl = Math.hypot(bx, bz) || 1;
+     Ps.set(pivot.x + fx + (bz / rl) * shoulderNow, pivot.y, pivot.z + fz - (bx / rl) * shoulderNow);
+     Es.set(Ps.x + bx * D, Ps.y + sp * D, Ps.z + bz * D);
+@@ -257,6 +308,240 @@ export function createFollowCam(ctx, { input, target, world }) {
+     cam.quaternion.setFromEuler(euler);
+   }
+ 
++  // ---- HUD keep-out: visible HUD elements as NDC rects, re-read from the DOM every 0.25 s ----
++  const HUD_SEL = '.rk-tl, .rk-tr, .rk-boss, .rk-toast, .rk-call, .rk-fin';
++  const hud = []; let hudT = 1;
++  function shown(el) {
++    for (let e = el, i = 0; e && i < 5 && e !== document.body; e = e.parentElement, i++) {
++      if (e.classList && e.classList.contains('rk-hide')) return false;
++      const st = getComputedStyle(e);
++      if (st.display === 'none' || st.visibility === 'hidden' || +st.opacity < 0.05) return false;
++    }
++    return true;
++  }
++  function readHud(dt) {
++    hudT += dt;
++    if (hudT < 0.25) return;
++    hudT = 0; hud.length = 0;
++    if (typeof document === 'undefined' || !document.querySelectorAll) return;
++    const cv = ctx.renderer && ctx.renderer.domElement;
++    const R = cv && cv.getBoundingClientRect ? cv.getBoundingClientRect() : null;
++    if (!R || R.width < 2 || R.height < 2) return;
++    let hudOn = false;
++    for (const el of document.querySelectorAll(HUD_SEL)) {
++      const b = el.getBoundingClientRect();
++      if (b.width < 2 || b.height < 2 || !shown(el)) continue;
++      if (el.classList.contains('rk-tl')) hudOn = true;
++      hud.push({ x0: ((b.left - R.left) / R.width) * 2 - 1, x1: ((b.right - R.left) / R.width) * 2 - 1,
++        y0: 1 - ((b.bottom - R.top) / R.height) * 2, y1: 1 - ((b.top - R.top) / R.height) * 2 });
++    }
++    if (hudOn) { const z = C.banner; hud.push({ x0: z[0], x1: z[1], y0: z[2], y1: z[3] }); }
++  }
++  r.hudRects = hud;
++
++  // Eclipse placement: the nearest screen position (in view-angle terms) for the sun's disc + corona
++  // that is inside the frame, clear of the HUD and the hero, reachable with the visual yaw/pitch biases,
++  // preferably on the far side from the hero. Returns the bias targets.
++  const SUN_OUT = { yaw: 0, pitch: 0, ok: true };
++  const lastSun = { xs: 0, ys: 0, rx: 0, ry: 0, th: 1, sx: 0, hw: 0, hTop: 0 };
++  // would the eclipse still be fine if the visual yaw changed by d (rad)? (last frame's view)
++  function sunFine(d) {
++    if (sunW < 0.3) return true;
++    const S0 = lastSun, gx = Math.tan(Math.atan(S0.xs * S0.th) + d) / S0.th, gy = S0.ys;
++    if (!(Math.abs(gx) + S0.rx <= C.sunEdge)) return false;
++    if (gx + S0.rx > S0.sx - S0.hw && gx - S0.rx < S0.sx + S0.hw && gy - S0.ry < S0.hTop) return false;
++    const m = C.hudMargin;
++    for (const q of hud) if (gx + S0.rx > q.x0 - m && gx - S0.rx < q.x1 + m && gy + S0.ry > q.y0 - m && gy - S0.ry < q.y1 + m) return false;
++    return true;
++  }
++  function sunSolve(xs, ys, rx, ry, th, tv, sx, hw, hTop, pitchRoom) {
++    const m = C.hudMargin, side = sx <= 0 ? 1 : -1;
++    const ax = Math.atan(xs * th), ay = Math.atan(ys * tv);
++    const pMax = Math.min(C.sunPitchMax, sunPitch + pitchRoom);
++    // tiers: 0 = everything holds, 1 = clear of HUD and hero but above the preferred top margin,
++    // 2 = merely inside the frame
++    const bc = [Infinity, Infinity, Infinity, Infinity], byw = [0, 0, 0, 0], bpt = [0, 0, 0, 0];
++    const test = (gx, gy) => {
++      const yaw = sunYaw + Math.atan(gx * th) - ax;       // +yaw bias slides the sun right
++      const pitch = sunPitch + ay - Math.atan(gy * tv);   // +pitch bias (look up) slides it down
++      if (Math.abs(yaw) > C.sunYawMax || pitch < -0.05 || pitch > pMax) return;
++      const dy = yaw - sunYaw, dp = pitch - sunPitch;
++      let cost = dy * dy + 2 * dp * dp;
++      if ((gx - sx) * side < C.sunSep) cost += 0.012;     // prefer the third opposite the hero
++      // inside the frame
++      const out = Math.max(0, Math.abs(gx) + rx - C.sunEdge) + Math.max(0, gy + ry - C.sunEdge) + Math.max(0, C.sunBottom - (gy - ry));
++      if (out > 0) { // 3 = still partly outside: get as far in as the biases allow
++        const c3 = cost + 10 * out;
++        if (c3 < bc[3]) { bc[3] = c3; byw[3] = yaw; bpt[3] = pitch; }
++        return;
++      }
++      let tier = gy + ry <= C.sunTopEdge && (gx / C.sunOvalX) ** 2 + (gy / 0.9) ** 2 <= 1 ? 0 : 1;
++      // clear of the hero and of the HUD
++      // intrusion into the hero / HUD keep-outs (NDC depth of the overlap)
++      let intr = Math.max(0, Math.min(gx + rx - (sx - hw), sx + hw - (gx - rx), hTop - (gy - ry)));
++      for (const q of hud) intr += Math.max(0, Math.min(gx + rx - (q.x0 - m), q.x1 + m - (gx - rx), gy + ry - (q.y0 - m), q.y1 + m - (gy - ry)));
++      if (intr > 0) { tier = 2; cost += 4 * intr; }
++      if (cost < bc[tier]) { bc[tier] = cost; byw[tier] = yaw; bpt[tier] = pitch; }
++    };
++    test(xs, ys);
++    if (bc[0] > 0) for (let gx = -0.9; gx <= 0.9; gx += 0.045) for (let gy = -0.2; gy <= 0.9; gy += 0.025) test(gx, gy);
++    const t = bc[0] < Infinity ? 0 : bc[1] < Infinity ? 1 : bc[2] < Infinity ? 2 : bc[3] < Infinity ? 3 : -1;
++    SUN_OUT.tier = t;
++    if (t >= 0) { SUN_OUT.yaw = byw[t]; SUN_OUT.pitch = bpt[t]; SUN_OUT.ok = t === 0; }
++    else { SUN_OUT.yaw = sunYaw; SUN_OUT.pitch = sunPitch; SUN_OUT.ok = false; }
++    return SUN_OUT;
++  }
++
++  let bossTopE = null, bossPitchStuck = false;
++  function bossBarY() {
++    let y = 0.92;
++    for (const q of hud) if (q.x0 < 0.3 && q.x1 > -0.3 && q.y1 > 0.75 && q.x1 - q.x0 < 1.5) y = Math.min(y, q.y0);
++    return y;
++  }
++  function updateBoss(dt) {
++    bossT += dt;
++    if (bossT < 0.25) return;
++    bossT = 0; bossOk = false;
++    const root = boss && (boss.root || boss.mesh || boss.object);
++    if (!root || !root.parent || root.visible === false || (frameW < 0.05 && !thr.boss)) return;
++    // skinned meshes keep bind-pose bounds, so use the bones (animated wings, halo) for those and the
++    // geometry bounds for rigid parts
++    bossBox.makeEmpty(); bossPtN = 0;
++    const addPt = (x, y, z) => { if (bossPtN >= 900) return; if (!bossPts[bossPtN]) bossPts.push(new THREE.Vector3()); bossPts[bossPtN++].set(x, y, z); };
++    root.updateMatrixWorld(true);
++    root.traverseVisible((o) => {
++      const m = o.material;
++      if (m && (m.blending === THREE.AdditiveBlending || (m.transparent && m.depthWrite === false))) return; // glows
++      if (o.isBone) { V.setFromMatrixPosition(o.matrixWorld); bossBox.expandByPoint(V); addPt(V.x, V.y, V.z); }
++      else if (o.isSkinnedMesh && o.geometry && o.geometry.attributes.position && o.getVertexPosition) {
++        // a subsample of the skinned vertices (wing / fan tips sit well beyond their bones)
++        const n = o.geometry.attributes.position.count, step = Math.max(1, Math.floor(n / 160));
++        for (let i = 0; i < n; i += step) {
++          o.getVertexPosition(i, V); V.applyMatrix4(o.matrixWorld);
++          if (V.x === V.x) { bossBox.expandByPoint(V); addPt(V.x, V.y, V.z); }
++        }
++      } else if (o.isMesh && !o.isSkinnedMesh && !o.isPoints && o.geometry) {
++        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
++        tmpBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
++        if (tmpBox.max.y - tmpBox.min.y < 30) {
++          bossBox.union(tmpBox);
++          for (let i = 0; i < 8; i++) addPt(i & 1 ? tmpBox.max.x : tmpBox.min.x, i & 2 ? tmpBox.max.y : tmpBox.min.y, i & 4 ? tmpBox.max.z : tmpBox.min.z);
++        }
++      }
++    });
++    bossBox.expandByScalar(0.6);
++    if (bossBox.isEmpty() || bossBox.max.y - bossBox.min.y > 40) return;
++    let k = 0;
++    for (let i = 0; i < 8; i++) bossCorners[k++].set(i & 1 ? bossBox.max.x : bossBox.min.x, i & 2 ? bossBox.max.y : bossBox.min.y, i & 4 ? bossBox.max.z : bossBox.min.z);
++    bossOk = true;
++  }
++  // highest elevation angle (rad) of the boss box seen from the lens
++  function bossTopElev() {
++    let e = -9;
++    for (const c of bossCorners) e = Math.max(e, Math.atan2(c.y - camera.position.y, Math.max(0.5, Math.hypot(c.x - camera.position.x, c.z - camera.position.z))));
++    return e;
++  }
++  const QS = [0.33, 0.22, 0.11, 0, -0.14, -0.28];
++  const nearC = [];
++  function pickQuarter(p, vel, qFade, qSign) {
++    const cols = world && world.colliders;
++    if (!cols || !cols.length || qFade < 0.05) return C.quarter;
++    nearC.length = 0;
++    for (const o of cols) { const br = o.type === 'box' ? Math.hypot(o.hx, o.hz) : o.r; if (Math.abs(o.x - p.x) < 12 + br && Math.abs(o.z - p.z) < 12 + br) nearC.push(o); }
++    if (!nearC.length) return C.quarter;
++    const D = r.dist * Math.cos(bpitch);
++    let best = C.quarter, bc = Infinity;
++    for (const q of QS) {
++      // (flipping to the other shoulder would drag the eclipse across onto the hero's side)
++      let worst = Infinity;
++      for (const ahead of [0, 0.7]) {
++        const hx = p.x + (vel ? vel.x * ahead : 0), hz = p.z + (vel ? vel.z * ahead : 0);
++        const a = orb + q * qSign * qFade + sunYaw, bx = Math.sin(a), bz = Math.cos(a);
++        for (const f of [1, 0.7]) { // the lens and a point 30% of the way in
++          const lx = hx + bx * D * f + bz * C.shoulder, lz = hz + bz * D * f - bx * C.shoulder;
++          worst = Math.min(worst, clearance(lx, lz, 0, nearC));
++        }
++      }
++      const short = Math.max(0, C.quarterClear - worst);
++      const cost = Math.abs(q - C.quarter) + 2.5 * short * short + (q === quarterSel ? -0.03 : 0) + (q < 0 && sunW > 0.3 ? 0.35 : 0);
++      if (cost < bc) { bc = cost; best = q; }
++    }
++    return best;
++  }
++
++  // Encounter azimuth: boom azimuths around the hero-threat axis, scored by where the threat lands
++  // (opposite third), how far the boom must swing, enemies between the lens and the hero or looming
++  // right in front of the lens (they would cover the hero / the HUD), and props at the lens.
++  function solveEncounter(p) {
++    const tvE = Math.tan(THREE.MathUtils.degToRad(fovNow) / 2), thE = tvE * aspect();
++    const bp = thr.boss ? C.encBossPitch : C.encPitch;
++    const Dh = Math.max(2, Math.min(r.dist || encDist, r.boom || encDist)) * Math.cos(bp), sho = C.shoulder;
++    const th0 = Math.atan2(thr.x - p.x, thr.z - p.z);
++    const cols = world && world.colliders;
++    nearC.length = 0;
++    if (cols) for (const o of cols) { const br = o.type === 'box' ? Math.hypot(o.hx, o.hz) : o.r; if (Math.abs(o.x - p.x) < Dh + 4 + br && Math.abs(o.z - p.z) < Dh + 4 + br) nearC.push(o); }
++    let best = Infinity, bA = encA, bS = encSide;
++    const bMax = 1.3;
++    for (const side of [-1, 1]) {
++      // (the boss: the hero keeps the side he started on, no swings across the axis)
++      if (thr.boss && side !== encSide) continue;
++      const sxH = side * C.encThird * (1 - 0.45 * encCrowd), xWant = -side * (thr.boss ? 0.15 : C.encThird);
++      const aH = Math.atan(sxH * thE);
++      for (let b = -bMax; b <= bMax + 1e-3; b += 0.05) {
++        const a = th0 + Math.PI + b, sa = Math.sin(a), ca = Math.cos(a);
++        const cx = p.x + sa * Dh + ca * sho, cz = p.z + ca * Dh - sa * sho;
++        let fx = p.x - cx, fz = p.z - cz; const dH = Math.hypot(fx, fz) || 1; fx /= dH; fz /= dH;
++        const rx = -fz, rz = fx;
++        const vx = thr.x - cx, vz = thr.z - cz;
++        const psi = Math.atan2(vx * rx + vz * rz, vx * fx + vz * fz);
++        const ang = aH + psi;
++        if (Math.abs(ang) > 1.4) continue;
++        const xT = Math.tan(ang) / thE;
++        let cost = (thr.boss ? 1.5 : 4) * (xT - xWant) ** 2 + 0.08 * b * b + 0.3 * wrap(a - orb) ** 2 + (encOk ? 0.8 * wrap(a - encA) ** 2 : 0);
++        if (Math.abs(xT) > 0.8) cost += 4 * (Math.abs(xT) - 0.8);
++        if (thr.boss) cost += 3 * Math.max(0, 0.4 - Math.abs(xT - sxH)); // hero not in front of the boss' body
++        if (thr.boss && bossOk) {
++          // the whole boss (wings, halo) inside the frame
++          let x0 = 0, x1 = 0;
++          for (let i = 0; i < bossPtN; i++) {
++            const q = bossPts[i], qx = q.x - cx, qz = q.z - cz, dq = qx * fx + qz * fz;
++            if (dq < 0.5) { x0 = -9; x1 = 9; break; }
++            const xa = Math.tan(aH + Math.atan2(qx * rx + qz * rz, dq) + 0.0) / thE;
++            if (xa < x0) x0 = xa; if (xa > x1) x1 = xa;
++          }
++          if (r.debug) { r.debug._x = [x0, x1]; }
++          cost += 12 * (Math.max(0, x1 - 0.8) + Math.max(0, -0.8 - x0)) + 1.5 * Math.max(0, x1 - x0 - 1.2);
++        }
++        if (sunDir && C.encSun > 0) {
++          // eclipse in the shot where the encounter allows it: the view looking toward the sun's azimuth
++          const sa0 = Math.atan2(sunDir.x, sunDir.z), va = Math.atan2(fx, fz) + aH;
++          cost += C.encSun * smooth01(0.25, 0.9, Math.abs(wrap(va - sa0)));
++        }
++        for (const e of foes) {
++          if (!e.alive || e.state === 'dying' || e.state === 'none') continue;
++          const ex = e.x - cx, ez = e.z - cz, dep = ex * fx + ez * fz;
++          if (dep < 0.3) continue;
++          const lat = ex * rx + ez * rz;
++          // between the lens and the hero, overlapping him on screen (behind him: less bad)
++          const ov = Math.abs(Math.atan2(lat, dep)) < Math.atan(0.95 / dep);
++          if (ov) cost += dep < dH - 0.4 ? 2.5 : 0.5;
++          // a big silhouette right in front of the lens (inside the view)
++          if (dep < 3.5 && Math.abs(Math.atan2(lat, dep) - aH) < Math.atan(thE) + 0.15) cost += 0.9 * (3.5 - dep);
++        }
++        if (nearC.length) {
++          const c = clearance(cx, cz, 0, nearC);
++          if (c < 1.4) cost += 3 * (1.4 - c);
++        }
++        if (side !== encSide) cost += thr.boss ? 1.5 : encSwitchT < 1.5 ? 1 : 0.2;
++        if (cost < best) { best = cost; bA = a; bS = side; if (r.debug) r.debug.sol = [+b.toFixed(2), +xT.toFixed(2), +cost.toFixed(2), r.debug._x && +r.debug._x[0].toFixed(2), r.debug._x && +r.debug._x[1].toFixed(2)]; }
++      }
++    }
++    encOk = best < Infinity;
++    if (!encOk) return;
++    if (bS !== encSide) encSwitchT = 0;
++    encSide = bS; encA = orb + wrap(bA - orb);
++  }
++
+   r.update = (dt) => {
+     if (dt <= 0) dt = 1e-4;
+     const p = target.position;
+@@ -273,8 +558,30 @@ export function createFollowCam(ctx, { input, target, world }) {
+       if (d < nd) { nd = d; attacker = e; }
+     }
+     if (nd > C.combatRange) attacker = null;
+-    const cwT = attacker && !framing.to ? 1 : 0;
+-    cw = snapState ? cwT : clamp(damp(cw, cwT, cwSt, attacker ? 0.45 : 1.1, dt), 0, 1);
++    // threat: the live boss (from its descent until it dies) wins over mobs; its upper body is the
++    // highest hurt sphere (falls back to the bounds), so a new boss model needs no camera changes
++    const bs = boss;
++    const bossLive = !!(bs && bs.alive !== false && bs.root && bs.root.parent && bs.root.visible !== false &&
++      bs.state !== 'dormant' && bs.state !== 'dead' && Math.hypot(bs.root.position.x - p.x, bs.root.position.z - p.z) < 45);
++    thr.on = false; thr.boss = false;
++    if (bossLive) {
++      let hs = null; try { hs = bs.hurtSpheres && bs.hurtSpheres(); } catch { hs = null; }
++      let top = null;
++      if (hs && hs.length) for (const h of hs) if (h && h.center && (!top || h.center.y > top.center.y)) top = h;
++      if (top) thr.on = true, thr.x = top.center.x, thr.y = top.center.y, thr.z = top.center.z;
++      else if (bossOk) { bossBox.getCenter(V); thr.on = true; thr.x = V.x; thr.z = V.z; thr.y = lerp(bossBox.min.y, bossBox.max.y, 0.65); }
++      thr.boss = thr.on;
++      if (thr.on && Math.hypot(thr.x - p.x, thr.z - p.z) < 0.5) thr.on = thr.boss = false;
++    }
++    if (!thr.on && attacker) { thr.on = true; thr.x = attacker.x; thr.z = attacker.z; thr.y = (attacker.y || p.y) + 1.3; }
++    thr.d = thr.on ? Math.hypot(thr.x - p.x, thr.z - p.z) : 0;
++    // (a game punch-in setFraming against mobs wins over the encounter; the boss framing request is
++    // replaced by the encounter framing while the boss lives)
++    const cwT = thr.on && (!framing.to || thr.boss) ? 1 : 0;
++    cw = snapState ? cwT : clamp(damp(cw, cwT, cwSt, thr.on ? 0.45 : 1.1, dt), 0, 1);
++    // setFraming weight (boss shots): no three-quarter / rise, more ground under the feet
++    const fwT = framing.to && !thr.boss ? 1 : 0;
++    frameW = snapState ? fwT : clamp(damp(frameW, fwT, frameWSt, 0.5, dt), 0, 1);
+ 
+     // ---- orbit input ----
+     const lk = (input && input.look) || { dx: 0, dy: 0 };
+@@ -299,10 +606,11 @@ export function createFollowCam(ctx, { input, target, world }) {
+ 
+     // ---- gentle auto-follow behind the travel direction ----
+     // (a brief dip in speed, e.g. the pivot of a sharp reversal, does not reset 'sustained movement')
+-    moveT = (target.speed || 0) > 0.6 ? Math.min(moveT + dt, 2) : Math.max(0, moveT - dt * 1.5);
+-    const followOn = moveT > C.followDelay && noLookT > C.followLookPause;
+-    followW = clamp(followW + (followOn ? dt / 0.5 : -dt / 0.15), 0, 1);
++    moveT = (target.speed || 0) > 0.6 ? Math.min(moveT + dt, 2.5) : Math.max(0, moveT - dt * 1.5);
++    const followOn = moveT > C.followDelay && noLookT > C.followLookPause && cw < 0.3;
++    followW = clamp(followW + (followOn ? dt / C.followRamp : -dt / 0.3), 0, 1);
+     const vh = vel ? Math.hypot(vel.x, vel.z) : 0;
++    let rateT = 0;
+     if (followW > 0 && vh > 0.5) {
+       const behind = Math.atan2(vel.x, vel.z) + Math.PI;
+       let d = wrap(behind - yawGoal);
+@@ -314,10 +622,42 @@ export function createFollowCam(ctx, { input, target, world }) {
+         }
+         d = followSide * Math.abs(d);
+       } else if (Math.abs(d) < 2.0) followSide = 0;
+-      const rate = Math.min(C.followMax, C.followGain * Math.abs(d)) * followW * lerp(0.55, 1, sn) * (1 - 0.7 * cw);
+-      yawGoal += Math.sign(d) * Math.min(Math.abs(d), rate * dt);
++      // a reversal (running at the camera) is held for a moment, then swung round slowly
++      revT = Math.abs(d) > 1.6 ? revT + dt : Math.abs(d) < 1.2 ? 0 : revT;
++      const rv = revT > 0 ? smooth01(0.5, 1.6, revT) * 0.8 : 1;
++      const fw = followW * followW * (3 - 2 * followW);
++      rateT = Math.sign(d) * Math.min(C.followMax, C.followGain * Math.abs(d)) * fw * rv * lerp(0.55, 1, sn) * (1 - 0.7 * cw);
++      followD = d;
+       pitchGoal += (C.pitchDefault - pitchGoal) * (1 - Math.exp(-dt * 0.8 * followW));
+-    } else if (!followOn) followSide = 0;
++    } else { revT = 0; if (!followOn) followSide = 0; }
++    // the swing rate itself eases in and out (acceleration-limited): calm, deliberate recentering
++    followRate += clamp(rateT - followRate, -C.followAcc * dt, C.followAcc * dt);
++    if (followRate !== 0) {
++      let step = followRate * dt;
++      if (rateT !== 0 && Math.sign(step) === Math.sign(followD) && Math.abs(step) > Math.abs(followD)) { step = followD; followRate = 0; }
++      yawGoal += step; followD -= step;
++    }
++
++    // encounter: swing (calm, acceleration-limited) to the solved off-axis azimuth; manual look wins
++    encTick += dt; encSwitchT += dt;
++    if (thr.on && (encTick >= 0.1 || snapState)) { encTick = 0; solveEncounter(p); }
++    let encT = 0;
++    if (thr.on && encOk && snapState) {
++      // (a snap straight into an encounter starts on the encounter framing)
++      yawGoal = orb = encA; r.yaw = yawGoal; pitchGoal = r.pitch = thr.boss ? C.encBossPitch : C.encPitch; encRate = 0;
++    } else if (thr.on && encOk && cw > 0.05 && noLookT > C.encLookPause) {
++      const d = wrap(encA - yawGoal);
++      encT = Math.sign(d) * Math.min(C.encRate, C.encGain * Math.abs(d)) * cw;
++      const bpT = thr.boss ? C.encBossPitch : C.encPitch;
++      pitchGoal += (bpT - pitchGoal) * (1 - Math.exp(-dt * 1.5 * cw));
++    }
++    encRate += clamp(encT - encRate, -C.encAcc * dt, C.encAcc * dt);
++    if (encRate !== 0) {
++      const d = wrap(encA - yawGoal);
++      let step = encRate * dt;
++      if (Math.sign(step) === Math.sign(d) && Math.abs(step) > Math.abs(d)) { step = d; encRate = 0; }
++      yawGoal += step;
++    }
+ 
+     yawGoal = orb + wrap(yawGoal - orb);
+     orb = damp(orb, yawGoal, yawSt, C.tOrbit, dt);
+@@ -334,11 +674,22 @@ export function createFollowCam(ctx, { input, target, world }) {
+     // ---- follow ----
+     pivot.x = damp(pivot.x, p.x, pvX, C.tFollowXZ, dt);
+     pivot.z = damp(pivot.z, p.z, pvZ, C.tFollowXZ, dt);
+-    pivot.y = damp(pivot.y, p.y + L.lookHeight, pvY, C.tFollowY, dt);
++    // (sunLow: the eclipse needs a lower, flatter view -> the raised exploration boom comes down a bit)
++    sunLow = snapState ? sunLowT : chase(sunLow, sunLowT, sunLowSt, 0.6, 0.5, 0.3, 1.5, dt);
++    pivot.y = damp(pivot.y, p.y + lerp(L.lookHeight - C.sunDrop * sunLow * (1 - frameW), C.lookHeightCombat, cw), pvY, C.tFollowY, dt);
+ 
+     const kc = L.dist / C.distWalk; // combat distance scales with any framing override
+-    const distT = lerp(lerp(L.dist, L.distRun, sn), C.distCombat * kc, cw);
+-    const fovT = lerp(lerp(L.fov, L.fovRun, sn), C.fovCombat + (L.fov - C.fovWalk), cw);
++    fitK = snapState ? fitKT : chase(fitK, fitKT, fitKSt, 0.45, frameW > 0.15 ? 1.1 : 0.35, 0.25, frameW > 0.15 ? 2.4 : 1.2, dt);
++    if (thr.on) {
++      const k = smooth01(2.5, 8, thr.d);
++      const pct = thr.boss ? C.encBossPct : lerp(C.encHeroPct[0], C.encHeroPct[1], k);
++      encFovV = thr.boss ? C.encBossFov : lerp(C.encFov[0], C.encFov[1], k);
++      encDist = C.knightHeight / (2 * pct * Math.tan(THREE.MathUtils.degToRad(encFovV) / 2));
++    }
++    // (boss: the game's setFraming request is replaced by the encounter values)
++    const bL = thr.boss ? 0 : 1, kcE = framing.to && !thr.boss ? kc : 1;
++    const distT = lerp(lerp(lerp(C.distWalk, C.distRun, sn), lerp(L.dist, L.distRun, sn), bL), encDist * kcE, cw) * fitK;
++    const fovT = lerp(lerp(lerp(C.fovWalk, C.fovRun, sn), lerp(L.fov, L.fovRun, sn), bL), encFovV, cw);
+     r.dist = snapState ? distT : damp(r.dist, distT, distSt, C.tDistFov, dt);
+     r.fov = snapState ? fovT : damp(r.fov, fovT, fovSt, C.tDistFov, dt);
+     if (snapState) fovNow = r.fov;
+@@ -366,9 +717,26 @@ export function createFollowCam(ctx, { input, target, world }) {
+     }
+ 
+     // ---- boom geometry ----
+-    const cp = Math.cos(r.pitch), spch = Math.sin(r.pitch);
+-    avoidYaw = damp(avoidYaw, avoidYawT, avoidSt, avoidYawT === 0 ? 0.9 : 0.28, dt);
+-    const vyaw = orb + sunYaw + avoidYaw;
++    // three-quarter offset: full when the boom is behind the knight's back, fading out as the boom is
++    // already swung toward his right (or orbited round to the front); monotonic in the orbit angle
++    const rel = wrap(orb - ((target.yaw || 0) + Math.PI));
++    const explore = (1 - cw) * (1 - frameW);
++    // (the offset swings the camera toward the side the hero faces into: right when he holds the left
++    // third, left when he holds the right third)
++    const qSign = sideSign < 0 ? 1 : -1, relS = rel * qSign;
++    const qFade = (1 - smooth01(0, 0.6, relS)) * (1 - smooth01(1.4, 2.2, -relS)) * explore;
++    // which side / how much: the lens (now and ~0.7 s ahead) must stay clear of props such as the stone
++    // lanterns lining the path; reduce the offset or swing to the other shoulder near them
++    quarterTick += dt;
++    if (quarterTick >= 0.2 || snapState) { quarterTick = 0; quarterSel = pickQuarter(p, vel, qFade, qSign); }
++    const qT = quarterSel * qSign * qFade * (1 - 0.6 * sn); // (running: closer behind, clear of path-side props)
++    quarterNow = snapState ? qT : chase(quarterNow, qT, quarterSt, C.tQuarter * 0.5, 0.35, 0.35, 0.8, dt);
++    bpitch = r.pitch + C.rise * explore * (1 - 0.85 * sunLow);
++    const cp = Math.cos(bpitch), spch = Math.sin(bpitch);
++    // avoidance swing: eased in/out with limited angular speed and acceleration (release is slower)
++    avoidYaw = chase(avoidYaw, avoidYawT, avoidSt, 0.3, avoidYawT === 0 ? 0.35 : 0.9, avoidYawT === 0 ? 0.35 : 0.9, 2.5, dt);
++    fitYaw = snapState ? fitYawT : chase(fitYaw, fitYawT, fitYawSt, 0.4, 0.7, 0.7, 2.0, dt);
++    const vyaw = orb + quarterNow + sunYaw + avoidYaw + fitYaw;
+     const ox = Math.sin(vyaw) * cp, oy = spch, oz = Math.cos(vyaw) * cp;
+     right.set(oz, 0, -ox).normalize();              // camera right (looking along -offset)
+     upv.set(-ox * oy, cp * cp, -oz * oy).normalize(); // camera up, perpendicular to the boom
+@@ -450,7 +818,7 @@ export function createFollowCam(ctx, { input, target, world }) {
+       latWant = loL <= hiL ? clamp(0, loL, hiL) : (loL + hiL) * 0.5;
+       latWant = clamp(latWant, -C.whiskerMax, C.whiskerMax);
+     } else if (!useMeshes) latWant = 0;
+-    latNow = damp(latNow, latWant, latSt, C.tWhisker, dt);
++    latNow = chase(latNow, latWant, latSt, C.tWhisker, 1.8, 1.8, 8, dt);
+     // swung boom direction
+     bdir.set(ox * D + right.x * latNow, oy * D, oz * D + right.z * latNow).normalize();
+ 
+@@ -516,9 +884,10 @@ export function createFollowCam(ctx, { input, target, world }) {
+     //    Tested now and where the knight will be in avoidLook s, so the swing starts before contact.
+     avoidTick = (avoidTick + 1) % 2;
+     if (avoidTick === 0) {
+-      const base = orb + sunYaw;
++      const base = orb + quarterNow + sunYaw + fitYaw;
+       const fx = vel ? vel.x * C.avoidLook : 0, fz = vel ? vel.z * C.avoidLook : 0;
+-      const ok = (y) => boomClear(y, D, p) && boomClear(y, D, p, fx, fz);
++      // a swing must also leave the eclipse (if in view) inside the frame and clear of the HUD and hero
++      const ok = (y) => sunFine(y - base - avoidYaw) && boomClear(y, D, p) && boomClear(y, D, p, fx, fz);
+       const cur = base + avoidYawT;
+       if (soft < D - 0.3 || hard < D - 0.3 || !boomClear(cur, D, p, fx, fz)) {
+         if (!ok(cur)) {
+@@ -528,14 +897,16 @@ export function createFollowCam(ctx, { input, target, world }) {
+           }
+         }
+       } else if (avoidYawT !== 0 && ok(base)) avoidYawT = 0;
++      // a swing that would push the eclipse under the HUD is dropped (the smooth pull-in handles it)
++      if (avoidYawT !== 0 && !sunFine(avoidYawT - avoidYaw)) avoidYawT = 0;
+     }
+     // while swinging toward a clear boom, only the hard limits pull in (no early-warning dolly)
+     //    (the near-lens ring still applies: never slide the lens past a prop)
+     if (Math.abs(avoidYawT - avoidYaw) > 0.02 && avoidYawT !== 0) soft = Math.min(Math.max(soft, Math.min(hard, D)), ringLim);
+     hard = Math.max(C.minDist, hard); soft = Math.max(C.minDist, Math.min(soft, D));
+-    if (!(collDist <= D + 0.01)) { collDist = soft; collSt.v = 0; }
++    if (!(collDist <= D + 0.01)) { if (collDist === Infinity) { collDist = soft; collSt.v = 0; } else collDist = D; }
+     const prevColl = collDist;
+-    collDist = damp(collDist, soft, collSt, soft < collDist ? C.tPullIn : C.tEaseOut, dt);
++    collDist = chase(collDist, soft, collSt, soft < collDist ? C.tPullIn : C.tEaseOut, lerp(C.releaseSpeed, 5, Math.max(frameW, thr.boss ? cw : 0.5 * cw)), C.pullSpeed, C.pullAcc, dt);
+     if ((prevColl - soft) * (collDist - soft) < 0) { collDist = soft; collSt.v = 0; } // never overshoot
+     if (collDist < C.minDist) { collDist = C.minDist; collSt.v = 0; }
+     const boom = Math.min(collDist, hard, D);
+@@ -563,69 +934,155 @@ export function createFollowCam(ctx, { input, target, world }) {
+     const depth = Math.max(0.4, camPos.distanceTo(tgt));
+     const maxPct = lerp(C.heroMaxPct, C.heroMaxPctCombat, cw);
+     const fovPct = THREE.MathUtils.radToDeg(2 * Math.atan(C.knightHeight / (2 * depth * maxPct)));
+-    const fovWant = Math.min(C.fovMax, Math.max(r.fov, fovPct, fovFitT, fovSunT));
+-    // widen fast (pull-in), narrow slowly
+-    fovNow = damp(fovNow, fovWant, fovNowSt, fovWant > fovNow ? 0.12 : 0.6, dt);
++    // (every widening is capped at fovKick over the base lens and rate-limited: no FOV kicks that would
++    // stretch the eclipse into an oval)
++    // (with the eclipse out of view or near the centre a boss fit may widen further: no stretched disc)
++    const sunOut = sunW < 0.1 || Math.hypot(lastSun.xs, lastSun.ys) < 0.45 ? 1 : 0; // (a centred disc barely stretches)
++    const fovCap = C.fovMax + sunOut * thr.boss * cw * (C.fovMaxNoSun - C.fovMax);
++    const fovWant = Math.min(fovCap, r.fov + C.fovKick + (fovCap - C.fovMax), Math.max(r.fov, fovPct, fovFitT, fovSunT));
++    fovNow = snapState ? fovWant : chase(fovNow, fovWant, fovV, fovWant > fovNow ? 0.3 : 0.7, C.fovRate, C.fovRate, 30, dt);
+     applyFov(fovNow);
+ 
+     // ---- composition ----
+     const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), th = tv * camera.aspect;
+     // hero side: left third; in combat the hero takes the third opposite the nearest attacker
+-    sideX = damp(sideX, sideSign * Math.abs(C.screenX), sideSt, snapFrames > 0 ? 0.04 : 0.6, dt);
++    sideX = damp(sideX, sideSign * Math.abs(C.screenX) * (1 - 0.45 * encCrowd * cw), sideSt, snapFrames > 0 ? 0.04 : 0.6, dt);
+     const latVel = vel ? vel.x * right.x + vel.z * right.z : 0;
+     const leadWant = clamp(-(latVel * C.lookAhead) / Math.max(1, boom * th), -C.leadMax, C.leadMax) * (1 - cw);
+     lead.x = damp(lead.x, leadWant, leadSt, C.tLookAhead, dt);
+-    const sx = clamp(sideX * portrait + lead.x, -0.45, 0.45);
++    hudShift = damp(hudShift, hudShiftT, hudShiftSt, snapFrames > 0 ? 0.04 : 0.5, dt);
++    const sx = clamp(sideX * portrait + lead.x + hudShift, -0.55, 0.55);
+     // view pitch: slightly up at the default boom pitch (horizon below centre, hero against the sky),
+     // following manual boom pitch (look down from above, look up from below); setFraming lift aims higher
+-    const liftP = Math.atan2(L.lift + L.runLift * sn, Math.max(2, hd));
++    const liftP = Math.atan2(L.lift + L.runLift * sn, Math.max(2, hd)) * (1 - cw);
+     let Pv = C.viewPitch - (r.pitch - C.pitchDefault) * C.pitchFollow + liftP + sunPitch;
+     // full hero in frame: feet above feetSafe, plume below headSafe (feet win if both cannot hold)
+     const eFeet = Math.atan2(p.y - C.footDrop - camPos.y, hd), eHead = Math.atan2(p.y - C.footDrop + C.knightHeight - camPos.y, hd);
+-    const pLo = eHead - Math.atan(C.headSafe * tv), pHi = eFeet - Math.atan(C.feetSafe * tv);
++    const feetSafe = lerp(C.feetSafe, C.feetSafeFraming, frameW);
++    // hero clear of the HUD: the plume stays below any HUD element (toast, banner zone, panels) above him
++    let headSafe = C.headSafe;
++    const hwH = Math.atan(0.6 / hd) / th;
++    let hudQ = null;
++    for (const q of hud) if (sx + hwH > q.x0 && sx - hwH < q.x1 && q.y0 > -0.2 && q.y0 - 0.05 < headSafe) { headSafe = q.y0 - 0.05; hudQ = q; }
++    let pLo = eHead - Math.atan(headSafe * tv);
++    // (the eclipse may borrow some of the feet margin: pitch up toward the hard limit feetHard)
++    const pHiPref = eFeet - Math.atan(feetSafe * tv), pHiHard = eFeet - Math.atan(Math.min(feetSafe, lerp(C.feetHard, C.feetSafeFraming, frameW)) * tv);
++    const pHi = pHiPref + clamp(sunPitch, 0, Math.max(0, pHiHard - pHiPref));
++    // encounter: the hero stands on the lower third (feet at encFeet), threat above / beside
++    if (cw > 0) Pv = lerp(Pv, eFeet - Math.atan((thr.boss ? C.encFeet - 0.06 : C.encFeet) * tv) + sunPitch, cw);
++    // boss framing: halo / wing tips below the boss bar (look up), feet still win
++    bossPitchStuck = false;
++    if (bossTopE !== null) {
++      const pB = bossTopE - Math.atan((bossBarY() - 0.06) * tv);
++      if (pB > pHi) bossPitchStuck = true;
++      pLo = Math.max(pLo, Math.min(pB, pHi));
++    }
++    // a close shot cannot keep both the feet and the plume clear of that element: slide the hero sideways
++    // out from under it (next frames, smoothed)
++    if (hudQ && pLo > pHi && C.hudSlide) {
++      const base = sx - hudShift;
++      hudShiftT = clamp(base < 0.5 * (hudQ.x0 + hudQ.x1) ? hudQ.x0 - hwH - 0.03 - base : hudQ.x1 + hwH + 0.03 - base, -0.22, 0.22);
++    } else if (!hudQ) hudShiftT = 0;
+     Pv = pLo <= pHi ? clamp(Pv, pLo, pHi) : pHi;
++    const pitchRoom = Math.max(0, pHiHard - Pv); // how much further up the view may pitch (feet stay in frame)
+     const eT = Math.atan2(tgt.y - camPos.y, hd);
+     const sy = clamp(Math.tan(eT - Pv) / tv, -0.95, 0.95);
+     compose(camera, tgt, sx, sy, roll);
+ 
+     // ---- feedback for next frame: eclipse safe area, attacker framing ----
+     qInv.copy(camera.quaternion).invert();
+-    sunYawT = 0; sunPitchT = 0; fovSunT = 0;
++    sunYawT = 0; sunPitchT = 0; fovSunT = 0; sunW = 0;
++    sunLowT = Math.max(0, sunLow - 0.3); // (decays unless the eclipse placement below asks for it)
++    readHud(dt);
++    updateBoss(dt);
+     if (sunDir) {
+       V.copy(sunDir).applyQuaternion(qInv);
+       const ang = Math.acos(clamp(-V.z, -1, 1));
+       const w = V.z < 0 ? 1 - smooth01(C.sunNear, C.sunFar, ang) : 0;
++      sunW = w;
+       if (w > 0) {
+         const xs = V.x / -V.z / th, ys = V.y / -V.z / tv;
+         const rx = Math.tan(C.sunR) / th, ry = Math.tan(C.sunR) / tv;
+-        // horizontal: on the far side of the hero, fully inside the frame
+-        let xlo, xhi;
+-        if (sx <= 0) { xlo = sx + C.sunSep; xhi = C.sunEdge - rx; } else { xlo = -C.sunEdge + rx; xhi = sx - C.sunSep; }
+-        // if the corona still reaches the HUD band (pitch limited by the hero's feet), keep it between
+-        // the HP bars (top-left) and the objective panel (top-right)
+-        if (ys + ry > C.hudBandY) { xlo = Math.max(xlo, C.hudLeftX + rx); xhi = Math.min(xhi, C.hudRightX - rx); }
+-        if (xlo > xhi) xlo = xhi = 0.5 * (xlo + xhi);
+-        const xd = clamp(xs, xlo, xhi);
+-        // +bias moves the lens right around the hero, so the sun slides right on screen
+-        sunYawT = w * clamp(sunYaw + Math.atan(xd * th) - Math.atan(xs * th), -C.sunYawMax, C.sunYawMax);
+-        // vertical: corona below the HUD band (look up a little), not sunk into the horizon
+-        const yd = clamp(ys, C.sunBottom + ry, Math.max(C.sunBottom + ry, C.sunTop - ry));
+-        sunPitchT = w * clamp(sunPitch + Math.atan(ys * tv) - Math.atan(yd * tv), -0.04, C.sunPitchMax);
+-        // close shots (combat) have little pitch room: widen the lens a little so the corona clears the HUD band
+-        if (ys + ry > C.sunTop) fovSunT = w * Math.min(r.fov + C.sunFovMax, THREE.MathUtils.radToDeg(2 * Math.atan(tv * (ys + ry) / C.sunTop)));
++        // hero box (NDC), so the corona never sits on the knight
++        const hw = Math.atan(0.5 / hd) / th + 0.03, hTop = Math.tan(eHead - Pv) / tv + 0.04;
++        const best = sunSolve(xs, ys, rx, ry, th, tv, sx, hw, hTop, pitchRoom);
++        Object.assign(lastSun, { xs, ys, rx, ry, th, sx, hw, hTop });
++        sunYawT = w * best.yaw * (1 - (thr.boss ? 1 : 0.3) * cw); // (the encounter solve owns the azimuth)
++        sunPitchT = w * best.pitch;
++        // no placement clears everything (tight close-up): widen the lens a little (capped)
++        if (!best.ok) fovSunT = w * (r.fov + C.sunFovMax);
++        // lower the boom while the eclipse cannot be placed (it sits too high), raise it back with slack
++        if (!best.ok && ys + ry > C.sunTopEdge - 0.04) sunLowT = Math.min(1, sunLow + 0.5);
++        else if (best.ok && ys + ry < C.sunTopEdge - 0.14) sunLowT = Math.max(0, sunLow - 0.3);
++        else sunLowT = sunLow;
++        if (r.debug) { r.debug.sok = best.tier; r.debug.hw = +hw.toFixed(2); r.debug.hTop = +hTop.toFixed(2); r.debug.sx = +sx.toFixed(2); r.debug.ry = +ry.toFixed(2); r.debug.syT = +sunYawT.toFixed(2); r.debug.spT = +sunPitchT.toFixed(2); r.debug.nh = hud.length; r.debug.sxy = [+xs.toFixed(2), +ys.toFixed(2)]; r.debug.room = +pitchRoom.toFixed(3); }
+       }
+     }
+     fovFitT = 0;
+-    if (attacker && cw > 0.05) {
+-      V.set(attacker.x - camPos.x, (attacker.y || 0) + 1.0 - camPos.y, attacker.z - camPos.z).applyQuaternion(qInv);
+-      if (V.z < -0.5) {
+-        const ax = V.x / -V.z / th, ay = V.y / -V.z / tv;
+-        // hero takes the third opposite the attacker (hysteresis)
+-        if (ax < sx - 0.2) sideSign = 1; else if (ax > sx + 0.2) sideSign = -1;
+-        const need = Math.max(Math.abs(ax) / C.attackerMargin, Math.abs(ay) / 0.85);
+-        if (need > 1) fovFitT = THREE.MathUtils.radToDeg(2 * Math.atan(tv * need)) * cw;
++    let fitNeed = 0; // > 1: something that must be in frame is not (or too close to the edge)
++    if (thr.on && cw > 0.05) {
++      // hero side comes from the encounter solve (threat in the opposite third)
++      sideSign = encSide;
++      // threat's upper body below the top edge / boss bar
++      V.set(thr.x - camPos.x, thr.y + (thr.boss ? 0 : 0.5) - camPos.y, thr.z - camPos.z).applyQuaternion(qInv);
++      if (V.z < -0.5) fitNeed = Math.max(fitNeed, (V.y / -V.z / tv) / (thr.boss ? bossBarY() - 0.1 : 0.8));
++    }
++    if (r.debug) r.debug.fx = r.debug.fy = 0;
++    if (thr.boss && bossOk && cw > 0.05) {
++      // the whole boss (wings, halo: bounds of bones / rigid parts) inside the frame, below the boss bar
++      const barY = bossBarY() - 0.06;
++      for (let i = 0; i < bossPtN; i++) {
++        V.copy(bossPts[i]).sub(camPos).applyQuaternion(qInv);
++        if (V.z > -0.5) continue;
++        const bx = V.x / -V.z / th, by = (V.y + 0.6) / -V.z / tv;
++        fitNeed = Math.max(fitNeed, (Math.abs(bx) + 0.1) / 0.94, by / barY);
++        if (r.debug) { r.debug.fx = Math.max(r.debug.fx || 0, +((Math.abs(bx) + 0.1) / 0.94).toFixed(2)); r.debug.fy = Math.max(r.debug.fy || 0, +(by / barY).toFixed(2)); }
++      }
++      if (fitNeed > 1) fovFitT = THREE.MathUtils.radToDeg(2 * Math.atan(tv * fitNeed)) * cw;
++    } else if (attacker && cw > 0.05) {
++      // every live attacker in range (not only the nearest) stays inside the frame: widen a little, then
++      // pull the boom back
++      for (const e of foes) {
++        if (!e.alive || e.state === 'dying' || e.state === 'none') continue;
++        if (Math.hypot(e.x - p.x, e.z - p.z) > C.encFitRange) continue;
++        for (const hy of [0.2, 1.7]) {
++          V.set(e.x - camPos.x, (e.y || 0) + hy - camPos.y, e.z - camPos.z).applyQuaternion(qInv);
++          if (V.z > -0.6) continue; // beside/behind the lens: cannot be framed by widening
++          const ax = V.x / -V.z / th, ay = V.y / -V.z / tv;
++          const need = Math.max((Math.abs(ax) + 0.08) / C.attackerMargin, ay / 0.8, -ay / 0.95);
++          if (need < 1.5 || cw < 0.5) fitNeed = Math.max(fitNeed, need); // (far off to the side: the encounter swing handles it)
++        }
++      }
++      if (fitNeed > 1) fovFitT = THREE.MathUtils.radToDeg(2 * Math.atan(tv * fitNeed)) * cw;
++    } else if (cw < 0.05) {
++      // exploring: the hero holds the third opposite the eclipse (left third by default)
++      if (sunW > 0.5 && frameW < 0.3) {
++        if (sideSign < 0 && lastSun.xs < sx + 0.05 && lastSun.xs < -0.2) sideSign = 1;
++        else if (sideSign > 0 && lastSun.xs > sx - 0.05 && lastSun.xs > 0.2) sideSign = -1;
++      } else if (sunW < 0.2) sideSign = -1;
++    }
++    // boss framing (setFraming): the whole boss (wingspan, halo) inside the frame and below the boss bar
++    fitYawT = 0;
++    if (frameW > 0.15 && bossOk && !thr.boss) {
++      let x0 = 9, x1 = -9, y1 = -9;
++      for (const c of bossCorners) {
++        V.copy(c).sub(camPos).applyQuaternion(qInv);
++        if (V.z > -0.5) { x0 = -9; x1 = 9; continue; }
++        const bx = V.x / -V.z / th, by = V.y / -V.z / tv;
++        x0 = Math.min(x0, bx); x1 = Math.max(x1, bx); y1 = Math.max(y1, by);
+       }
+-    } else if (cw < 0.05) sideSign = -1;
++      const barY = bossBarY();
++      fitNeed = Math.max(fitNeed, (x1 - x0) / (2 * 0.9), (y1 + 0.06) / barY > 1 && bossPitchStuck ? (y1 + 0.06) / barY : 0);
++      // centre the wingspan (visual yaw), a little right of centre since the hero holds the left third
++      const cx = 0.5 * (x0 + x1);
++      fitYawT = clamp(fitYaw + Math.atan(0.06 * th) - Math.atan(cx * th), -0.35, 0.35) * frameW;
++      bossTopE = bossTopElev();
++    } else bossTopE = null;
++    if (r.debug) { r.debug.enc = [thr.on, thr.boss, +thr.d.toFixed(1), encSide, +wrap(encA - orb).toFixed(2), +encDist.toFixed(1), +fitNeed.toFixed(2)]; r.debug.frW = +frameW.toFixed(2); r.debug.bOk = bossOk; r.debug.fitK = +fitK.toFixed(2); r.debug.fitY = +fitYaw.toFixed(2); r.debug.hasB = !!boss; }
++    const fitMax = frameW > 0.3 && !thr.boss ? 1.7 : cw > 0.5 ? (thr.boss ? C.encBossFitMax : C.encFitMax) : 1.45;
++    // the boss cannot be fitted at the widest boom: hero and boss move in toward the centre
++    encCrowd = clamp(encCrowd + dt * (thr.boss && fitK > fitMax - 0.05 && fitNeed > 1.05 ? 0.8 : -0.4), 0, 1);
++    fitKT = fitNeed > 1.0 ? Math.min(fitMax, fitK + 0.3) : fitNeed < 0.85 ? Math.max(1, fitK - 0.15) : fitK;
+     snapState = false; if (snapFrames > 0) snapFrames--;
+     if (sh > 0) {
+       camera.rotateY(n1 * 0.035 * sh);
+@@ -637,14 +1094,14 @@ export function createFollowCam(ctx, { input, target, world }) {
+   r.setOrbit = (yaw, pitch, snap = true) => {
+     if (typeof yaw === 'number') yawGoal = yaw;
+     if (typeof pitch === 'number') pitchGoal = clamp(pitch, C.pitchMin, C.pitchMax);
+-    r.yaw = yawGoal; latched = false; noLookT = 0; moveT = 0; followW = 0; followSide = 0;
++    r.yaw = yawGoal; latched = false; noLookT = C.encLookPause + 0.01; moveT = 0; encSwitchT = 0; encRate = 0; followW = 0; followSide = 0; followRate = 0; revT = 0;
+     if (snap) {
+       orb = yawGoal; r.pitch = pitchGoal; yawSt.v = pitchSt.v = 0;
+       sunYaw = sunPitch = sunYawT = sunPitchT = 0; sunYawSt.v = sunPitchSt.v = 0; avoidYaw = avoidYawT = 0; avoidSt.v = 0;
+       snapPivot();
+       r.dist = lerp(L.dist, L.distRun, speedNorm()); distSt.v = 0;
+       r.fov = lerp(L.fov, L.fovRun, speedNorm()); fovSt.v = 0;
+-      fovNow = r.fov; fovNowSt.v = 0; fovFitT = 0; snapState = true; snapFrames = 12;
++      fovNow = r.fov; fovNowSt.v = 0; fovV.v = 0; fovFitT = 0; snapState = true; snapFrames = 12;
+       collDist = Infinity; latNow = 0; latSt.v = 0; prevBase.set(NaN, 0, 0); camVelX = camVelZ = 0; shoulderNow = C.shoulder; shoSt.v = 0;
+     }
+   };
