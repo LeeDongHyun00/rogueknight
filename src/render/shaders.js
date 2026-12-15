@@ -287,8 +287,10 @@ void main() {
 #endif
 #if SCENE_INTEGRATION
   {
-    // hero mask: the knight's materials write alpha 0 into the scene target (see heroLight.js)
-    float hero = 1.0 - clamp(texture2D(tScene, vUv).a, 0.0, 1.0);
+    // grade mask in the scene target alpha (see gradeMask.js): 1 graded, 0.5 exempt (boss), 0 hero
+    float ga = clamp(texture2D(tScene, vUv).a, 0.0, 1.0);
+    float hero = clamp(1.0 - 2.0 * ga, 0.0, 1.0);
+    float exempt = clamp(2.0 - 2.0 * ga, 0.0, 1.0);
     float sd = texture2D(tDepth, vUv).r;
     float sky = step(0.99999, sd);
     float dist = viewDist(sd, cameraNear, cameraFar);
@@ -309,29 +311,29 @@ void main() {
       float blob = max(1.0 - smoothstep(0.1 * c.w, c.w, de), 0.8 * (1.0 - smoothstep(0.2 * c.w, 0.9 * c.w, length(dxz)))) * vert;
       cs *= 1.0 - contactStrength * blob;
     }
-    col *= mix(cs, 1.0, hero * 0.85 + sky);
+    col *= mix(cs, 1.0, min(exempt * 0.85 + sky, 1.0));
     // field grade: hot orange/gold surfaces (the barley wall) are desaturated and their mid values
     // compressed, while bright sheen (blades facing the corona) is kept. Crimson, steel, stone, sky
     // and the knight are untouched, so the hero becomes the high-contrast subject.
     float mx = max(col.r, max(col.g, col.b)), mn = min(col.r, min(col.g, col.b));
     float sat = (mx - mn) / max(mx, 1e-4);
     float orange = smoothstep(0.12, 0.45, (col.g - col.b) / max(mx, 1e-4)) * smoothstep(0.3, 0.6, (col.r - col.b) / max(mx, 1e-4));
-    float w = (1.0 - hero) * (1.0 - sky) * orange * smoothstep(0.25, 0.6, sat);
+    float w = (1.0 - exempt) * (1.0 - sky) * orange * smoothstep(0.25, 0.6, sat);
     float L = luma(col);
     col = mix(col, vec3(L), fieldDesat * w);
     float keep = smoothstep(fieldHi * 0.6, fieldHi * 1.6, L);
     col *= mix(1.0, fieldDarken, w * (1.0 - keep));
     // depth haze: mid-ground props and field recede into a cool slate haze
-    float hz = hazeAmount * smoothstep(hazeRange.x, hazeRange.y, dist) * (1.0 - sky) * (1.0 - hero);
+    float hz = hazeAmount * smoothstep(hazeRange.x, hazeRange.y, dist) * (1.0 - sky) * (1.0 - exempt);
     col = mix(col, hazeColor * max(luma(col), 0.25 * luma(hazeColor) + 0.02) / max(luma(hazeColor), 1e-4), hz * 0.5);
     col = mix(col, hazeColor, hz * 0.5);
     // night: whatever the corona / lanterns do not light sinks toward deep shadow
-    col *= mix(1.0, mix(nightDarken, 1.0, smoothstep(0.0, nightKnee, luma(col))), (1.0 - hero) * (1.0 - sky));
+    col *= mix(1.0, mix(nightDarken, 1.0, smoothstep(0.0, nightKnee, luma(col))), (1.0 - exempt) * (1.0 - sky));
     col *= 1.0 + heroLift * hero;
   }
 #endif
 #if DEBUG_VIEW == 4
-  gl_FragColor = vec4(vec3(1.0 - clamp(texture2D(tScene, vUv).a, 0.0, 1.0)), 1.0); return;
+  gl_FragColor = vec4(vec3(1.0 - clamp(texture2D(tScene, vUv).a, 0.0, 1.0)), 1.0); return;  // white hero, grey exempt
 #elif DEBUG_VIEW == 5
   gl_FragColor = vec4(vec3(luma(col) / 4.0), 1.0); return;
 #endif

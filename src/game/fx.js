@@ -241,14 +241,24 @@ export function createDecals(ctx, max = 48) {
           float a = ring * (0.25 + 0.75 * filled) + smoothstep(1.0, 0.0, d) * 0.06 * (0.4 + prog);
           o = vec4(vC * a * alpha, 0.0);
         } else if (kind < 3.5) {
-          float edge = exp(-pow((d - (1.0 - th)) / th, 2.0) * 1.5);
-          float front = exp(-pow((d - prog) / 0.035, 2.0)) * step(0.02, prog);
-          float fill = step(d, prog) * 0.22;
-          float pulse = 0.85 + 0.15 * sin(uTime * 18.0);
-          float a = (edge * 0.55 + front * 0.45 + fill + 0.035) * alpha * pulse;
+          // soft telegraph that sits in the trampled straw: a feathered rim, a soft advancing front
+          // and a faint fill broken into straw-like streaks (no hard-edged slab)
+          vec2 sp = vW * vec2(7.0, 1.6);
+          vec2 si = floor(sp), sf = fract(sp); sf = sf * sf * (3.0 - 2.0 * sf);
+          float h00 = fract(sin(dot(si, vec2(12.99, 78.23))) * 43758.5), h10 = fract(sin(dot(si + vec2(1.0, 0.0), vec2(12.99, 78.23))) * 43758.5);
+          float h01 = fract(sin(dot(si + vec2(0.0, 1.0), vec2(12.99, 78.23))) * 43758.5), h11 = fract(sin(dot(si + vec2(1.0), vec2(12.99, 78.23))) * 43758.5);
+          float straw = mix(mix(h00, h10, sf.x), mix(h01, h11, sf.x), sf.y);
+          float grain = 0.35 + 0.65 * straw;
+          float edge = exp(-pow((d - (1.0 - th * 1.5)) / (th * 1.6), 2.0)) * smoothstep(1.0, 0.86, d);
+          float front = exp(-pow((d - prog) / 0.09, 2.0)) * smoothstep(0.02, 0.12, prog);
+          float fill = smoothstep(prog + 0.12, prog - 0.2, d) * (0.05 + 0.1 * d);
+          float pulse = 0.88 + 0.12 * sin(uTime * 18.0);
+          float soft = grain * alpha * pulse * smoothstep(1.0, 0.8, d * 0.9 + 0.1 * straw);
+          float glow = (edge * 0.5 + front * 0.35) * soft;           // emissive only at the rim and the front
+          float a = (edge * 0.3 + front * 0.2 + fill * 1.6) * soft;  // the fill just darkens the straw
           // the depth bias would draw the disc over the knight's legs: cut a soft hole around his feet
           if (uHole.z > 0.0) a *= mix(0.12, 1.0, smoothstep(uHole.z * 0.6, uHole.z, length(vW - uHole.xy)));
-          o = vec4(vC * a * 0.85, a * 0.5);
+          o = vec4(vC * glow * 0.42 + vec3(0.05, 0.0, 0.0) * a, a * 0.45);
         } else {
           float r = 1.0 - th;
           float a = exp(-pow((d - r) / th, 2.0) * 2.5);

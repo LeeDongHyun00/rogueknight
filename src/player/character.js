@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-const URL = '/assets/knight.glb';
+const URL = `${import.meta.env?.BASE_URL || '/'}assets/knight.glb`;
 // Authored in-place speeds (m/s) of the locomotion clips (see build_knight.py: WALK / RUN gaits).
 const AUTHORED = { Walk: 1.7, Run: 5.5 };
 const FIXED_H = 1 / 120; // spring-bone substep

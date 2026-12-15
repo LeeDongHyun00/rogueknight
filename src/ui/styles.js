@@ -111,26 +111,30 @@ export const CSS = `
 .rk-prompt small{display:block;font-size:11px;color:rgba(var(--goldL),.9);margin-top:3px;letter-spacing:.05em}
 .rk-prompt.locked{box-shadow:inset 0 0 0 1px rgba(var(--gold),.35),0 4px 16px rgba(0,0,0,.55)}
 
-.rk-toast{position:absolute;left:50%;top:24%;transform:translate(-50%,0);text-align:center;transition:opacity .6s ease,transform .6s ease;white-space:nowrap}
+.rk-toast{position:absolute;left:50%;top:24%;transform:translate(-50%,0);text-align:center;transition:opacity .6s ease,transform .6s ease;white-space:nowrap;
+  padding:12px 60px 10px;background:radial-gradient(ellipse 50% 50% at 50% 50%,rgba(8,5,8,.66),rgba(8,5,8,.42) 58%,rgba(8,5,8,0) 100%)}
 .rk-toast .ko{font-size:clamp(20px,3.6vmin,34px);font-weight:700;letter-spacing:.34em;color:#f7e9c4;text-shadow:0 2px 6px #000,0 0 24px rgba(var(--gold),.45)}
 .rk-toast .en{display:block;margin-top:6px;font-size:clamp(13px,2vmin,18px);color:rgba(var(--goldL),.92);text-shadow:0 1px 3px #000,0 0 10px rgba(0,0,0,.6)}
 .rk-toast.low{top:auto;bottom:calc(var(--sb) + 33%);padding:14px 48px;background:radial-gradient(ellipse at 50% 50%,rgba(7,5,9,.6),rgba(7,5,9,.25) 60%,rgba(7,5,9,0) 74%)}
 .rk-toast .rule{width:min(40vw,320px);height:1px;margin:10px auto 0;background:linear-gradient(90deg,transparent,rgba(var(--goldL),.8),transparent)}
 
-.rk-call{position:absolute;left:50%;top:27%;transform:translate(-50%,-50%);text-align:center;opacity:0;pointer-events:none;white-space:nowrap}
+.rk-call{position:absolute;left:50%;top:27%;transform:translate(-50%,-50%);text-align:center;opacity:0;pointer-events:none;white-space:nowrap;
+  padding:12px 64px 14px;background:radial-gradient(ellipse 50% 50% at 50% 50%,rgba(8,5,8,.72),rgba(8,5,8,.5) 55%,rgba(8,5,8,0) 100%)}
 .rk-call .ko{display:block;font-size:calc(30px * var(--hz));font-weight:700;letter-spacing:.42em;padding-left:.42em;color:#f6edd2;
   text-shadow:0 2px 4px #000,0 0 18px rgba(var(--gold),.7)}
 .rk-call .en{display:block;margin-top:4px;font-size:calc(12px * var(--hz));letter-spacing:.3em;text-transform:uppercase;color:rgba(var(--goldL),.9);text-shadow:0 1px 3px #000}
 .rk-call.jade .ko{color:#dffff2;text-shadow:0 2px 4px #000,0 0 18px rgba(70,255,190,.75),0 0 40px rgba(40,200,150,.4)}
 .rk-call.jade .en{color:rgba(170,255,220,.9)}
-.rk-dmg{position:absolute;left:0;top:0;font:700 calc(24px * var(--hz))/1 "RK Garamond",serif;color:#fff6e6;letter-spacing:.02em;
-  -webkit-text-stroke:1.1px rgba(16,6,3,.95);paint-order:stroke fill;text-shadow:0 2px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.55);will-change:transform,opacity;white-space:nowrap}
-.rk-dmg.crit{font-size:calc(34px * var(--hz));color:#ffd36a;-webkit-text-stroke:1.4px rgba(50,14,3,.95);
-  text-shadow:0 2px 3px #000,0 0 14px rgba(255,150,40,.85),0 0 30px rgba(255,90,20,.45)}
+.rk-dmg{position:absolute;left:0;top:0;font:700 calc(28px * var(--hz))/1 "RK Garamond",serif;color:#ffe9c2;letter-spacing:.01em;
+  -webkit-text-stroke:3.6px rgba(26,8,2,.96);paint-order:stroke fill;
+  text-shadow:0 2px 2px rgba(0,0,0,.95),0 0 6px rgba(20,6,0,.9),0 0 16px rgba(255,140,50,.35);will-change:transform,opacity;white-space:nowrap}
+.rk-dmg.crit{font-size:calc(38px * var(--hz));color:#ffd469;-webkit-text-stroke:4px rgba(50,14,3,.97);
+  text-shadow:0 2px 2px #000,0 0 8px rgba(30,8,0,.9),0 0 18px rgba(255,150,40,.8),0 0 34px rgba(255,90,20,.45)}
 .rk-dmg.crit::before{content:"";position:absolute;left:50%;top:50%;width:150%;height:2px;transform:translate(-50%,-50%) rotate(-12deg);
   background:linear-gradient(90deg,transparent,rgba(255,220,140,.95),transparent);z-index:-1}
-.rk-dmg.heavy{font-size:calc(29px * var(--hz));color:#ffc27a;-webkit-text-stroke:1.3px rgba(40,10,2,.95);text-shadow:0 2px 3px #000,0 0 12px rgba(255,120,40,.6)}
-.rk-dmg.dot{font-size:calc(14px * var(--hz));color:#ffad7a;-webkit-text-stroke:0}
+.rk-dmg.heavy{font-size:calc(34px * var(--hz));color:#ffbe6e;-webkit-text-stroke:4px rgba(40,10,2,.97);
+  text-shadow:0 2px 2px #000,0 0 8px rgba(30,8,0,.9),0 0 16px rgba(255,120,40,.65)}
+.rk-dmg.dot{font-size:calc(16px * var(--hz));color:#ffb07a;-webkit-text-stroke:2.4px rgba(26,8,2,.9)}
 
 .rk-vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(120,8,8,.65) 100%);opacity:0;will-change:opacity}
 .rk-flash{position:absolute;inset:0;background:#fff4dc;opacity:0;will-change:opacity;mix-blend-mode:screen}

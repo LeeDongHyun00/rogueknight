@@ -4,7 +4,8 @@ import { prep, merge } from './geom.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, vnoise } from './noise.js';
 import { GLSL_ATMOS } from './atmosphere.js';
-import { PATH_Z0, PATH_Z1, PATH_HALF, pathX, PLAZA, TERRACE, BOUNDS, SPAWN } from './config.js';
+import { PATH_Z0, PATH_Z1, PATH_HALF, pathX, PLAZA, TERRACE, BOUNDS, SPAWN, SITES } from './config.js';
+import { inCompound } from './compound.js';
 
 // ------------------------------------------------------------------ path flagstones
 export function createPath(ctx, { heightAt, terrainHeight, mats }) {
@@ -153,7 +154,7 @@ export function createRocks(ctx, { heightAt, maskAt, mats, colliders }) {
   // field / path-side rocks
   for (let i = 0; i < 70; i++) {
     const x = (rand() - 0.5) * 220, z = -100 + rand() * 210;
-    if (!pathClear(x, z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6) continue;
+    if (!pathClear(x, z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6 || inCompound([SITES.hallA, SITES.hallB], x, z, 2)) continue;
     let s = 0.35 + Math.pow(rand(), 2.5) * 1.6;
     // inside the play bounds only knee-low stones (step-over, no collider): an irregular boulder can't be
     // matched to 2 cm by a circle/box, so the big ones live outside the playable area
@@ -282,7 +283,7 @@ function pineVariant(rand, seed, detail = 1) {
       const big = k < 2;
       const sp = big ? 0.45 : 1.05;
       const cx = f.c.x + (rand() - 0.5) * f.r * sp, cy = f.c.y + (rand() - 0.5) * f.r * (big ? 0.2 : 0.55), cz = f.c.z + (rand() - 0.5) * f.r * sp;
-      const w = f.r * (big ? 1.7 + rand() * 0.5 : 0.8 + rand() * 0.6), h = w * (0.5 + rand() * 0.2);
+      const w = f.r * (big ? 1.8 + rand() * 0.5 : 0.85 + rand() * 0.6), h = w * (0.38 + rand() * 0.14);
       const rot = (rand() - 0.5) * 0.25;
       const vu = rand() < 0.5 ? 0 : 0.5;
       const tint = 0.8 + rand() * 0.35;
@@ -327,7 +328,7 @@ export function needleTexture(rand) {
   for (let v = 0; v < 2; v++) {
     const ox = v * 256;
     const blobs = [];
-    for (let i = 0; i < 6; i++) blobs.push([ox + 128 + (rand() - 0.5) * 120, 128 + (rand() - 0.5) * 50 - 10, 40 + rand() * 45, 26 + rand() * 22]);
+    for (let i = 0; i < 7; i++) blobs.push([ox + 128 + (rand() - 0.5) * 130, 128 + (rand() - 0.5) * 40 - 6, 40 + rand() * 48, 15 + rand() * 14]); // flat, layered needle tiers
     const inside = (x, y) => blobs.some(([bx, by, rx, ry]) => ((x - bx) / rx) ** 2 + ((y - by) / ry) ** 2 < 1);
     g.lineCap = 'round';
     for (let i = 0; i < 2600; i++) {
@@ -387,7 +388,7 @@ gl_Position = projectionMatrix * mvPosition;`);
 export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
   const { scene, rand } = ctx;
   // framing pines near the precinct and along the field edges (detailed, cast shadows)
-  const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-20, -28, 0.9]].map(([x, z, s]) => ({ x, z, s }));
+  const near = [[-22, -50, 1.1], [19, -47, 0.95], [-31, -96, 1.25], [33, -88, 1.15], [-12, -118, 1.3], [14, -121, 1.2], [-39, 4, 1.0], [-46, 40, 1.15], [41, -20, 1.05], [52, 26, 1.2], [-8, -132, 1.25], [28, -125, 1.1], [-30, 52, 1.0], [-13, -31, 0.9]].map(([x, z, s]) => ({ x, z, s }));
   // hills: groves receding into fog (low detail, no shadow casting)
   const far = [];
   const nHill = ctx.quality.tier === 'high' ? 140 : ctx.quality.tier === 'med' ? 50 : 30;
