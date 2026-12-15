@@ -118,10 +118,9 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 | --- | --- |
 | Triangles | 51.5k |
 | Materials | 5 |
-<<<<<<< HEAD
-| Textures | 7 (largest 1024²) |
-| Actions | 12 |
-| GLB size | about 6.9 MB |
+| Textures | 15 embedded WEBP (largest 2048²) |
+| Actions | 14 |
+| GLB size | about 4.9 MB (meshopt + quantized) |
 
 # Boss source: 일식의 수호자 (Guardian of the Eclipse)
 
@@ -203,8 +202,3 @@ To edit: change a low-poly part or the script, then re-run both stages. To hand-
 | Textures | 15 WEBP: 2048² for armor and gold (all maps) and the feather normal; 1024² for cloth and the feather colour/ORM |
 | Actions | 8: Idle, Descend, Slam, Sweep, WingVolley, Nova, Stagger, Death |
 | GLB size | 5.5 MB, meshopt + quantized |
-=======
-| Textures | 15 embedded WEBP (largest 2048²) |
-| Actions | 14 |
-| GLB size | about 4.9 MB (meshopt + quantized) |
->>>>>>> e0ff55e
