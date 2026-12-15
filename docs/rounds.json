@@ -446,6 +446,14 @@
    "smoke": "58/58",
    "accepted": false,
    "gap": "Candidate crushes foreground barley/legs into near-black (≈16% near-black px vs 9%) and dulls the field; critic preferred the brighter best in 17/17 decided pairs. Underlying gap vs target persists: eclipse does not light characters (no corona rim/edge light, armor lacks sky/corona reflections, no lit height fog/haze for depth); falloff away from sun should come from direction-aware shading and haze, not global darkening. Secondary: blocky far treeline cards, plaid cape texture moire at mid distance, chromatic fringing on grass edges."
+  },
+  {
+   "id": "R40",
+   "track": "BOSS",
+   "candidate": "BOSS r10 (1a9a6fd)",
+   "against": "main 6ad5c8b",
+   "verdict": "cancelled before judging: user stopped v1 boss work and ordered a full v2 redesign (docs/BOSS_V2.md)",
+   "accepted": false
   }
  ],
  "open": [
@@ -454,5 +462,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "Rejected RENDER r8 (0-17-7). RENDER r9: corona rim/backlight + armor env reflection + lit height fog without crushing foreground. Queue: combined main check, MOVE r5, CHAR r6, GAME r8, BOSS r10, ENV r7 verification."
+ "next": "BOSS v2 clay gate: 3 design mockups (A sealed armor, B magpie hierophant, C plated chimera), blind ranked. RENDER r9 building. Queue: MOVE r5, CHAR r6, GAME r8, ENV r7 verification."
 }
