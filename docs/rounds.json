@@ -497,6 +497,14 @@
    "perf": "high 140 calls / 1.63M; med 118 / 596k (builder)",
    "accepted": true,
    "gap": "Still a flat barley plane jumping straight to a thin horizon band: needs real mid-ground architecture at 20-60 m (outbuildings with lattice doors and tile geometry, walls, pines, rocks) with distance/height fog stepping each layer back; far forest/mountain cards are stair-stepped slabs; boss plaza still a bare dark disc with no framing hall. Secondary: crushed blacks under barley/paths; halls read as dark boxes at gameplay distance; bright white sliver on top of the right-hand wall (light leak/unshadowed edge)."
+  },
+  {
+   "id": "G1",
+   "track": "BOSS v2 clay",
+   "candidate": "A faithful (9a0e3be), B ceremonial (19c3fee), C creature (4b1dc9f), v1 anchor in full-body views",
+   "verdict": "blind clay ranking (shuffled labels per view): B > A > C > v1 (medium). B won close-ups 04/05/06/07 (craft: real edge thickness, laced lamellar, Korean relief, damaged varied feathers); A won 01/02/08/09 (concept silhouette, death read) but fails close-ups (sphere-and-cone head, tube fingers, slab feathers, faceted knot); C: comb-like repeated feathers, pillar neck; v1: toy-like gear golem, off-brief.",
+   "accepted": "B leads; A kept as runner-up (close)",
+   "gap": "B: tail is a short crumpled pile instead of a long sweeping magpie tail (10-12 graduated rectrices, 1.5-2x body length); torso reads as stocky samurai (boxy lamellar, wide stance) instead of slender deity; stiff board-like robe without gravity folds, crimson sashes missing; halo a solid disc fused to the rim instead of a thin separate ring in front of a set-back black disc; death magpie on a stalk-like trail. A: close-up construction (head, hands, feather vanes, knots)."
   }
  ],
  "open": [
@@ -505,5 +513,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "ENV r8 (mid-ground 20-60 m, layered far silhouettes, arena framing hall, wall-top sliver). BOSS v2 clay gate building. MOVE r6, CHAR r7 building. Queue: RENDER r9, GAME r9 verification."
+ "next": "BOSS v2 G1 round 2: B2 (tail, slimmer deity torso, robe drape + sashes, ring halo) and A2 (close-up construction) then head-to-head clay A/B under identical cameras. MOVE r6, CHAR r7, ENV r8 building. Queue: GAME r9, RENDER r9 verification."
 }
