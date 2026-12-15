@@ -308,6 +308,48 @@
    "smoke": "47/47",
    "accepted": false,
    "gap": "REJECTED on functional regression despite 12-7: skinning/pose parity broken — in Nova the left wing hangs to the ground and one forearm drops; death_kneel wing splits into 3 clusters on a bare glowing bone; slam_hit wing crumples with open tube end; nova_gather wing collapses to a rod (lead-verified vs main at same frames). Wins: engraved wing feathers, smooth fingers/helm (faceting fixed), riveted bands. Largest gap (for r9): body plates read as smooth rubbery muscle-suit; need thick beveled shells with raised gold edge lips, breastplate ridge, backplate, rivets at joins."
+  },
+  {
+   "id": "R27",
+   "track": "RENDER",
+   "candidate": "RENDER r6 (abf906d): grade mask (gradeMask.js) exempting hero/boss gold from the shadow grade, specular calm-down, rim restricted",
+   "against": "main cb08e44",
+   "verdict": "blind pairs: candidate 19, best 0, tie 0 (medium)",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Knight materials: cape reads as red plaid with decal emblem (should be crimson wool + gold embroidery hems), armor is flat plastic defined only by dotted specular speckles (needs lacquer roughness/normal + gold trim, specular AA), plume is a smeared alpha blob. Secondary: boss gold flat-yellow vs muddy bronze; barley edge/shadow stair-stepping; white rim halo on enemies; cute cat-eared enemies; pastel slash trail. Red flags: hard quad lantern light column; eclipse warps to ellipse in run_strip; eclipse behind HP bar in combat."
+  },
+  {
+   "id": "R28",
+   "track": "MOVE",
+   "candidate": "MOVE r3 (b659096): composition rule (left third, low boom, horizon ~56%), eclipse safe area, combat framing, auto-follow with control latch, swing-around occlusion; finisher input",
+   "against": "main cb08e44",
+   "verdict": "blind pairs: candidate 14, best 3, tie 2 (medium)",
+   "smoke": "47/47",
+   "accepted": true,
+   "gap": "Camera too low/directly behind: knight looks waist-deep in barley, legs never read. Wants raised boom, slight down-pitch, 15-25 deg three-quarter offset. Losses: lantern_lit (eclipse under HUD), stop_strip (snap after lantern avoidance), turn_strip (wide swing). Red flags: oval eclipse in run, hero feet cropped in a boss shot."
+  },
+  {
+   "id": "R29",
+   "track": "ENV",
+   "candidate": "ENV r4 (d91288f): compound.js (hall with lit lattice + wing), box colliders for all solids, trample rework",
+   "against": "main cb08e44",
+   "verdict": "blind pairs: candidate 13, best 6, tie 0 (medium)",
+   "smoke": "47/47",
+   "collision": "118/118 colliders within 2cm (100%), 0 ghosts, 0 phantoms (lead re-measured)",
+   "accepted": true,
+   "gap": "World still one flat barley plane + one hall at frame edge; no built midground. Build Korean compound along path (tile-capped walls, gate, 2-3 halls on platforms with upswept eaves + dancheong, lit lattice), foreground framing, fog-separated far rooflines. Secondary: hall reads Japanese; eclipse distorts to oval off-centre; lantern hard light quad; combat trample reads as black pit (lead-verified: dark patch, not a functional regression); mid barley flat band; lollipop trees."
+  },
+  {
+   "id": "R30",
+   "track": "CHAR",
+   "candidate": "CHAR r4 (7b2fbb4): foot IK/planting, hold pose on dt=0, cloth chain reset, Finisher clip, plume strands, hood/ruff mantle, 49k tris, glb ~5.2MB",
+   "against": "main cb08e44 (CHAR r3), 1280x720 x19 + 1920x1080 hero front/back",
+   "verdict": "blind pairs: candidate 7, best 12, tie 2 (low)",
+   "smoke": "47/47",
+   "animQA": "foot sliding PASS (max 1.48cm dodge, <=0.22 elsewhere; main fails up to 104cm), ground contact PASS, secondary PASS, popping FAIL (4.2% bone-frames over, 116 events; dodge skirt/legs 18%, combo weapon_tip jitter up to 37cm, turn180 10%)",
+   "accepted": false,
+   "gap": "REJECTED: lost visual A/B. Shoulder mantle reads as a fuzzy knitted ruff (best has draped hood folds); plume sprays white alpha specks over cape and changes shape between frames. Candidate wins: no duplicate sword (lead-verified: main shows a 2nd blade in combat/combat_heavy), fuller plume in HD back, cleaner turn. Largest gap (both): cape is a flat stiff sheet with tartan/plaid albedo; needs deep crimson wool, gold embroidered hem, raised emblem, edge thickness, modelled folds. Red flags: main duplicate sword (functional, CHAR must fix); orange slab at cape hem in combat (likely GAME fire decal); candidate cape not visible in one combat_heavy frame."
   }
  ],
  "open": [
@@ -316,7 +358,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": [
-  "Phase-3 user spec: attack secondary motion, hi→lo baked PBR glb (knight+boss), no faceting @1080p, no pop/foot slide, 창살 lattice, collision ≤2cm, eclipse light/dark, combo/dodge/finisher, 1080p60 budgets."
- ]
+ "next": "Combined main dd2005b (GAME r5 + RENDER r6 + MOVE r3 + ENV r4) verified: smoke 58/58, collision QA 118/118 within 2cm (100%), 0 ghosts, 0 phantoms. Pending: CHAR r4 blind judging (R30), GAME r6, BOSS r9, RENDER r7, MOVE r4, ENV r5."
 }
