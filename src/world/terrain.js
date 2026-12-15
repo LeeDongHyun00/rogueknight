@@ -287,11 +287,33 @@ vec3 groundColor(vec3 wp, vec3 wn){
     vec2 cell = floor(q); vec2 f = fract(q);
     float s = wHash12(cell + row * 7.1);
     float grout = smoothstep(0.0, 0.035, f.x) * smoothstep(1.0, 0.965, f.x) * smoothstep(0.0, 0.05, f.y) * smoothstep(1.0, 0.95, f.y);
-    vec3 slab = mix(${glslVec3(lin(0x5e5b56))}, ${glslVec3(lin(0x8a867d))}, s) * (0.85 + 0.25 * n3);
-    slab = mix(${glslVec3(lin(0x2a2826))}, slab, grout);
+    vec3 slab = mix(${glslVec3(lin(0x6a665f))}, ${glslVec3(lin(0x9a958a))}, s) * (0.85 + 0.25 * n3);
+    // worn edges: chipped, paler arrises and a dished, darker centre from centuries of feet
+    float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+    slab *= mix(1.12, 0.9, smoothstep(0.04, 0.3, edge));
+    // a hairline crack across about half the slabs
+    float ca = wHash12(cell + 3.7) * 6.2831;
+    vec2 cd = vec2(cos(ca), sin(ca));
+    float crk = abs(dot(f - 0.5 - (wHash12(cell + 9.1) - 0.5) * 0.4, vec2(-cd.y, cd.x)) + 0.03 * sin(dot(f, cd) * 23.0));
+    slab *= 1.0 - 0.55 * (1.0 - smoothstep(0.004, 0.016, crk)) * step(0.5, wHash12(cell + 1.3));
+    // joints: pale ash, with embers smouldering in some of them
+    float joint = 1.0 - grout;
+    vec3 ash = mix(${glslVec3(lin(0x3a3632))}, ${glslVec3(lin(0x8a8580))}, smoothstep(0.3, 0.8, n3));
+    slab = mix(slab, ash, joint);
+    float emb = joint * smoothstep(0.86, 0.96, fract(wHash12(floor(p * 1.3)) + n1 * 0.25)) * (0.55 + 0.45 * sin(uTime * 2.3 + wHash12(floor(p * 3.1)) * 30.0));
+    gCarpetGlow += m.b * emb * vec3(1.6, 0.42, 0.08) * 0.8;
+    // the eclipse corona and the braziers keep the worn stone readable (no black void under the boss)
+    gCarpetGlow += m.b * slab * vec3(0.55, 0.36, 0.22) * 0.16;
     // weathering: moss/dirt at the rim
     slab = mix(slab, dirt * 0.8, smoothstep(0.5, 1.0, n1) * 0.35);
     col = mix(col, slab, m.b);
+    // warm pools of brazier light on the rim paving
+    for (int i = 0; i < 4; i++) {
+      float a = radians(i == 0 ? 62.0 : i == 1 ? -62.0 : i == 2 ? 118.0 : -118.0);
+      vec2 bp = vec2(${PLAZA.x.toFixed(2)}, ${PLAZA.z.toFixed(2)}) + vec2(sin(a), cos(a)) * ${(PLAZA.r + 0.6).toFixed(2)};
+      float bd = length(p - bp);
+      gCarpetGlow += m.b * slab * vec3(1.0, 0.5, 0.2) * pow(max(1.0 - bd / 7.0, 0.0), 2.0) * 1.4;
+    }
   }
   return col;
 }`)

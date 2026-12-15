@@ -3,7 +3,7 @@
 // One instanced stone draw + one instanced glow draw; up to 4 real point lights follow the nearest lit lanterns.
 import * as THREE from 'three';
 import { lathe, prep, merge } from './geom.js';
-import { LANTERN_ZS, LANTERN_OFFSET, PLAZA, SITES, pathX } from './config.js';
+import { LANTERN_OFFSET, PLAZA, SITES, pathX } from './config.js';
 
 export function lanternGeometry(segs = 32) {
   const profile = [
@@ -63,13 +63,19 @@ function windowGeometry() {
 export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
   const { scene, rand } = ctx;
   const spots = [];
-  for (const z of LANTERN_ZS) for (const s of [-1, 1]) spots.push({ x: pathX(z) + s * LANTERN_OFFSET, z, yaw: rand() * 0.2 - 0.1 });
+  // a pair at the path head and two pairs on the plaza approach; the rest are clustered at the buildings
+  for (const z of [23, -25, -36]) for (const s of [-1, 1]) spots.push({ x: pathX(z) + s * LANTERN_OFFSET, z, yaw: rand() * 0.2 - 0.1 });
+  const gx = pathX(SITES.precinct.z), gz = SITES.precinct.z;
+  for (const s of [-1, 1]) spots.push({ x: gx + s * (SITES.precinct.GW + 1.3), z: gz + 2.2, yaw: rand() * 0.2 - 0.1 }); // flanking the gate
+  { const J = SITES.midJeongja; for (const s of [-1, 1]) spots.push({ x: J.x + 6.0, z: J.z + s * 2.9, yaw: Math.PI / 2 }); } // 정자 front
+  for (const s of [-1, 1]) spots.push({ x: -11.6, z: -24 + s * 4.6, yaw: Math.PI / 2 }); // hallL front corners
+  for (const s of [-1, 1]) spots.push({ x: 12.6, z: -30.5 + s * 4.6, yaw: -Math.PI / 2 }); // hallR front corners
   for (const a of [35, -35, 148, -148]) {
     const r = a > 90 || a < -90 ? 19.6 : 19.2;
     const th = (a * Math.PI) / 180;
     spots.push({ x: PLAZA.x + Math.sin(th) * r, z: PLAZA.z + Math.cos(th) * r, yaw: th });
   }
-  const unlit = new Set([3, 6, 9]);
+  const unlit = new Set([3, 11]);
   const geo = lanternGeometry(ctx.quality.tier === 'high' ? 32 : 16);
   const body = new THREE.InstancedMesh(geo, stoneMat, spots.length);
   body.castShadow = true; body.receiveShadow = true;
@@ -110,6 +116,8 @@ export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
   const order = lit.map((p, i) => i);
   return {
     lit, body, glow,
+    // extra warm sources (arena braziers) that the real point lights may also be assigned to
+    addLit(points) { for (const p of points) { order.push(lit.length); lit.push(p); } },
     update(focus, t) {
       if (!focus) return;
       order.sort((a, b) => lit[a].distanceToSquared(focus) - lit[b].distanceToSquared(focus));

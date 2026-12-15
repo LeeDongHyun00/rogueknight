@@ -11,6 +11,7 @@ import { createBarley } from './barley.js';
 import { createLanterns } from './lanterns.js';
 import { createPavilion } from './pavilion.js';
 import { resetBounce, patchArch } from './bounce.js';
+import { createArena } from './arena.js';
 import { createPath, createWalls, createRocks, createPines, needleTexture, makePineCardMaterial, PINE_TIME } from './props.js';
 import { createRidges } from './ridges.js';
 import { createParticles } from './particles.js';
@@ -47,6 +48,7 @@ function makeMaterials() {
   mats.thatch = std({ map: rubbleTexture(), color: 0x9a8662, roughness: 1 });
   // white lime-mortared roof ridges (양성)
   mats.roofRidge = std({ color: 0xcfc8ba, roughness: 0.85 });
+  mats.iron = std({ color: 0x2a2624, roughness: 0.55, metalness: 0.6 });
   mats.ridge.defines = { FOG_SCALE: '0.62' };
   return mats;
 }
@@ -75,6 +77,8 @@ export async function createWorld(ctx) {
     stoneMat: { terrace: mats.terrace, red: mats.red, dancheong: mats.dancheong, tile: mats.tile, soffit: mats.soffit, ridge: mats.roofRidge, rafter: mats.rafter },
   });
   createWalls(sub(4), { heightAt, mats, colliders });
+  const arenaFx = createArena(sub(12), { heightAt, mats, colliders });
+  lanterns.addLit(arenaFx.flames);
   createRocks(sub(5), { heightAt, maskAt, mats, colliders });
   createPines(sub(6), { heightAt, maskAt, mats, colliders });
   const structures = createStructures(sub(7), { heightAt, terrainHeight, mats, colliders, lattice });
@@ -85,7 +89,7 @@ export async function createWorld(ctx) {
   barley.setSunColor(new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity * 0.45));
   terrain.setSunColor(new THREE.Color().copy(lighting.sun.color).multiplyScalar(lighting.sun.intensity));
   // architecture: lamp bounce (sources registered above) + near-camera dither fade; rocks/trees fade only
-  for (const k of ['red', 'dancheong', 'tile', 'soffit', 'rafter', 'terrace', 'rubble', 'wallTile', 'wood', 'plaster', 'roofRidge', 'lantern']) patchArch(mats[k]);
+  for (const k of ['red', 'dancheong', 'tile', 'soffit', 'rafter', 'terrace', 'rubble', 'wallTile', 'wood', 'plaster', 'roofRidge', 'lantern', 'iron']) patchArch(mats[k]);
   for (const k of ['rock', 'bark', 'pine', 'thatch']) patchArch(mats[k], { bounce: false });
   const particles = createParticles(sub(10), { lanternPoints: lanterns.lit });
 
@@ -107,6 +111,7 @@ export async function createWorld(ctx) {
       forest.update(t);
       PINE_TIME.value = t;
       particles.update(t);
+      arenaFx.update(t);
     },
     heightAt,
     colliders,
