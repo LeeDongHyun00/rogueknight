@@ -2918,7 +2918,7 @@ def attack3_fn():
     return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
 
 
-def finisher_fn():
+def finisher_fn(from_sheath=False):
     """Heavy two-handed overhead cleave: settle and gather (anticipation), rise onto the back foot with
     the blade cocked behind the head, a long lunge step and a full-body drop through the cut (hit 0.60 s),
     a held impact with the blade low in front, then a weighty recovery to the low ready."""
@@ -2957,7 +2957,27 @@ def finisher_fn():
         (1.20, lr),
     ]
     K[-1][1]['L_hdl'] = 1.0
-    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
+    if not from_sheath:
+        return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0))
+    # Variant played when the finisher starts with the sword still in the scabbard (out of idle or a roll):
+    # the same cut and the same hit time, but the right hand first draws across the body (as Attack1) and
+    # carries the blade straight up into the overhead cock; the left hand joins on the hilt at the top.
+    K = [
+        (0.00, idle0()),
+        (0.07, pose(base, sp=(4 * D2R, 0, 12 * D2R), hz=0.915, hp=4 * D2R, hyaw=6 * D2R, head_y=-8 * D2R,
+                    R_g=(0.10, -0.20, 1.05), R_b=D(0.3, 0.4, -0.85), R_p=(-0.6, -0.6, -0.4), R_ikw=0.85, R_scab=0.9)),
+        (0.13, pose(base, sp=(5 * D2R, 0, 18 * D2R), hz=0.90, hp=6 * D2R, hyaw=8 * D2R, head_y=-12 * D2R,
+                    head_p=-4 * D2R, R_g=(0.25, -0.11, 1.07), R_b=D(0.24, 0.51, -0.82), R_p=(-0.6, -0.6, -0.4),
+                    R_ikw=1.0, R_scab=1.0)),
+        (0.18, pose(base, sp=(2 * D2R, 0, 10 * D2R), hz=0.91, hp=3 * D2R, hyaw=4 * D2R, head_y=-6 * D2R,
+                    R_g=(0.19, -0.23, 1.27), R_b=D(0.24, 0.51, -0.82), R_p=(-0.6, -0.5, -0.5),
+                    R_ikw=1.0, R_scab=1.0, R_draw=0.25)),
+        (0.26, pose(base, feet_idle(R=(-0.13, -0.06, -6 * D2R, -6 * D2R, 0.05)), sp=(-6 * D2R, 1 * D2R, 0 * D2R),
+                    hz=0.94, hp=-3 * D2R, hyaw=0, head_p=-3 * D2R,
+                    R_g=(0.0, -0.10, 1.62), R_b=D(0.10, 0.70, -0.70), R_p=(-0.8, -0.3, 0.0), R_ikw=1.0,
+                    L_ikw=0.6, L_p=(0.8, -0.3, 0.0))),
+    ] + [k for k in K if k[0] >= 0.34]
+    return keyed(K, lambda P, t: P.__setitem__('wpn', 1.0 if t >= T_DRAW else 0.0))
 
 
 def sheathe_fn():
@@ -3078,6 +3098,7 @@ def combat_specs():
         ('Attack2', ATTACK_T['Attack2'], attack2_fn()),
         ('Attack3', ATTACK_T['Attack3'], attack3_fn()),
         ('Finisher', ATTACK_T['Finisher'], finisher_fn()),
+        ('FinisherDraw', ATTACK_T['Finisher'], finisher_fn(True)),
         ('Dodge', DODGE_T, dodge_fn()),
         ('Hit', HIT_T, hit_fn()),
         ('Die', DIE_T, die_fn()),

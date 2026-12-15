@@ -13,7 +13,7 @@ const AUTHORED = { Walk: 1.7, Run: 5.5 };
 const FIXED_H = 1 / 120; // spring-bone substep
 // Combat timing, mirrored from build_knight.py (ATTACK_HIT, T_DRAW, T_SHEATHED).
 const HIT_TIME = { Attack1: 0.28, Attack2: 0.25, Attack3: 0.36, Finisher: 0.60 };
-const ONE_SHOTS = ['Attack1', 'Attack2', 'Attack3', 'Finisher', 'Dodge', 'Hit', 'Die'];
+const ONE_SHOTS = ['Attack1', 'Attack2', 'Attack3', 'Finisher', 'FinisherDraw', 'Dodge', 'Hit', 'Die'];
 const T_DRAW = 0.13; // Attack1: the hand closes on the hilt and the sword leaves the scabbard
 const T_SHEATHED = 0.48; // Sheathe: the guard reaches the scabbard mouth
 const LINGER = 2.4; // seconds the sword stays drawn after the last attack before it is sheathed
@@ -188,7 +188,7 @@ export async function createCharacter(ctx) {
     noArm[name] = mkAction(new THREE.AnimationClip(name + '_noArmR', c.duration, c.tracks.filter((t) => !armTrack(t))), name !== 'RunStop' && name !== 'RunStopR');
   }
   const clipInfo = {};
-  for (const name of ONE_SHOTS) if (clips[name]) clipInfo[name] = { duration: clips[name].duration, hit: HIT_TIME[name] ?? null };
+  for (const name of ONE_SHOTS) if (clips[name] && name !== 'FinisherDraw') clipInfo[name] = { duration: clips[name].duration, hit: HIT_TIME[name] ?? null };
   const stride = {
     Walk: AUTHORED.Walk * clips.Walk.duration,
     Run: AUTHORED.Run * clips.Run.duration,
@@ -415,6 +415,8 @@ export async function createCharacter(ctx) {
 
   // ---------------------------------------------------------------- one-shots
   function play(name, opts = {}) {
+    // a finisher out of idle / a roll starts with the sword sheathed: play the variant that draws it first
+    if (name === 'Finisher' && !weap.drawn && shotActions.FinisherDraw) name = 'FinisherDraw';
     const pair = shotActions[name];
     if (!pair || (st.dead && name !== 'Die')) return Promise.resolve(false);
     const fade = Math.max(0.01, opts.fade ?? 0.08);
@@ -431,11 +433,11 @@ export async function createCharacter(ctx) {
     const shot = { name, action, t: 0, w: 0, r: 0, fade, outFade: END_FADE, ts, out: false, hold: name === 'Die', done: false, resolve: null };
     const promise = new Promise((resolve) => { shot.resolve = resolve; });
     st.shots.push(shot);
-    if (name.startsWith('Attack') || name === 'Finisher') {
+    if (name.startsWith('Attack') || name.startsWith('Finisher')) {
       weap.linger = 0;
       if (weap.sheathe && weap.drawn) weap.sheathe = null; // interrupt a sheathe that has not finished
       if (!weap.drawn) {
-        if (name === 'Attack1') weap.pendingDraw = shot; // drawn when the hand closes on the hilt
+        if (name === 'Attack1' || name === 'FinisherDraw') weap.pendingDraw = shot; // drawn when the hand closes on the hilt
         else weap.drawn = true; // combo entered mid-way: the clip snaps the sword to the hand
       }
     }
@@ -469,7 +471,7 @@ export async function createCharacter(ctx) {
 
   // Right-arm sword layer: carry pose while drawn, then the sheathing move once the knight is idle again.
   function updateSwordLayer(dt, shotW) {
-    const attacking = st.shots.some((o) => !o.out && o.name.startsWith('Attack'));
+    const attacking = st.shots.some((o) => !o.out && (o.name.startsWith('Attack') || o.name.startsWith('Finisher')));
     if (weap.drawn && !attacking && !st.dead) weap.linger += dt;
     if (weap.drawn && !weap.sheathe && weap.linger > LINGER && shotW < 0.05 && !st.dead) weap.sheathe = { t: 0 };
     let target = weap.drawn ? 1 : 0;
