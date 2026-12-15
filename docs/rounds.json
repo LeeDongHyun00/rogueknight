@@ -475,6 +475,16 @@
    "anim": "(a)(b)(d) pass; (c) popping same as main (QA r2)",
    "accepted": true,
    "gap": "Hero armor and cloth too simple vs the design sheet at 1080p: smooth blocky arms, flat chest plate with painted gold lines, stacked rings instead of layered bevelled lamellar pauldrons; the scarf is an inflated tube and the cape a stiff slab (no hood volume, folds, hem weight). Secondary: the plume is still too large and opaque and hides the helmet from behind; cape barely settles after stops; gold trim looks printed, not raised."
+  },
+  {
+   "id": "R43",
+   "track": "GAME",
+   "candidate": "GAME r8 (dc95d91 on 000f5b9)",
+   "against": "main 000f5b9",
+   "verdict": "blind pairs: candidate 2, best 3, tie 20 (medium)",
+   "smoke": "58/58",
+   "accepted": false,
+   "gap": "Not a win (2-3). Candidate won lantern_lit toast placement and boss_fight damage-number placement; lost combat (a wraith lost its glowing eyes, struck enemy only gets a faint rim), combo_strip and combat_heavy (near-camera wraith hides the hero). Largest gap: wraiths share the hero's crimson/dark-red palette and read as opaque scarecrow cloth figures; move them to cold ink/violet-black with only ember eyes/cracks, add smoky dissolve hems and wisps and a consistent rim; reserve crimson for the player and wind-up telegraphs. Secondary: thin slash arc, small damage numbers with no crit/finisher hierarchy, empty boss bar stays on screen after victory, no hero death pose/desaturation before the defeat panel."
   }
  ],
  "open": [
@@ -483,5 +493,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "CHAR r7: layered plate armor + heavy cloth cape, smaller plume rising from the finial, QA r2 pops. BOSS v2 clay gate (A faithful, B ceremonial, C creature) building. RENDER r9, MOVE r6 building. Queue: GAME r8, ENV r7."
+ "next": "GAME r9 (wraith palette/ethereal treatment, keep r8 toast + damage-number placement, boss bar hidden after death, defeat beat). BOSS v2 clay gate building. MOVE r6, CHAR r7 building. Queue: ENV r7, RENDER r9 verification."
 }
