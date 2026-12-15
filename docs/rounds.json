@@ -392,6 +392,17 @@
    "smoke": "58/58",
    "accepted": false,
    "gap": "REJECTED (9-13-2). Candidate wins: stop_strip (no zoom pop), turn_strip (no late swing), lantern_lit (toast clear of eclipse), victory/defeat (eclipse visible beside modal). Candidate losses (regressions vs r3): boss_fight/boss_intro crop the right wing and push the halo into the boss bar; combat/combat_heavy eclipse crowds the top-right HUD panel and cuts an attacker at the right edge; run/run_strip camera nearly inside a giant foreground lantern; lantern shot too close (hero cropped). Largest gap (both): legs/stride never read; hero buried in barley; wants full figure 35-45% frame height with feet 10-15% above bottom edge."
+  },
+  {
+   "id": "R35",
+   "track": "BOSS",
+   "candidate": "BOSS r9 (5440dd4) + r9b fix (c74fcfe): pose parity with r6 restored (R-side skin binding, 8/8 clips PARITY OK), raised chamfered gold lips, 3-lame backplate, metallic gold (base ~1.0/0.80/0.42, rough 0.13-0.6, shimmer emissive 0.42->0.14, corona env light), batched bake; 89.7k tris, 5.56 MB glb",
+   "against": "main 6dcbe6a (boss r6), 34 boss-preview 1920x1080 views + 4 in-game",
+   "verdict": "blind pairs: candidate 32, best 2, tie 4 (medium)",
+   "smoke": "58/58",
+   "accepted": true,
+   "regressionCheck": "r9 lost death_dissolve/death_late: dissolve shader read meshopt-quantized position, so body stayed solid and a wing slab floated (lead-verified). r9b skins a rest-pose attribute for the dissolve; lead re-verified identical to main at both frames.",
+   "gap": "Body forms read as soft rounded toy-like primitives (bulbous torso dome, gold stripes on smooth capsules, mitten fists, plain dome helm). Wants discrete hard-surface plates with bevels/thickness, overlapping lames, angular pauldrons breaking the silhouette, segmented gauntlets, engraving/rivets on dark steel, taller heroic proportions. Secondary: small rigid crimson cloth; telegraph emissive blows feathers to white; popcorn down tufts; flat matte navy steel; halo reads as a second black sun; debug text overlay in preview renders."
   }
  ],
  "open": [
