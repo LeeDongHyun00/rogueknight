@@ -464,6 +464,17 @@
    "smoke": "58/58",
    "accepted": false,
    "gap": "Candidate lost run/run_strip (near-camera stone lantern fills the right third), combat/combo/combat_heavy (foreground enemy silhouettes between camera and hero, overlapping HUD), boss_intro/boss_fight (wing cropped, hero tiny). Won stop_strip (main overshoots follow distance on deceleration), lantern, walk, orbit_a, victory panels. Largest gap: encounter framing — hero and threat not framed together; needs lock-on/encounter composition (hero in a lower third at 20-30% frame height, target in the opposite third, lower pitch, off-axis), plus fading/dithering enemies and props that block the hero."
+  },
+  {
+   "id": "R42",
+   "track": "CHAR",
+   "candidate": "CHAR r6 (f63574b on 000f5b9)",
+   "against": "main 000f5b9",
+   "verdict": "blind pairs: candidate 11, best 1, tie 9 (low)",
+   "smoke": "58/58 (post-merge main)",
+   "anim": "(a)(b)(d) pass; (c) popping same as main (QA r2)",
+   "accepted": true,
+   "gap": "Hero armor and cloth too simple vs the design sheet at 1080p: smooth blocky arms, flat chest plate with painted gold lines, stacked rings instead of layered bevelled lamellar pauldrons; the scarf is an inflated tube and the cape a stiff slab (no hood volume, folds, hem weight). Secondary: the plume is still too large and opaque and hides the helmet from behind; cape barely settles after stops; gold trim looks printed, not raised."
   }
  ],
  "open": [
@@ -472,5 +483,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "BOSS v2 clay gate starting. RENDER r9 building. MOVE r6 (encounter framing + occluder fade, keep r5 stop fix). Queue: CHAR r6, GAME r8, ENV r7 verification."
+ "next": "CHAR r7: layered plate armor + heavy cloth cape, smaller plume rising from the finial, QA r2 pops. BOSS v2 clay gate (A faithful, B ceremonial, C creature) building. RENDER r9, MOVE r6 building. Queue: GAME r8, ENV r7."
 }
