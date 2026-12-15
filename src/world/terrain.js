@@ -3,6 +3,7 @@
 // (exact same interpolation in the barley vertex shader) and the field mask (barley / path / plaza).
 import * as THREE from 'three';
 import { compoundRect } from './compound.js';
+import { templePads, templeClear } from './temple.js';
 import { TERRAIN_SIZE, SPAWN, SITES, PLAZA, TERRACE, STEPS, PAVILION, PATH_Z0, PATH_Z1, PATH_HALF, pathX, PAL, lin, glslVec3 } from './config.js';
 import { fbm, ridged, smoothstep, lerp } from './noise.js';
 import { GLSL_ATMOS } from './atmosphere.js';
@@ -15,6 +16,7 @@ function distToPath(x, z) {
   return Math.abs(x - pathX(z));
 }
 
+let PADS = null;
 function rawHeight(x, z) {
   let h = rawHeight0(x, z);
   // level pad for the hillside 정자
@@ -22,10 +24,18 @@ function rawHeight(x, z) {
   const dj = Math.hypot(x - J.x, z - J.z);
   if (dj < J.r + 12) h = lerp(h, rawHeight0(J.x, J.z) + 0.3, 1 - smoothstep(J.r, J.r + 12, dj));
   // level pads under the walled compounds (flat well past the walls, so coarse terrain tiers stay flat too)
-  for (const S of [SITES.hallA, SITES.hallB]) {
+  for (const S of [SITES.hallB]) {
     const r = compoundRect(S);
     const d = Math.hypot(Math.max(Math.abs(x - r.x) - r.hx, 0), Math.max(Math.abs(z - r.z) - r.hz, 0));
     if (d < 24) h = lerp(h, rawHeight0(S.x, S.z) + 0.15, 1 - smoothstep(8, 24, d));
+  }
+  // level pads under the temple halls and the gate (platform footprints stay flat, blending out over ~12 m)
+  PADS ||= templePads().map((r) => ({ ...r, c: Math.cos(r.yaw), s: Math.sin(r.yaw), h: rawHeight0(r.x, r.z) + 0.05 }));
+  for (const r of PADS) {
+    const dx = x - r.x, dz = z - r.z;
+    const lx = dx * r.c - dz * r.s, lz = dx * r.s + dz * r.c;
+    const d = Math.hypot(Math.max(Math.abs(lx) - r.hx, 0), Math.max(Math.abs(lz) - r.hz, 0));
+    if (d < 14) h = lerp(h, r.h, 1 - smoothstep(1.5, 14, d));
   }
   return h;
 }
@@ -155,7 +165,8 @@ export function createTerrain(ctx) {
     const clrG = (1 - smoothstep(4, 9, Math.abs(z - SITES.hongsal.z))) * (1 - smoothstep(4, 7, Math.abs(x - pathX(SITES.hongsal.z))))
       + (1 - smoothstep(4, 9, Math.abs(z - SITES.iljumun.z))) * (1 - smoothstep(5, 8, Math.abs(x - pathX(SITES.iljumun.z))));
     let clrC = 0;
-    for (const S of [SITES.hallA, SITES.hallB]) {
+    clrC = templeClear(x, z);
+    for (const S of [SITES.hallB]) {
       const r = compoundRect(S);
       const d = Math.hypot(Math.max(Math.abs(x - r.x) - r.hx, 0), Math.max(Math.abs(z - r.z) - r.hz, 0));
       clrC = Math.max(clrC, 1 - smoothstep(2.5, 6 + nA * 3, d));
@@ -240,7 +251,9 @@ vec3 groundColor(vec3 wp, vec3 wn){
   vec3 carpet = mix(nearB, farB, smoothstep(10.0, 55.0, dC));
   // trampled straw under the hero: pale flattened stalks instead of a dark hole
   float dF = distance(p, uFocus.xz);
-  carpet = mix(carpet, ${glslVec3(lin(0x66532f))} * (0.85 + 0.25 * n3), (1.0 - smoothstep(0.5, 2.4, dF)) * 0.5);
+  // trampled straw bed under the hero: pale flattened stalks, lit (no dark hole)
+  float trK = (1.0 - smoothstep(0.6, 2.8, dF)) * m.r;
+  carpet = mix(carpet, ${glslVec3(lin(0x9a8250))} * (0.85 + 0.25 * n3) * (0.85 + 0.3 * smoothstep(0.3, 0.7, n2)), (1.0 - smoothstep(0.6, 2.8, dF)) * 0.75);
   carpet *= farFieldDim(wp, cameraPosition);
   col = mix(col, carpet, m.r);
   // silver-grass meadow: tawny with pale plume sheen further out
@@ -264,6 +277,8 @@ vec3 groundColor(vec3 wp, vec3 wn){
   float front = max(-dot(V, SUN_DIR), 0.0);
   float back = pow(max(dot(V, SUN_DIR), 0.0), 3.0);
   gCarpetGlow = m.r * smoothstep(12.0, 45.0, dC) * farB * uSunCol * (0.06 * front + 0.4 * back + 0.06);
+  // bounce off the surrounding lit crop keeps the straw bed readable inside the hero's own shadow
+  gCarpetGlow += trK * ${glslVec3(lin(0x9a8250))} * uSunCol * 0.1;
   // plaza flagstones (running bond granite slabs)
   if (m.b > 0.001) {
     vec2 q = p * vec2(0.85, 1.15);

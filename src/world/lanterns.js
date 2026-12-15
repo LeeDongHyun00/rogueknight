@@ -3,7 +3,7 @@
 // One instanced stone draw + one instanced glow draw; up to 4 real point lights follow the nearest lit lanterns.
 import * as THREE from 'three';
 import { lathe, prep, merge } from './geom.js';
-import { LANTERN_ZS, LANTERN_OFFSET, PLAZA, pathX } from './config.js';
+import { LANTERN_ZS, LANTERN_OFFSET, PLAZA, SITES, pathX } from './config.js';
 
 export function lanternGeometry(segs = 32) {
   const profile = [
@@ -69,6 +69,8 @@ export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
     const th = (a * Math.PI) / 180;
     spots.push({ x: PLAZA.x + Math.sin(th) * r, z: PLAZA.z + Math.cos(th) * r, yaw: th });
   }
+  // one big 석등 framing the spawn view (left edge), placed after the rows so their indices stay the same
+  { const B = SITES.bigLantern; spots.push({ x: B.x, z: B.z, yaw: 0.3, k: B.k }); }
   const unlit = new Set([3, 6, 9]);
   const geo = lanternGeometry(ctx.quality.tier === 'high' ? 32 : 16);
   const body = new THREE.InstancedMesh(geo, stoneMat, spots.length);
@@ -83,7 +85,7 @@ export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
     let hMax = -1e9;
     for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) hMax = Math.max(hMax, heightAt(s.x + a * SLAB * 1.08, s.z + c * SLAB * 1.08));
     const y = hMax - 0.05;
-    const k = 0.95 + rand() * 0.12;
+    const k = s.k ?? 0.95 + rand() * 0.12;
     const yaw = s.yaw + (rand() - 0.5) * 0.1;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     sc.set(k, k, k);

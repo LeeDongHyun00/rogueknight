@@ -7,6 +7,7 @@ import { prep, merge, box, cyl as cylBase, planarUV } from './geom.js';
 import { buildKoreanRoof } from './pavilion.js';
 import { latticeWindow, LAT } from './lattice.js';
 import { buildCompound } from './compound.js';
+import { buildTemple } from './temple.js';
 import { SITES, pathX, BOUNDS, SPAWN, PATH_HALF } from './config.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -163,8 +164,11 @@ function lowWall(add, colliders, heightAt, x0, z0, x1, z1, cap, inBounds = true)
     const h = cap ? 1.25 : 0.85;
     add('rubble', box(0.62, h + 0.4, len / n + 0.03, 0, h / 2 - 0.2, 0), mtx, 0.6);
     if (cap) {
-      const c = new THREE.CylinderGeometry(0.02, 0.52, 0.32, 4, 1);
-      c.rotateY(Math.PI / 4); c.scale(1, 1, ((len / n) / 0.74) * 1.0); c.translate(0, h + 0.16, 0);
+      // continuous gabled cap per section (a prism, not a row of pyramids)
+      const sh = new THREE.Shape();
+      sh.moveTo(-0.52, 0); sh.lineTo(0.52, 0); sh.lineTo(0.05, 0.3); sh.lineTo(-0.05, 0.3); sh.closePath();
+      const c = new THREE.ExtrudeGeometry(sh, { depth: len / n + 0.04, bevelEnabled: false, curveSegments: 1 });
+      c.clearGroups(); c.translate(0, h, -(len / n + 0.04) / 2);
       add('wallTile', c, mtx, 0.5);
     }
   }
@@ -234,7 +238,9 @@ export function createStructures(ctx, { heightAt, terrainHeight, mats, colliders
   }
 
   // mid-ground walled compounds (real-scale halls, gate, walls)
-  for (const S of [SITES.hallA, SITES.hallB]) {
+  // temple precinct across the path: walls, 솟을삼문, flanking halls, framing wall corner, far rooflines
+  buildTemple(near.add, far.add, lattice, colliders, { terrainHeight, res: hi ? 0.6 : 0.3, resFar: hi ? 0.3 : 0.2, rand });
+  for (const S of [SITES.hallB]) {
     buildCompound(near.add, lattice, colliders, S, terrainHeight(S.x, S.z), hi ? 0.6 : 0.3);
     for (let k = 0; k < 7; k++) {
       // a few low shrubs along the outside of the walls

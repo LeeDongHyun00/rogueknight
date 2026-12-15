@@ -10,7 +10,7 @@ import { createTerrain } from './terrain.js';
 import { createBarley } from './barley.js';
 import { createLanterns } from './lanterns.js';
 import { createPavilion } from './pavilion.js';
-import { createPath, createWalls, createRocks, createPines, needleTexture, makePineCardMaterial } from './props.js';
+import { createPath, createWalls, createRocks, createPines, needleTexture, makePineCardMaterial, PINE_TIME } from './props.js';
 import { createRidges } from './ridges.js';
 import { createParticles } from './particles.js';
 import { createForest } from './forest.js';
@@ -89,7 +89,7 @@ export async function createWorld(ctx) {
   lighting.update(spawn);
 
   // keep the sky dome centred on whichever camera renders it
-  sky.dome.onBeforeRender = (r, s, cam) => { sky.dome.position.copy(cam.position); sky.dome.updateMatrixWorld(); };
+  sky.dome.onBeforeRender = (r, s, cam) => { sky.dome.position.copy(cam.position); sky.dome.updateMatrixWorld(); sky.projectSun(cam); };
 
   return {
     update(dt, t, focus) {
@@ -100,6 +100,7 @@ export async function createWorld(ctx) {
       lanterns.update(focus || spawn, t);
       ridges.update(t);
       forest.update(t);
+      PINE_TIME.value = t;
       particles.update(t);
     },
     heightAt,

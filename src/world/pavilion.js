@@ -10,14 +10,16 @@ const COL_STONE_R = 0.45;
 const polyR = (r, n) => (r * (1 + Math.cos(Math.PI / n))) / 2;
 
 // ---- roof surface definition (local coords: y up from the pavilion floor, z>0 = front/plaza side)
-const PAV_ROOF = { A: 10.6, B: 6.7, OUT: 0.65, YE: 4.7, LIFT: 0.95, H: 9.3, XG: 5.6, VB: 0.5 };
-let A = 10.6, B = 6.7, OUT = 0.65, YE = 4.7, LIFT = 0.95, H = 9.3, XG = 5.6, VB = 0.5, RES = 1;
+const PAV_ROOF = { A: 10.6, B: 6.7, OUT: 0.65, YE: 4.7, LIFT: 0.95, H: 9.3, XG: 5.6, VB: 0.5, LP: 4 };
+// LP: exponent of the eave lift along the eave (4 = lift held to the corners; ~2.4 = the long, gradual
+// Korean 앙곡 that starts near mid-eave and sweeps up hard into the 추녀 corners)
+let A = 10.6, B = 6.7, OUT = 0.65, YE = 4.7, LIFT = 0.95, H = 9.3, XG = 5.6, VB = 0.5, LP = 4, RES = 1;
 const rs = (n) => Math.max(2, Math.round(n * RES));
 const prof = (v) => 0.28 * v + 0.72 * v * v; // concave: shallow at the eaves, steep near the ridge
 
 function frontPt(t, v, out = new THREE.Vector3()) {
   const w = Math.min(v / VB, 1);
-  const ye = YE + LIFT * t ** 4;
+  const ye = YE + LIFT * Math.abs(t) ** LP;
   const xe = t * A + OUT * t ** 3;
   out.set(xe * (1 - w) + t * XG * w, ye + (H - ye) * prof(v), (B + OUT * t * t) * (1 - v));
   return out;
@@ -25,7 +27,7 @@ function frontPt(t, v, out = new THREE.Vector3()) {
 function sidePt(s, v, out = new THREE.Vector3()) {
   // v in [0, VB]
   const w = v / VB;
-  const ye = YE + LIFT * s ** 4;
+  const ye = YE + LIFT * Math.abs(s) ** LP;
   out.set((A + OUT * s * s) * (1 - w) + XG * w, ye + (H - ye) * prof(v), (s * B + OUT * s ** 3) * (1 - v));
   return out;
 }
@@ -168,10 +170,10 @@ function buildRoof() {
 
 // Build a 팔작 roof with other proportions (gates, small pavilions, village houses). res scales tessellation.
 export function buildKoreanRoof(params, res = 1) {
-  const keep = { A, B, OUT, YE, LIFT, H, XG, VB, RES };
-  ({ A, B, OUT, YE, LIFT, H, XG, VB } = { ...PAV_ROOF, ...params });
+  const keep = { A, B, OUT, YE, LIFT, H, XG, VB, LP, RES };
+  ({ A, B, OUT, YE, LIFT, H, XG, VB, LP } = { ...PAV_ROOF, ...params });
   RES = res;
-  try { return buildRoof(); } finally { ({ A, B, OUT, YE, LIFT, H, XG, VB, RES } = keep); }
+  try { return buildRoof(); } finally { ({ A, B, OUT, YE, LIFT, H, XG, VB, LP, RES } = keep); }
 }
 
 function bracketsAndBeams() {
