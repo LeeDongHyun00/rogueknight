@@ -89,12 +89,18 @@ void main() {`)
         // normal (normal maps included; three only accounts for the geometric normal), so thin plate
         // edges stop sparkling. Derivatives only feed roughness; shading keeps interpolated normals.
         .replace('#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>
+#ifdef SPEC_AA_GLOBAL
+float saVar = specAAVar;   // global specular AA (specAA.js) already widened the roughness
+#else
 vec3 saDx = dFdx(normal), saDy = dFdy(normal);
 float saVar = 0.5 * (dot(saDx, saDx) + dot(saDy, saDy));
+#endif
 vec3 saGx = dFdx(nonPerturbedNormal), saGy = dFdy(nonPerturbedNormal);
 // sub-pixel geometry (rivets, mail rings): curvature per pixel of the interpolated normal
 float saGeo = 0.5 * (dot(saGx, saGx) + dot(saGy, saGy));
-material.roughness = min(sqrt(sqrt(pow(material.roughness, 4.0) + min(saVar, 0.3))), 1.0);`)
+#ifndef SPEC_AA_GLOBAL
+material.roughness = min(sqrt(sqrt(pow(material.roughness, 4.0) + min(saVar, 0.3))), 1.0);
+#endif`)
         // clamp the specular peak (hue-preserving): no single-pixel white glints off the low sun
         .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
 {
