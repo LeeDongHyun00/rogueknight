@@ -371,6 +371,17 @@
    "collision": "127/127 within 2cm (100%), 0 ghosts, 0 phantoms (lead-measured)",
    "accepted": false,
    "gap": "REJECTED (5-12-7). The added compound reads as a dark, cluttered silhouette mass against the eclipse; near-camera framing pieces (big lantern, pine) block the backdrop in combat/combo/turn shots; eclipse hidden behind roofs or skewered on a finial. Best's single lit hall reads clearer. Largest gap: still no mid-ground at 15-40 m; halls are flat dark silhouettes with uniform bright panes; two-storey hall reads Japanese. Wants lit facades (lantern bounce, visible dancheong), varied paper glow, mid-ground walls/ilju gate/jeongja, fading near-camera occluders. Also: thin horizontal lens streak across the eclipse (RENDER), strong chromatic aberration at edges (RENDER), lantern banner over eclipse (MOVE)."
+  },
+  {
+   "id": "R33",
+   "track": "RENDER",
+   "candidate": "RENDER r7 (817bbd9): global specular AA (normal-variance roughness widening), 4x MSAA + alpha-to-coverage on high tier, 12-tap soft shadow PCF, boss gold exempt from cool/warm split grade",
+   "against": "main cfce242",
+   "verdict": "blind pairs: candidate 22, best 0, tie 2 (medium; differences small per pair)",
+   "smoke": "58/58",
+   "perf": "high 112-134 calls / 1.56-1.70M tris; q=med 107-125 calls / 0.59-0.73M (boss); step ms 28.0 desktop 1080p high, 14.9 mobile med (SwiftShader CPU, not real GPU fps)",
+   "accepted": true,
+   "gap": "Barley is still hard-edged cutout with dotted interior pattern at distance (mip/alpha thinning) and stair-steps; wants coverage-preserving alpha mips, TAA-class resolve, inter-blade darkening. Boss gold highlights dotted (clamp highlights pre-AA). Secondary: barley lit flat saturated orange to the bottom of frame, brighter than the hero; boss halo + sky eclipse = two black suns; lantern banner over eclipse."
   }
  ],
  "open": [
