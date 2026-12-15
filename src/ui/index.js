@@ -50,7 +50,7 @@ export function createUI(game) {
 
   // ---------------- damage numbers (pooled)
   const nums = [];
-  for (let i = 0; i < 14; i++) { const e = h('div', 'rk-dmg'); e.style.opacity = '0'; dmgLayer.appendChild(e); nums.push({ e, t: 9, x: 0, y: 0, z: 0, dx: 0, tg: null, ox: 0, oy: 0, oz: 0 }); }
+  for (let i = 0; i < 14; i++) { const e = h('div', 'rk-dmg'); e.style.opacity = '0'; dmgLayer.appendChild(e); nums.push({ e, t: 9, x: 0, y: 0, z: 0, dx: 0, tg: null, ox: 0, oy: 0, oz: 0, lift: 0, ls: 0, big: 0 }); }
   let numI = 0;
   const v3 = new THREE.Vector3();
 
@@ -330,10 +330,13 @@ export function createUI(game) {
       if (n.tg && n.tg.alive !== false) { n.x = n.tg.x + n.ox; n.y = n.tg.y + n.oy; n.z = n.tg.z + n.oz; }
       v3.set(n.x, n.y + easeOutQ(n.t) * 0.32, n.z).project(ctx.camera);
       if (v3.z > 1 || n.t > 1) { n.e.style.opacity = '0'; continue; }
-      const sx = (v3.x * 0.5 + 0.5) * innerWidth + n.dx * 26, sy = (-v3.y * 0.5 + 0.5) * innerHeight - (n.stack || 0) * 25;
-      const sc = n.t < 0.12 ? 1.5 - n.t * 4.2 : 1;
+      // a newer hit on the same target pushes the older numbers up a row (eased, never overprinting)
+      n.ls += (n.lift - n.ls) * Math.min(1, dt * 18);
+      const sx = (v3.x * 0.5 + 0.5) * innerWidth + n.dx * 8, sy = (-v3.y * 0.5 + 0.5) * innerHeight - n.ls * (n.big ? 38 : 31);
+      // pop: overshoot then settle, then a gentle shrink as it fades
+      const sc = n.t < 0.07 ? 0.6 + n.t * 13 : n.t < 0.2 ? 1.5 - (n.t - 0.07) * 3.85 : 1 - Math.max(0, n.t - 0.7) * 0.4;
       n.e.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%) scale(${sc.toFixed(2)})`;
-      n.e.style.opacity = String(Math.min(1, (1 - n.t) * 3).toFixed(2));
+      n.e.style.opacity = String(Math.min(1, n.t * 14, (1 - n.t) * 3).toFixed(2));
     }
 
     if (dawnEl) placeDawn();
@@ -372,10 +375,13 @@ export function createUI(game) {
       const n = nums[numI]; numI = (numI + 1) % nums.length;
       n.x = x; n.y = y; n.z = z; n.t = 0; n.dx = ((numI * 7919) % 13) / 13 - 0.5;
       n.tg = target; if (target) { n.ox = x - target.x; n.oy = y - target.y; n.oz = z - target.z; }
-      // stack numbers on the same enemy instead of piling them on one spot
-      let k = 0; if (target) for (const o of nums) if (o !== n && o.t < 1 && o.tg === target) k++;
-      n.stack = Math.min(k, 3);
-      n.dx = (n.stack & 1 ? 1.15 : -0.3) + n.dx * 0.4; // alternate sides so stacked numbers don't overprint
+      // stack numbers on the same enemy: the new one pops at the impact, older ones step up a row;
+      // anything pushed past the third row hurries its fade
+      n.lift = 0; n.ls = 0; n.big = crit ? 1 : 0;
+      if (target) for (const o of nums) if (o !== n && o.t < 1 && o.tg === target) {
+        o.lift += 1; if (crit) o.big = 1;
+        if (o.lift >= 3) o.t = Math.max(o.t, 0.78);
+      }
       n.e.className = `rk-dmg${crit ? ' crit' : heavy ? ' heavy' : ''}${dot ? ' dot' : ''}`;
       n.e.textContent = String(Math.round(amount));
     },

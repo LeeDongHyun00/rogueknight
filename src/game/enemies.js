@@ -8,7 +8,7 @@ const V_MELEE = 0, V_LUNGE = 1, V_ARCHER = 2;
 const FLOAT = 0.3;           // the shade hovers: its smoking hem drifts above the barley
 const DEF = [
   { hp: 26, speed: 2.7, ring: 2.15, windup: 0.55, dmg: 12, drops: [1, 2], blade: 1.0 },
-  { hp: 34, speed: 2.5, ring: 4.6, windup: 0.6, dmg: 13, drops: [2, 3], blade: 1.45 },
+  { hp: 34, speed: 2.5, ring: 4.6, windup: 0.6, dmg: 13, drops: [2, 3], blade: 1.6 },
   { hp: 20, speed: 2.3, ring: 8.0, windup: 0.78, dmg: 9, drops: [2, 2], blade: 1.0 },
 ];
 
@@ -25,7 +25,7 @@ export function createEnemies(game, maxAlive) {
   const mesh = new THREE.InstancedMesh(geo, mat, MAX);
   mesh.frustumCulled = false; mesh.count = 0;
   mesh.name = 'wraiths';
-  const trail = createWraithTrail(THREE, 8);
+  const trail = createWraithTrail(THREE, 14);
 
   const list = [];
   for (let i = 0; i < MAX; i++) {
@@ -34,7 +34,7 @@ export function createEnemies(game, maxAlive) {
       variant: 0, seed: 0, dissolve: 1, flash: 0, glint: 0, rise: 0, ra: -0.35, rw: -0.45, la: -0.3, lean: 0.12, twist: 0,
       attackCd: 0, strafe: 1, token: false, swingHit: -1, waveHit: -1, cutHit: -1, struck: false, scale: 1, smokeT: 0,
       pos: new THREE.Vector3(), radius: 0.45, def: DEF[0], lx: 0, lz: 0, hover: 0, dmgMul: 1,
-      look: 0, lift: 0, spd: 0, trailA: 0, trail0: 0, sx: 0, sz: 0, hitSide: 1, roll: 0,
+      look: 0, lift: 0, spd: 0, trailA: 0, trail0: 0, sx: 0, sz: 0, hitSide: 1, roll: 0, snap: 0,
     });
   }
   const bolts = [];
@@ -58,7 +58,7 @@ export function createEnemies(game, maxAlive) {
       attackCd: 1.2 + game.rng() * 1.6, strafe: game.rng() < 0.5 ? -1 : 1, token: false,
       swingHit: -1, waveHit: -1, cutHit: -1, struck: false, seed: game.rng(), scale: 0.95 + game.rng() * 0.12, smokeT: 0,
       ra: -0.35, rw: -0.45, la: -0.3, lean: 0.12, twist: 0, dmgMul: 1 + (difficulty - 1) * 0.5,
-      lift: 0, spd: 0, trailA: 0, roll: 0,
+      lift: 0, spd: 0, trailA: 0, roll: 0, snap: 0,
     });
     e.look = Math.floor(e.seed * 21.37) % 3;   // void cowl / bone mask / gat (no extra rng draw)
     e.hp = e.maxHp;
@@ -242,7 +242,7 @@ export function createEnemies(game, maxAlive) {
             tra = lerp(-0.75, 0.75, r); trw = lerp(-0.3, -1.9, r); tla = lerp(-0.18, -0.9, r); tlean = lerp(0.3, 0.62, r); ttw = 0.55 * r; tlift = -0.16 * r;
           } else { tla = -1.52; tra = lerp(-0.5, -1.25, k); tlean = lerp(0.24, -0.18, k); tlift = 0.12 * k; }
           if (e.t >= d.windup) {
-            e.state = 'strike'; e.t = 0; e.trail0 = e.ra; e.trailA = 1; e.sx = e.x; e.sz = e.z;
+            e.state = 'strike'; e.t = 0; e.trail0 = e.ra; e.trailA = 1; e.sx = e.x; e.sz = e.z; e.snap = 1;
             if (e.variant === V_ARCHER) fireBolt(e);
             else game.audio?.play('enemySwing');
           }
@@ -368,8 +368,16 @@ export function createEnemies(game, maxAlive) {
       aMisc.array[n * 4] = e.seed; aMisc.array[n * 4 + 1] = e.variant + 3 * e.look; aMisc.array[n * 4 + 2] = e.twist; aMisc.array[n * 4 + 3] = e.spd;
       // red-orange attack trail: the blade's arc on a chop, a streak behind a glaive lunge
       if (e.trailA > 0.01 && e.variant !== V_ARCHER && e.state !== 'dying') {
-        if (e.variant === V_MELEE) trail.add(m4, e.trail0, e.ra, e.trailA, 0, e.lean, e.twist, e.def.blade, e.roll);
-        else trail.add(m4, Math.min(3.6, Math.hypot(e.x - e.sx, e.z - e.sz)), 0, e.trailA, 1, e.lean, e.twist, e.def.blade);
+        const w = e.snap > 0 ? 2 : 0;
+        if (e.variant === V_MELEE) trail.add(m4, e.trail0, e.ra, e.trailA + w, 0, e.lean, e.twist, e.def.blade, e.roll);
+        else trail.add(m4, Math.min(3.6, Math.hypot(e.x - e.sx, e.z - e.sz)), 0, e.trailA + w, 1, e.lean, e.twist, e.def.blade);
+      }
+      e.snap = 0;
+      // wind-up: a curved glow along the path the weapon is about to take, brightening as it coils
+      if (e.state === 'windup' && e.variant !== V_ARCHER && e.rise > 0.9) {
+        const k = clamp(e.t / e.def.windup, 0, 1), a = 0.15 + 0.85 * k * k;
+        if (e.variant === V_MELEE) trail.add(m4, e.ra, -1.3, a, 2, e.lean, e.twist, e.def.blade, e.roll);
+        else trail.add(m4, 0.6 + 2.6 * k, 0, a * 0.8, 3, e.lean, e.twist, e.def.blade);
       }
       if (e.state !== 'strike') e.trailA = Math.max(0, e.trailA - dt * 5.5);
       else if (e.variant !== V_ARCHER && dt > 0) {

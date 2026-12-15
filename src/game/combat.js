@@ -316,6 +316,22 @@ export function createCombat(game) {
     if (critHit) { game.fx.flare(x, y + 0.1, z, 0.8, 2.8, 2.0, 0.8); game.fx.burst(x, y, z, 14, 3.6, 3.0, 1.6, 8, 1.8); }
   }
 
+  // black-gold spray out of the wound along the blade's travel: gold embers that fall and
+  // cool, with flakes of black ash torn off the shade
+  function emberSpray(x, y, z, dx, dz, heavy) {
+    const fx = game.fx.particles, R = game.rng, L = Math.hypot(dx, dz) || 1;
+    dx /= L; dz /= L;
+    const n = heavy ? 9 : 6;
+    for (let i = 0; i < n; i++) {
+      const s = 2.2 + R() * 2.6, sx = (R() - 0.5) * 1.6, up = 0.6 + R() * 1.6;
+      fx.spawn(x, y, z, (dx + sx * dz) * s, up, (dz - sx * dx) * s, 0.35 + R() * 0.35, 0.05 + R() * 0.05, 1.9, 1.05, 0.25, 1, 0, 7, 1.5, -0.8);
+    }
+    for (let i = 0; i < n - 2; i++) {
+      const s = 1.2 + R() * 2.0, sx = (R() - 0.5) * 1.8;
+      fx.spawn(x, y, z, (dx + sx * dz) * s, 0.4 + R() * 1.2, (dz - sx * dx) * s, 0.6 + R() * 0.5, 0.07 + R() * 0.06, 0.02, 0.015, 0.012, 0.9, 2, 2.5, 1.8, 0.2);
+    }
+  }
+
   function landHit(A, stage, x, y, z) {
     if (!st.hitAny) {
       st.hitAny = true;
@@ -343,6 +359,7 @@ export function createCombat(game) {
     if (A.fin) { st.finLanded = true; if (e.hp <= 0) game.events.emit('player:execute', { enemy: e }); }
     const hx = lerp(pp.x, e.x, 0.72), hz = lerp(pp.z, e.z, 0.72), hy = e.y + 1.35 * (e.scale || 1);
     hitFx(hx, hy, hz, stage >= 2, c);
+    emberSpray(hx, hy, hz, kdx, kdz, stage >= 2);
     // the number pops out of the point of impact and rides with the struck wraith
     game.ui?.damageNumber(hx, hy + 0.12, hz, dmg, c || !!A.fin, false, e, stage >= 2);
     landHit(A, stage, hx, hy, hz);

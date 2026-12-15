@@ -198,7 +198,7 @@ export const gameScenarios = {
       if (G && t > 4.2 && G.state === 'boss' && G.boss.alive !== false) { try { G.boss.takeDamage(G.boss.maxHp, g0(G)); } catch {} }
       return {};
     },
-    captures: [{ at: 5.75, name: 'victory_moment' }, { at: 8.5, name: 'victory_break' }, { at: 11.0, name: 'victory' }],
+    captures: [{ at: 5.75, name: 'victory_moment' }, { at: 7.2, name: 'victory_shatter' }, { at: 8.5, name: 'victory_break' }, { at: 11.0, name: 'victory' }],
   },
   defeat: {
     desc: 'Knight falls: collapse, desaturation, 쓰러졌다 panel.',
