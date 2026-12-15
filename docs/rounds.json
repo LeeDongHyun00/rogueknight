@@ -382,6 +382,16 @@
    "perf": "high 112-134 calls / 1.56-1.70M tris; q=med 107-125 calls / 0.59-0.73M (boss); step ms 28.0 desktop 1080p high, 14.9 mobile med (SwiftShader CPU, not real GPU fps)",
    "accepted": true,
    "gap": "Barley is still hard-edged cutout with dotted interior pattern at distance (mip/alpha thinning) and stair-steps; wants coverage-preserving alpha mips, TAA-class resolve, inter-blade darkening. Boss gold highlights dotted (clamp highlights pre-AA). Secondary: barley lit flat saturated orange to the bottom of frame, brighter than the hero; boss halo + sky eclipse = two black suns; lantern banner over eclipse."
+  },
+  {
+   "id": "R34",
+   "track": "MOVE",
+   "candidate": "MOVE r4 (eeb7af1): raised boom 2.2 m + 23 deg three-quarter offset, speed/accel-limited pull-in & avoidance (stop pop fix), capped recenter swing, live HUD-rect eclipse placement, FOV cap, boss feet margin",
+   "against": "main cfce242",
+   "verdict": "blind pairs: candidate 9, best 13, tie 2 (medium)",
+   "smoke": "58/58",
+   "accepted": false,
+   "gap": "REJECTED (9-13-2). Candidate wins: stop_strip (no zoom pop), turn_strip (no late swing), lantern_lit (toast clear of eclipse), victory/defeat (eclipse visible beside modal). Candidate losses (regressions vs r3): boss_fight/boss_intro crop the right wing and push the halo into the boss bar; combat/combat_heavy eclipse crowds the top-right HUD panel and cuts an attacker at the right edge; run/run_strip camera nearly inside a giant foreground lantern; lantern shot too close (hero cropped). Largest gap (both): legs/stride never read; hero buried in barley; wants full figure 35-45% frame height with feet 10-15% above bottom edge."
   }
  ],
  "open": [
