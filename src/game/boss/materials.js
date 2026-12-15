@@ -23,7 +23,29 @@ export function makeBossUniforms() {
   };
 }
 
+// The dissolve / shimmer fields are defined on the rest-pose model-space position (metres, +Y up).
+// The glb is meshopt-quantized (KHR_mesh_quantization): `position` holds normalized integers and the
+// dequantization lives in the inverse bind matrices, so it cannot be used directly. Skin every vertex once
+// at the rest pose (the pose the glTF is loaded in) and store the result as the `bossRest` attribute.
+function addRestPositions(model) {
+  model.updateMatrixWorld(true);
+  const toModel = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  const v = new THREE.Vector3(), m = new THREE.Matrix4();
+  model.traverse((o) => {
+    if (!o.isMesh || o.geometry.getAttribute('bossRest')) return;
+    if (o.isSkinnedMesh) o.skeleton.update();
+    m.multiplyMatrices(toModel, o.matrixWorld);
+    const n = o.geometry.getAttribute('position').count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      o.getVertexPosition(i, v).applyMatrix4(m);
+      a[i * 3] = v.x; a[i * 3 + 1] = v.y; a[i * 3 + 2] = v.z;
+    }
+    o.geometry.setAttribute('bossRest', new THREE.BufferAttribute(a, 3));
+  });
+}
+
 export function patchBossMaterials(model, U, envMap) {
+  addRestPositions(model);
   const mats = new Map();
   model.traverse((o) => {
     if (!o.isMesh) return;
@@ -46,8 +68,8 @@ export function patchBossMaterials(model, U, envMap) {
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBossP;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBossP = position;');
+        .replace('#include <common>', '#include <common>\nattribute vec3 bossRest;\nvarying vec3 vBossP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBossP = bossRest;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           varying vec3 vBossP;
