@@ -8,14 +8,15 @@
 //   (a) foot sliding      per-stance horizontal drift of sole points            threshold <= 2 cm
 //   (b) ground contact    |lowest sole vertex - terrain| during stance           threshold <= 2 cm
 //                         + penetration (< -2 cm, any frame) and floating feet
-//   (c) popping           per-bone second difference |p[t+1]-2p[t]+p[t-1]| (cm), rotation jumps > 35 deg/frame
+//   (c) popping           acceleration discontinuities (jerk spike vs local acceleration) + non-steady rotation jumps;
+//                         raw second-difference share kept for history
 //   (d) secondary motion  cape/skirt/plume/tassel tips + both hands relative to the chest after each swing/dodge
 import { parseArgs, openGame, writeJson, quantile, median, p95, r2, pf, table, REPO } from './lib.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 
 const DT = 1 / 60;
-const TH = { drift: 2.0, contact: 2.0, penetrate: 2.0, float: 2.0, pop: 1.5, rotJump: 35, frozen: 1.0 };
+const TH = { drift: 2.0, contact: 2.0, penetrate: 2.0, float: 2.0, pop: 1.5, popK: 3.0, rotJump: 35, frozen: 1.0 };
 // Stance detector (see HEADER below)
 const DET = { hMax: 0.04, vyMax: 0.15, minFrames: 6, mergeGap: 2 };
 
@@ -260,6 +261,118 @@ export function detectStances(h, y, minFrames = DET.minFrames) {
   return out;
 }
 
+
+// ---------------------------------------------------------------- pop detector (metric c)
+// POP = a discontinuity, not high speed or acceleration. Per bone, p[t] = world position (cm):
+//   a[t]  = p[t+1] - 2p[t] + p[t-1]                              acceleration * dt^2 (vector)
+//   d4[t] = p[t+2] - 4p[t+1] + 6p[t] - 4p[t-1] + p[t-2]          4th difference
+//   SPIKE  when |d4[t]| > 1.5 cm  AND  |d4[t]| > 3 x median|d4| over t-10..t+10 excluding t-3..t+3
+//   JITTER when the acceleration flips sign on >= 3 consecutive frames (cos(a[t], a[t+1]) < -0.5, both |a| > 0.75 cm)
+// Smooth motion keeps d4 small and slowly varying (uniform spin: |d4| = |a| (w dt)^2 = 0.75 cm at r = 0.5 m and
+// 1200 deg/s, the same every frame), so speed and acceleration alone never trigger it. A one-frame jump J gives
+// |d4| = 6J (J >= 0.25 cm caught against a quiet neighbourhood), a 2-frame crossfade snap S gives |d4| = S, a one-sided
+// velocity break V (e.g. an instant foot plant) gives 2V. Each event is labelled from the back-and-forth part of the
+// acceleration  c = max_k=1,2 (|a[t]| + |a[t+k]| - |a[t] + a[t+k]|)/2  (= J for a jump, S/2 for a snap, ~0 for a
+// one-sided break): 'pop' when c >= 1 cm, else 'kink'. Both count as failures; the split is reported.
+// Rotation: world rotation step r[t] = q[t] q[t-1]^-1, flagged when |r[t]| > 35 deg AND it differs from a neighbouring
+// step by > 17.5 deg (|r[t] r[t-1]^-1| or |r[t+1] r[t]^-1|), so a steady fast spin is not a jump.
+function qmulConj(Q, a, B, b) { // returns quaternion Q[a] * conj(B[b]) as [x,y,z,w]
+  const ax = Q[a], ay = Q[a + 1], az = Q[a + 2], aw = Q[a + 3], bx = -B[b], by = -B[b + 1], bz = -B[b + 2], bw = B[b + 3];
+  return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
+}
+const qAngle = (q) => (2 * Math.acos(Math.min(1, Math.abs(q[3]))) * 180) / Math.PI;
+export function detectPops(P, Q, nb, f0 = 1, bones = null) {
+  // P[f]: flat positions (m) nb*3, Q[f]: flat quaternions nb*4. Returns { pops, rot } (cm / deg).
+  const F = P.length, pops = [], rot = [];
+  const d2 = new Float64Array(F);
+  const d2v = new Float64Array(F * 3), d4 = new Float64Array(F), med = [];
+  const cancel = (f) => {
+    let c = 0;
+    for (let k = 1; k <= 2 && f + k < F - 1; k++) {
+      const g = (f + k) * 3, h = f * 3;
+      c = Math.max(c, (d2[f] + d2[f + k] - Math.hypot(d2v[h] + d2v[g], d2v[h + 1] + d2v[g + 1], d2v[h + 2] + d2v[g + 2])) / 2);
+    }
+    return c;
+  };
+  for (let i = 0; i < nb; i++) {
+    const j3 = i * 3;
+    d2.fill(0); d2v.fill(0); d4.fill(0);
+    for (let f = 1; f < F - 1; f++) for (let c = 0; c < 3; c++) d2v[f * 3 + c] = (P[f + 1][j3 + c] - 2 * P[f][j3 + c] + P[f - 1][j3 + c]) * 100;
+    for (let f = 1; f < F - 1; f++) d2[f] = Math.hypot(d2v[f * 3], d2v[f * 3 + 1], d2v[f * 3 + 2]);
+    for (let f = 2; f < F - 2; f++) {
+      let x = 0, y = 0, z = 0;
+      const k = [1, -4, 6, -4, 1];
+      for (let m = 0; m < 5; m++) { const q = P[f - 2 + m]; x += k[m] * q[j3]; y += k[m] * q[j3 + 1]; z += k[m] * q[j3 + 2]; }
+      d4[f] = Math.hypot(x, y, z) * 100;
+    }
+    for (let f = Math.max(2, f0); f < F - 2; f++) {
+      if (d4[f] <= TH.pop) continue;
+      med.length = 0;
+      for (let k = f - 10; k <= f + 10; k++) if (k >= 2 && k < F - 2 && (k < f - 3 || k > f + 3)) med.push(d4[k]);
+      med.sort((a, b) => a - b);
+      const ref = med.length ? med[med.length >> 1] : 0;
+      if (d4[f] > TH.popK * ref) {
+        const c = Math.max(cancel(f - 1), cancel(f), cancel(f + 1));
+        pops.push({ bone: bones ? bones[i] : i, i, f, cm: d4[f], ref, kind: c >= 1 ? 'pop' : 'kink', c });
+      }
+    }
+    let run = 0;
+    for (let f = Math.max(1, f0); f < F - 2; f++) {
+      const a0 = d2[f], a1 = d2[f + 1];
+      const dot = d2v[f * 3] * d2v[f * 3 + 3] + d2v[f * 3 + 1] * d2v[f * 3 + 4] + d2v[f * 3 + 2] * d2v[f * 3 + 5];
+      if (a0 > TH.pop / 2 && a1 > TH.pop / 2 && dot < -0.5 * a0 * a1) { run++; if (run >= 3) pops.push({ bone: bones ? bones[i] : i, i, f, cm: Math.max(a0, a1), ref: 0, kind: 'pop', c: Math.max(a0, a1) }); }
+      else run = 0;
+    }
+    const q4 = i * 4;
+    for (let f = Math.max(1, f0); f < F; f++) {
+      const r = qmulConj(Q[f], q4, Q[f - 1], q4), deg = qAngle(r);
+      if (deg <= TH.rotJump) continue;
+      let change = 0;
+      const R = [r[0], r[1], r[2], r[3]];
+      if (f >= 2) { const rp = qmulConj(Q[f - 1], q4, Q[f - 2], q4); change = Math.max(change, qAngle(qmulConj(R, 0, rp, 0))); }
+      if (f + 1 < F) { const rn = qmulConj(Q[f + 1], q4, Q[f], q4); change = Math.max(change, qAngle(qmulConj(rn, 0, R, 0))); }
+      if (change > TH.rotJump / 2) rot.push({ bone: bones ? bones[i] : i, i, f, deg, change });
+    }
+  }
+  return { pops, rot };
+}
+
+// synthetic validation of the pop detector (run every time; part of the sanity section)
+export function popSelfTest() {
+  const F = 120, dt = 1 / 60;
+  const track = (fn) => { const P = [], Q = []; for (let f = 0; f < F; f++) { const [x, y, z, ang] = fn(f); P.push([x, y, z]); Q.push([0, Math.sin(ang / 2), 0, Math.cos(ang / 2)]); } return { P, Q }; };
+  const spin = (r, ease) => (f) => {
+    // pivot translating at 12.5 m/s, bone at radius r spinning about Y at 1200 deg/s (optionally eased in over 12 frames)
+    const w = (1200 * Math.PI) / 180;
+    let ang;
+    if (!ease) ang = w * f * dt;
+    else { const T = 12; ang = f < T ? (w * dt * f * f) / (2 * T) : w * dt * (f - T / 2); }
+    return [12.5 * f * dt + r * Math.sin(ang), 1.0, r * Math.cos(ang), ang];
+  };
+  const run = (t) => detectPops([...t.P], [...t.Q], 1, 1);
+  const cases = [];
+  const expect = (name, t, shouldFlag, atF = null) => {
+    const r = run(t);
+    const n = r.pops.length + r.rot.length;
+    const hit = atF === null ? n > 0 : r.pops.some((p) => Math.abs(p.f - atF) <= 2) || r.rot.some((p) => Math.abs(p.f - atF) <= 2);
+    const ok = shouldFlag ? hit : n === 0;
+    cases.push({ name, expect: shouldFlag ? 'FLAG' : 'clean', flagged: n, maxJerkCm: r2(Math.max(0, ...r.pops.map((p) => p.cm))), pass: ok });
+  };
+  for (const r of [0.5, 1.0]) for (const ease of [false, true]) expect(`smooth 1200 deg/s spin r=${r}m${ease ? ' eased-in' : ''}, +12.5 m/s`, track(spin(r, ease)), false);
+  const inject = (t, f, dx) => { t.P[f] = [t.P[f][0] + dx, t.P[f][1], t.P[f][2]]; return t; };
+  expect('3 cm one-frame pop on the spin (r=0.5)', inject(track(spin(0.5, false)), 60, 0.03), true, 60);
+  expect('3 cm one-frame pop on a 1.5 Hz walk sway', inject(track((f) => [1.7 * f * dt, 1 + 0.05 * Math.sin(f * dt * 9.4), 0.04 * Math.sin(f * dt * 4.7), 0]), 60, 0.03), true, 60);
+  const snap = (t, f, S) => { for (let k = f; k < F; k++) { const w = k === f ? 0.5 : 1; t.P[k] = [t.P[k][0], t.P[k][1] + S * w, t.P[k][2]]; } return t; };
+  expect('2-frame crossfade snap 4 cm on the spin', snap(track(spin(0.5, false)), 60, 0.04), true, 60);
+  expect('2-frame crossfade snap 4 cm at rest', snap(track(() => [0, 1, 0, 0]), 60, 0.04), true, 60);
+  // 2-frame flip-flop jitter (the post-combo arm defect) and a 170 deg one-frame orientation flip
+  const ff = track(() => [0, 1, 0, 0]); for (let k = 50; k < 80; k++) if (k % 2) ff.P[k] = [0.01, 1, 0];
+  expect('flip-flop jitter 1 cm', ff, true, 51);
+  const fl = track(() => [0, 1, 0, 0]); for (let k = 60; k < F; k++) fl.Q[k] = [0, Math.sin((170 * Math.PI) / 360), 0, Math.cos((170 * Math.PI) / 360)];
+  expect('170 deg one-frame orientation flip', fl, true, 60);
+  return { pass: cases.every((c) => c.pass), cases };
+}
+
 function detectorSelfTest() {
   // synthetic sole track: 40 planted frames (no drift) / 20 swing frames / 30 planted frames sliding 0.1 cm per frame
   const x = [], y = [], h = [];
@@ -344,16 +457,14 @@ function analyze(frames, meta, timeline) {
   }
 
   // ---------- (c) popping
-  // raw metric (spec): second difference |p[t+1] - 2p[t] + p[t-1]| per bone (cm). Large values also occur for fast
-  // but smooth limbs (a running foot reaches ~100 m/s^2 = 2.8 cm), so PASS/FAIL uses POPS: single-frame
-  // displacement outliers  |d[t] - (d[t-1] + d[t+1])/2| > 1.5 cm  with d[t] = p[t+1]-p[t]  (zero for any motion
-  // with smooth acceleration; equals J for a jump of J), plus world-rotation jumps > 35 deg in one frame.
-  const spikes = [], rot = [], popsRaw = [];
+  // raw (history): second difference |p[t+1] - 2p[t] + p[t-1]| per bone (cm), share > 1.5 cm. Not used for PASS:
+  // it grows with speed (a 1200 deg/s roll gives ~6 cm at 0.5 m). PASS/FAIL uses detectPops() (see its header).
+  const spikes = [], popsRaw = [];
   let over = 0, total = 0;
   const overSeg = {};
   const f0 = Math.max(1, firstMeasured);
   for (let f = f0; f < F - 1; f++) {
-    const a = frames[f - 1].pos, b = frames[f].pos, c = frames[f + 1].pos, d = f + 2 < F ? frames[f + 2].pos : null;
+    const a = frames[f - 1].pos, b = frames[f].pos, c = frames[f + 1].pos;
     const sname = segName(f);
     overSeg[sname] ||= { over: 0, total: 0 };
     for (let i = 0; i < nb; i++) {
@@ -362,21 +473,11 @@ function analyze(frames, meta, timeline) {
       total++; overSeg[sname].total++;
       if (v > TH.pop) { over++; overSeg[sname].over++; }
       spikes.push({ bone: bones[i], f, t: frames[f].t, seg: sname, cm: v });
-      if (d) {
-        // step f->f+1 against the mean of steps f-1->f and f+1->f+2
-        const dev = Math.hypot((c[j] - b[j]) - ((b[j] - a[j]) + (d[j] - c[j])) / 2, (c[j + 1] - b[j + 1]) - ((b[j + 1] - a[j + 1]) + (d[j + 1] - c[j + 1])) / 2, (c[j + 2] - b[j + 2]) - ((b[j + 2] - a[j + 2]) + (d[j + 2] - c[j + 2])) / 2) * 100;
-        if (dev > TH.pop) popsRaw.push({ bone: bones[i], i, f, t: frames[f].t, seg: sname, cm: dev });
-      }
     }
   }
-  for (let f = f0; f < F; f++) {
-    const a = frames[f - 1].quat, b = frames[f].quat;
-    for (let i = 0; i < nb; i++) {
-      const dot = Math.abs(a[i * 4] * b[i * 4] + a[i * 4 + 1] * b[i * 4 + 1] + a[i * 4 + 2] * b[i * 4 + 2] + a[i * 4 + 3] * b[i * 4 + 3]);
-      const deg = (2 * Math.acos(Math.min(1, dot)) * 180) / Math.PI;
-      if (deg > TH.rotJump) rot.push({ bone: bones[i], f, t: r2(frames[f].t, 3), seg: segName(f), deg: r2(deg, 1) });
-    }
-  }
+  const det = detectPops(frames.map((x) => x.pos), frames.map((x) => x.quat), nb, f0, bones);
+  for (const p of det.pops) popsRaw.push({ ...p, t: frames[p.f].t, seg: segName(p.f) });
+  const rot = det.rot.map((r) => ({ bone: r.bone, f: r.f, t: r2(frames[r.f].t, 3), seg: segName(r.f), deg: r2(r.deg, 1), changeDeg: r2(r.change, 1) }));
   spikes.sort((a, b) => b.cm - a.cm);
   const top10 = spikes.slice(0, 10).map((s) => ({ ...s, t: r2(s.t, 3), cm: r2(s.cm) }));
   // group pops into events: per bone, consecutive frames (gap <= 2) form one event; then merge bones that pop
@@ -384,11 +485,12 @@ function analyze(frames, meta, timeline) {
   const runs = [];
   const byBone = {};
   for (const p of popsRaw) (byBone[p.bone] ||= []).push(p);
+  for (const l of Object.values(byBone)) l.sort((a, b) => a.f - b.f);
   for (const [bone, list] of Object.entries(byBone)) {
     let cur = null;
     for (const p of list) {
-      if (cur && p.f - cur.f1 <= 2) { cur.f1 = p.f; cur.n++; if (p.cm > cur.cm) { cur.cm = p.cm; cur.fmax = p.f; } }
-      else { if (cur) runs.push(cur); cur = { bone, f0: p.f, f1: p.f, fmax: p.f, cm: p.cm, n: 1, seg: p.seg }; }
+      if (cur && p.f - cur.f1 <= 2) { cur.f1 = Math.max(cur.f1, p.f); cur.n++; cur.pop ||= p.kind === 'pop'; if (p.cm > cur.cm) { cur.cm = p.cm; cur.fmax = p.f; } }
+      else { if (cur) runs.push(cur); cur = { bone, f0: p.f, f1: p.f, fmax: p.f, cm: p.cm, n: 1, seg: p.seg, pop: p.kind === 'pop' }; }
     }
     if (cur) runs.push(cur);
   }
@@ -401,10 +503,10 @@ function analyze(frames, meta, timeline) {
   for (const r of runs) {
     const rg = region(r.bone);
     const e = evs.find((e) => e.region === rg && r.f0 <= e.f1 + 2 && r.f1 >= e.f0 - 2);
-    if (e) { e.f0 = Math.min(e.f0, r.f0); e.f1 = Math.max(e.f1, r.f1); e.bones.add(r.bone); if (r.cm > e.cm) { e.cm = r.cm; e.worstBone = r.bone; e.fmax = r.fmax; } }
-    else evs.push({ region: rg, f0: r.f0, f1: r.f1, fmax: r.fmax, cm: r.cm, worstBone: r.bone, bones: new Set([r.bone]), seg: r.seg });
+    if (e) { e.f0 = Math.min(e.f0, r.f0); e.f1 = Math.max(e.f1, r.f1); e.bones.add(r.bone); e.pop ||= r.pop; if (r.cm > e.cm) { e.cm = r.cm; e.worstBone = r.bone; e.fmax = r.fmax; } }
+    else evs.push({ region: rg, f0: r.f0, f1: r.f1, fmax: r.fmax, cm: r.cm, worstBone: r.bone, bones: new Set([r.bone]), seg: r.seg, pop: r.pop });
   }
-  const popEvents = evs.map((e) => ({ region: e.region, seg: segName(e.fmax), t: r2(frames[e.f0].t, 3), frames: e.f1 - e.f0 + 1, kind: e.f1 - e.f0 + 1 >= 8 ? 'jitter' : 'pop', maxCm: r2(e.cm), worstBone: e.worstBone, atT: r2(frames[e.fmax].t, 3), nBones: e.bones.size, bones: [...e.bones].slice(0, 8).join(',') + (e.bones.size > 8 ? ',...' : '') }))
+  const popEvents = evs.map((e) => ({ region: e.region, seg: segName(e.fmax), t: r2(frames[e.f0].t, 3), frames: e.f1 - e.f0 + 1, kind: e.f1 - e.f0 + 1 >= 8 ? 'jitter' : e.pop ? 'pop' : 'kink', maxCm: r2(e.cm), worstBone: e.worstBone, atT: r2(frames[e.fmax].t, 3), nBones: e.bones.size, bones: [...e.bones].slice(0, 8).join(',') + (e.bones.size > 8 ? ',...' : '') }))
     .sort((a, b) => b.maxCm - a.maxCm);
   const perBone = {};
   for (const s of spikes) if (s.cm > TH.pop) perBone[s.bone] = (perBone[s.bone] || 0) + 1;
@@ -412,11 +514,16 @@ function analyze(frames, meta, timeline) {
     shareOverPct: r2((100 * over) / Math.max(1, total), 3), boneFrames: total, over,
     perSegShareOverPct: Object.fromEntries(Object.entries(overSeg).map(([k, v]) => [k, r2((100 * v.over) / Math.max(1, v.total), 3)])),
     top10,
-    popBoneFrames: popsRaw.length, popEvents: popEvents.length, popEventsPerSeg: popEvents.reduce((m, e) => ((m[e.seg] = (m[e.seg] || 0) + 1), m), {}),
+    popBoneFrames: popsRaw.length, popEvents: popEvents.length, popEventsByKind: popEvents.reduce((m, e) => ((m[e.kind] = (m[e.kind] || 0) + 1), m), {}), popEventsPerSeg: popEvents.reduce((m, e) => ((m[e.seg] = (m[e.seg] || 0) + 1), m), {}),
     popEventTop: popEvents.slice(0, 15),
     popEventsPerRegion: popEvents.reduce((m, e) => ((m[e.region] = (m[e.region] || 0) + 1), m), {}),
     bonesOver: Object.entries(perBone).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([b, n]) => `${b}:${n}`),
     rotJumps: rot.length, rotJumpTop: rot.sort((a, b) => b.deg - a.deg).slice(0, 10),
+    perSegment: timeline.filter((s) => s.measure).map((s) => {
+      const ev = popEvents.filter((e) => e.seg === s.name), rj = rot.filter((r) => r.seg === s.name);
+      return { seg: s.name, rawOverPct: r2((100 * (overSeg[s.name]?.over || 0)) / Math.max(1, overSeg[s.name]?.total || 0), 2), events: ev.length, pop: ev.filter((e) => e.kind === 'pop').length, kink: ev.filter((e) => e.kind === 'kink').length, jitter: ev.filter((e) => e.kind === 'jitter').length,
+        worstPop: ev.length ? `${ev[0].kind} ${ev[0].region}:${ev[0].worstBone} ${ev[0].maxCm}@${ev[0].atT}s` : '', rotJumps: rj.length, result: pf(!ev.length && !rj.length) };
+    }),
   };
   pop.pass = popEvents.length === 0 && rot.length === 0;
 
@@ -557,6 +664,29 @@ export async function runAnimQA({ root = REPO, q = 'low', size = '480x270', env 
       return { variant: v, verdictFlips: flips, flipped, maxDriftChangeCm: r2(dmax), failingSlideSegs: r.segRows.filter((x) => x.slide === 'FAIL').length };
     });
     const selfTest = detectorSelfTest();
+    const popTest = popSelfTest();
+    // real-data injection: a 3 cm one-frame pop into recorded fast motion (run / combo / dodge) at a frame where the
+    // detector was clean (+-12 frames) before injection; it must be flagged within +-2 frames
+    const inj = [];
+    for (const segN of ['run', 'combo', 'dodge']) {
+      const si = timeline.findIndex((s) => s.name === segN);
+      const fa = frames.findIndex((x) => x.seg === si), fb = frames.findLastIndex((x) => x.seg === si);
+      for (const bn of ['hand_R', 'foot_L', 'cape_M_end', 'weapon_tip']) {
+        const bi0 = meta.bones.indexOf(bn); if (bi0 < 0 || fa < 0) continue;
+        const P = frames.map((x) => x.pos.slice(bi0 * 3, bi0 * 3 + 3)), Q = frames.map((x) => x.quat.slice(bi0 * 4, bi0 * 4 + 4));
+        const base = detectPops(P, Q, 1, 1).pops;
+        let fd = -1, best = -1;
+        for (let f = fa + 12; f < fb - 12; f++) {
+          if (base.some((p) => Math.abs(p.f - f) <= 12)) continue;
+          const v = Math.hypot(P[f + 1][0] - P[f][0], P[f + 1][1] - P[f][1], P[f + 1][2] - P[f][2]);
+          if (v > best) { best = v; fd = f; } // fastest clean frame
+        }
+        if (fd < 0) { inj.push({ seg: segN, bone: bn, note: 'no clean window' }); continue; }
+        P[fd] = [P[fd][0] + 0.03, P[fd][1], P[fd][2]];
+        const after = detectPops(P, Q, 1, 1).pops.filter((p) => Math.abs(p.f - fd) <= 2).length;
+        inj.push({ seg: segN, bone: bn, t: r2(frames[fd].t, 3), speedMs: r2(best * 60, 1), flagged: after, pass: after > 0 });
+      }
+    }
     const slidePass = res.segRows.every((r) => r.slide !== 'FAIL');
     const contactPass = res.segRows.every((r) => r.contact !== 'FAIL') && res.penetration.frames === 0 && res.floating.frames === 0;
     const idleRow = res.segRows.find((r) => r.seg === 'idle');
@@ -566,7 +696,7 @@ export async function runAnimQA({ root = REPO, q = 'low', size = '480x270', env 
       finisher: caps.finisher ? 'present' : 'MISSING (no finisher exposed on game/combat/character; segment skipped)',
       errors: game.errors,
       detectorSensitivity: sens,
-      sanity: { detectorSelfTest: selfTest, idleDriftMaxCm: idleRow?.driftMax ?? null, idlePass: idleRow ? (idleRow.driftMax ?? 0) <= 0.2 : false },
+      sanity: { popDetectorSelfTest: popTest, popInjectionReal: inj, detectorSelfTest: selfTest, idleDriftMaxCm: idleRow?.driftMax ?? null, idlePass: idleRow ? (idleRow.driftMax ?? 0) <= 0.2 : false },
       metrics: {
         footSliding: { pass: slidePass, threshold_cm: TH.drift, perSegment: res.segRows.map(({ seg, stances, driftMax, driftP95, driftMed, worst, slide }) => ({ seg, stances, driftMax, driftP95, driftMed, worst, result: slide })) },
         groundContact: { pass: contactPass, threshold_cm: TH.contact, perSegment: res.segRows.map(({ seg, contactMax, contactP95, contactMed, penFrames, penWorst, floatFrames, contact }) => ({ seg, contactMax, contactP95, contactMed, penFrames, penWorst, floatFrames, result: contact })), penetration: res.penetration, floating: res.floating },
@@ -589,6 +719,9 @@ function printReport(R, log) {
   log(`\nstart (${r2(R.start.x)}, ${r2(R.start.z)}) yaw ${r2(R.start.yaw)}  frames ${R.frames}  runtime ${R.runtimeS}s  finisher: ${R.finisher}`);
   if (R.errors.length) log(`page errors: ${R.errors.slice(0, 3).join(' | ')}`);
   for (const w of R.warnings || []) log('WARNING: ' + w);
+  log(`sanity (c) pop detector, synthetic: ${pf(R.sanity.popDetectorSelfTest.pass)}`);
+  log(table(R.sanity.popDetectorSelfTest.cases.map((c) => ({ ...c, result: pf(c.pass) })), ['name', 'expect', 'flagged', 'maxJerkCm', 'result']));
+  log('sanity (c) 3 cm one-frame pop injected into recorded fast motion at clean frames: ' + R.sanity.popInjectionReal.map((x) => x.note ? `${x.seg}/${x.bone}: ${x.note}` : `${x.seg}/${x.bone}@${x.t}s (${x.speedMs} m/s) ${pf(x.pass)}`).join(', '));
   log(`sanity: detector self-test ${pf(R.sanity.detectorSelfTest.pass)} (drifts ${R.sanity.detectorSelfTest.driftsCm} cm, expected ${R.sanity.detectorSelfTest.expected}); idle standing drift max ${R.sanity.idleDriftMaxCm} cm ${pf(R.sanity.idlePass)}`);
   log('detector sensitivity (verdict flips across ' + R.metrics.footSliding.perSegment.length + ' segments x 2 metrics): ' + R.detectorSensitivity.map((x) => `\n    ${Object.entries(x.variant).map(([k, v]) => `${k}=${v}`).join(',')}: ${x.verdictFlips} flips${x.flipped.length ? ' [' + x.flipped.join('; ') + ']' : ''}, max driftMax change ${x.maxDriftChangeCm} cm`).join(''));
   const M = R.metrics;
@@ -600,17 +733,21 @@ function printReport(R, log) {
   for (const p of M.groundContact.floating.worst.slice(0, 3)) log(`  float ${p.foot} ${p.cm} cm @${p.t}s ${p.seg} (${p.why})`);
   for (const p of M.groundContact.penetration.worst.slice(0, 3)) log(`  penetrate ${p.foot} ${p.cm} cm @${p.t}s ${p.seg}`);
   const P = M.popping;
-  log(`\n(c) POPPING  (second difference of bone world position, cm)  ${pf(P.pass)}`);
+  log(`\n(c) POPPING  (acceleration discontinuities: 4th-difference spikes, jitter, rotation jumps; cm)  ${pf(P.pass)}`);
   log(`raw: share of bone-frames with second difference > ${TH.pop} cm: ${P.shareOverPct}% (${P.over}/${P.boneFrames})`);
-  log(`POPS (single-frame displacement outlier > ${TH.pop} cm): ${P.popEvents} events (${P.popBoneFrames} bone-frames); rotation jumps > ${TH.rotJump} deg/frame: ${P.rotJumps}`);
+  log(`metric: SPIKE |4th difference| > ${TH.pop} cm AND > ${TH.popK} x its local median (+-10 frames, spike excluded), or JITTER:`);
+  log(`        acceleration flips sign >= 3 frames in a row; events labelled pop (out-and-back) / kink (one-sided velocity break);`);
+  log(`        rotation step > ${TH.rotJump} deg/frame that differs from a neighbouring step by > ${TH.rotJump / 2} deg (steady spins pass)`);
+  log(`POPS: ${P.popEvents} events (${Object.entries(P.popEventsByKind).map(([k, v]) => `${k} ${v}`).join(', ')}; ${P.popBoneFrames} bone-frames); rotation jumps: ${P.rotJumps}`);
+  log(table(P.perSegment, ['seg', 'rawOverPct', 'events', 'pop', 'kink', 'jitter', 'rotJumps', 'worstPop', 'result']));
   log('pop events per segment: ' + Object.entries(P.popEventsPerSeg).map(([k, v]) => `${k} ${v}`).join(', '));
   log('pop events per region:  ' + Object.entries(P.popEventsPerRegion).map(([k, v]) => `${k} ${v}`).join(', '));
   log('per segment % over: ' + Object.entries(P.perSegShareOverPct).map(([k, v]) => `${k} ${v}`).join(', '));
   log('bones most often over: ' + P.bonesOver.join(', '));
   log('top 10 raw second-difference spikes:');
   log(table(P.top10, ['bone', 'seg', 't', 'f', 'cm']));
-  if (P.popEventTop.length) { log('worst pop events (frames = duration; jitter = >= 8 consecutive frames):'); log(table(P.popEventTop, ['region', 'seg', 't', 'frames', 'kind', 'maxCm', 'worstBone', 'atT', 'nBones'])); }
-  if (P.rotJumpTop.length) { log('rotation jumps:'); log(table(P.rotJumpTop, ['bone', 'seg', 't', 'f', 'deg'])); }
+  if (P.popEventTop.length) { log('worst pop events (maxCm = peak |d4|: 6x a one-frame jump, 1x a 2-frame snap, 2x a velocity break; jitter = >= 8 frames):'); log(table(P.popEventTop, ['region', 'seg', 't', 'frames', 'kind', 'maxCm', 'worstBone', 'atT', 'nBones'])); }
+  if (P.rotJumpTop.length) { log('rotation jumps:'); log(table(P.rotJumpTop, ['bone', 'seg', 't', 'f', 'deg', 'changeDeg'])); }
   const S = M.secondary;
   log(`\n(d) SECONDARY MOTION after swings (peak displacement vs chest, cm; frozen < ${TH.frozen} cm)  ${pf(S.pass)}`);
   log('events: ' + S.events.map((e) => `${e.kind}@${e.t}`).join(', '));
