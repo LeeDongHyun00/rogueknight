@@ -485,6 +485,18 @@
    "smoke": "58/58",
    "accepted": false,
    "gap": "Not a win (2-3). Candidate won lantern_lit toast placement and boss_fight damage-number placement; lost combat (a wraith lost its glowing eyes, struck enemy only gets a faint rim), combo_strip and combat_heavy (near-camera wraith hides the hero). Largest gap: wraiths share the hero's crimson/dark-red palette and read as opaque scarecrow cloth figures; move them to cold ink/violet-black with only ember eyes/cracks, add smoky dissolve hems and wisps and a consistent rim; reserve crimson for the player and wind-up telegraphs. Secondary: thin slash arc, small damage numbers with no crit/finisher hierarchy, empty boss bar stays on screen after victory, no hero death pose/desaturation before the defeat panel."
+  },
+  {
+   "id": "R44",
+   "track": "ENV",
+   "candidate": "ENV r7 (9462f26 on d74c080): tile-capped wall along the path, single-roof gate with dancheong and name board, 정자 at field edge, lantern clusters, ground-mist band, arena braziers/haze/cracked ash paving, coverage-preserving barley alpha mips, crop thinning near hero/camera, smoother ridge shading",
+   "against": "main d74c080",
+   "verdict": "blind pairs: candidate 12, best 4, tie 7 (medium)",
+   "smoke": "58/58",
+   "collision": "122/122 within 2cm (lead-measured)",
+   "perf": "high 140 calls / 1.63M; med 118 / 596k (builder)",
+   "accepted": true,
+   "gap": "Still a flat barley plane jumping straight to a thin horizon band: needs real mid-ground architecture at 20-60 m (outbuildings with lattice doors and tile geometry, walls, pines, rocks) with distance/height fog stepping each layer back; far forest/mountain cards are stair-stepped slabs; boss plaza still a bare dark disc with no framing hall. Secondary: crushed blacks under barley/paths; halls read as dark boxes at gameplay distance; bright white sliver on top of the right-hand wall (light leak/unshadowed edge)."
   }
  ],
  "open": [
@@ -493,5 +505,5 @@
   "Boss halo should be a black void with gold rim/spikes (currently glowing orange); paper-thin edge-on.",
   "Boss wings: still sparse/single-tier vs reference; backlit undersides go brown (track closed on budget; r6 preserved)."
  ],
- "next": "GAME r9 (wraith palette/ethereal treatment, keep r8 toast + damage-number placement, boss bar hidden after death, defeat beat). BOSS v2 clay gate building. MOVE r6, CHAR r7 building. Queue: ENV r7, RENDER r9 verification."
+ "next": "ENV r8 (mid-ground 20-60 m, layered far silhouettes, arena framing hall, wall-top sliver). BOSS v2 clay gate building. MOVE r6, CHAR r7 building. Queue: RENDER r9, GAME r9 verification."
 }
