@@ -424,6 +424,18 @@
    "smoke": "58/58",
    "accepted": true,
    "gap": "Enemies still read as low-detail near-black hooded cones with stiff T-pose arms; want readable anatomy (hands, gauntlets, mask/gat with depth), moonlit/eclipse rim, real anticipation poses (crouch, blade drawn back, weight shift). Secondary: red telegraph AoE under player is a blurry blood-red smear (want crisp gold/black ring with fill timer); hit flash turns enemy olive/khaki (want gold-white); boss arena flat dark plane; damage number '12' floats above player in boss fight; lantern banner over eclipse."
+  },
+  {
+   "id": "R38",
+   "track": "ENV",
+   "candidate": "ENV r6 (83fb651): r5 compound + lamp bounce lighting on facades/dancheong, per-pane paper glow, near-camera prop dither (2.5 m), framing lantern/bough removed, low 홍살문 replacing 솟을삼문 (eclipse clear), single-storey 팔작 halls with wider gentler eaves, lit 정자 inside L-shaped giwa wall at ~19 m",
+   "against": "main 453e5a9",
+   "verdict": "blind pairs: candidate 14, best 3, tie 7 (medium)",
+   "smoke": "58/58",
+   "collision": "116/116 within 2cm (100%), 0 ghosts, 0 phantoms (lead-measured)",
+   "perf": "high 134 calls / 1.61M; med 112 / 590k (builder)",
+   "accepted": true,
+   "gap": "Architecture still sits as small silhouettes on one horizon band; no structures in the 10-40 m mid-ground along camera paths, so dancheong/brackets/lattice never read up close. Wants a tile-capped wall run, a daemun the path passes through, jeongja beside the field, lantern clusters near buildings, raised platforms/terraces, height fog between planes. Secondary: boss arena a featureless dark disc; blocky stair-stepped far treeline/mountain banding and repeated pine cutouts; some halls still read Japanese (grid windows on a multi-storey box); foreground barley blades fill the lower third."
   }
  ],
  "open": [
