@@ -86,6 +86,21 @@ export async function createCharacter(ctx) {
       m.emissiveIntensity = 4.5;
       m.color.set(0x020504);
     }
+    if (m.name === 'M_Cloth') {
+      // the torn hem's fringe threads: keep their coverage in the small mips (no sparkling at distance)
+      m.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `
+          #ifdef USE_MAP
+          {
+            vec2 tsz = vec2(textureSize(map, 0));
+            vec2 dx = dFdx(vMapUv * tsz), dy = dFdy(vMapUv * tsz);
+            diffuseColor.a *= 1.0 + 0.2 * max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+          }
+          #endif
+          #include <alphatest_fragment>`);
+      };
+      m.customProgramCacheKey = () => 'knight-cloth';
+    }
     if (m.name === 'M_Cloth' || m.name === 'M_Plume') {
       m.alphaTest = 0.5;
       m.transparent = false;
@@ -100,9 +115,25 @@ export async function createCharacter(ctx) {
       m.emissiveMap = m.map;
       m.emissiveIntensity = 1.0;
       // hair cards carry volumetric (outward) normals: do not flip them on back faces
+      // alpha-tested hair loses coverage in the smaller mip levels and breaks up into isolated white
+      // specks at game distance: scale the alpha up with the mip level being sampled (and soften the
+      // test edge with fwidth) so a distant lock stays a solid, stable mass
       m.onBeforeCompile = (sh) => {
         sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
           THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+        sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `
+          #ifdef USE_MAP
+          {
+            vec2 tsz = vec2(textureSize(map, 0));
+            vec2 dx = dFdx(vMapUv * tsz), dy = dFdy(vMapUv * tsz);
+            float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+            diffuseColor.a *= 1.0 + 0.32 * lod;
+          }
+          #endif
+          {
+            float aw = max(fwidth(diffuseColor.a), 1e-4);
+            if (diffuseColor.a < alphaTest - 0.5 * aw) discard;
+          }`);
       };
       m.customProgramCacheKey = () => 'knight-plume';
     }

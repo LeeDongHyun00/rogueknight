@@ -35,9 +35,9 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
    - Each part is its own object (`Helmet`, `Plume`, `Cape`, `Pauldrons`, `Boot_Shaft` and so on), skinned to the armature object `Knight_Rig` with an Armature modifier.
    - Symmetric parts are modelled on +X, which is the knight's left. They use a live Mirror modifier with vertex-group mirroring.
    - Smooth parts keep a live Subdivision modifier.
-2. Edit the meshes, weights, materials or actions. There are 13 actions:
+2. Edit the meshes, weights, materials or actions. There are 14 actions:
    - Locomotion: `Idle`, `Walk`, `Run`, `RunStop`, `RunStopR`.
-   - Combat: `Attack1`, `Attack2`, `Attack3`, `Finisher`, `Dodge`, `Hit`, `Die`, `Sheathe`.
+   - Combat: `Attack1`, `Attack2`, `Attack3`, `Finisher`, `FinisherDraw`, `Dodge`, `Hit`, `Die`, `Sheathe`.
 
    Each action sits on its own muted NLA track so the exporter picks it up.
 3. Re-export without rebuilding:
@@ -60,7 +60,7 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 
 ## High-poly source and bake
 
-- Collection `HighPoly` (hidden, never exported) holds `HP_<part>` copies of every opaque part with live modifiers: bevelled hard edges (metal), +2 subdivision levels, `HP_Engrave` displacement from `textures/armor_height.png` (hammered dents, engraved trim and cloud scrolls, lamellar rows and lacing), `HP_Hammer` Voronoi dimples on metal, `HP_Wrinkles` on cloth, plus `HP_Rivets` (real rivet domes snapped onto the lamellar plates). Sculpt or edit these freely.
+- Collection `HighPoly` (hidden, never exported) holds `HP_<part>` copies of every opaque part with live modifiers: bevelled hard edges (metal), +2 subdivision levels, `HP_Engrave` displacement from `textures/armor_height.png` (hammered dents, engraved trim and cloud scrolls, lamellar rows and lacing), `HP_Hammer` Voronoi dimples on metal, `HP_Wrinkles` on cloth, `HP_Embroidery` on the cape (one more subdivision level, displaced by `textures/cloth_emboss.png` so the gold emblem and border are raised stitching in the baked normal), plus `HP_Rivets` (real rivet domes snapped onto the lamellar plates). Sculpt or edit these freely.
 - `--bake` merges the high-poly per material (Cycles syncs the scene once per source object), then bakes selected-to-active per material with its own cage distance (`BAKE_SETS`; cloth uses a short ray so the cape lining never sees the outer layer): tangent normal, AO (16 samples, 9 cm), and base colour / roughness / metal / alpha through temporary emission rewiring of the source materials. Empty atlas space is filled by pull-push so mip-mapping never bleeds black into seams.
 - The source materials' own normal maps are part of the high-poly shading, so the baked normal carries both the geometric detail and the hammered / woven micro-detail.
 
@@ -68,12 +68,12 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
 
 - **Axes and size:** metres, Z up, feet at the origin, about 1.87 m to the top of the helmet. The knight faces **−Y** in Blender (Blender's Front view), which glTF/three.js maps to **+Z**. Blender +X is the knight's left.
 - **Materials (5), each with base colour + ORM + normal in the GLB:**
-  - `M_Armor`: steel, lacquer, leather and jade (source atlas also has the blade region: polished steel with a faint hamon).
+  - `M_Armor`: worn blue-black hammered steel (rubbed patches, grime in the dents, bright worn plate edges; the lamellar plates have one broad gold-lacquered lower rim and an engraved groove instead of thin gold frames), lacquer, leather and jade (source atlas also has the blade region: polished steel with a faint hamon).
   - `M_Gold`: metallic gold trim, wings, crown collar, fittings.
   - `M_Cloth`: cape, scarf, skirt and trousers. The baked alpha makes the ragged hem.
   - `M_Plume`: alpha-clipped horsehair cards (generated strand normal + ORM, not baked).
   - `M_Visor`: emissive jade. The runtime boosts its emissive intensity so it blooms.
-- **Plume:** 330 tapered strand cards with uniformly random twist (volume from every view) clamped in the gold crown collar, rising ~9 cm, arcing back and falling to the shoulder blades; core clumps plus looser outer wisps. Bones `plume_01-06`.
+- **Plume:** 330 tapered strand cards with uniformly random twist (volume from every view) clamped in the gold crown collar, rising ~9 cm, arcing back and falling to the shoulder blades; core clumps plus looser outer locks. The strip texture is built from dense, wide locks (fine hairs on top) so it keeps its coverage in the small mips; the runtime also scales the plume alpha by the sampled mip level, so the plume stays a solid mass at game distance instead of breaking into white specks. Bones `plume_01-06`.
 - **Bones:**
   - Humanoid set: `root`, `hips`, `spine_01-03`, `neck`, `head`, `shoulder/upperarm/forearm/hand_L/R`, `thigh/shin/foot/toe_L/R`.
   - Spring chains: `cape_{LL,L,R,RR}_01-05`, `plume_01-06`, `skirt_{FL,FR,L,R,BL,BR,B}_01-02`, `tassel_01-02`. Every chain ends in an `_end` bone.
@@ -96,25 +96,28 @@ A full rebuild overwrites `knight.blend`. If you edit by hand, use the next work
     - `Attack2`: 0.617 s, return cut, hit at 0.25 s.
     - `Attack3`: 0.80 s, two-handed overhead cut, hit at 0.36 s.
     - `Finisher`: 1.20 s, wind-up, stepping two-handed overhead blow, hit at 0.60 s, follow-through and recovery.
+    - `FinisherDraw`: the same blow and hit time, started with the sword sheathed. The right hand draws across the body (sword in the hand from 0.13 s, like `Attack1`) and carries the blade up into the overhead cock. The runtime plays it automatically when `play('Finisher')` is called with the sword sheathed; it is not a separate game clip.
     - `Dodge`: 0.55 s, in-place forward roll that ends in a ready stance.
     - `Hit`: 0.35 s.
     - `Die`: 1.6 s. The runtime holds its last frame.
   - `Sheathe` (0.8 s) is played by the runtime as a right-arm-only layer. Its frame 0 is the low-ready carry pose, and the sword is home at 0.48 s.
 - **Cape:**
   - The outer cloth has geometric folds (`cape_fold`) and a back slit from `CAPE_SLIT_V` to the hem. Two vertex copies run along the slit: the left flap is skinned to the L columns, the right flap to R.
-  - An inner lining layer sits 8 mm inside the outer cloth, offset along the true surface normal (outer normals face out, lining normals face in). The vertex colour attribute `Col` darkens it to 0.34, and the same attribute adds fold occlusion on the outer face.
+  - Five broad vertical folds (centre, shoulder blades, sides) fan out toward the hem, with narrow valleys and rounded ridges. The hem is at mid-calf (`CAPE_KEYS`) and the back slit (`CAPE_SLIT_V`, `CAPE_SLIT_GAP`) opens so the stride reads.
+  - An inner lining layer sits `CAPE_LINING` (11 mm) inside the outer cloth, offset along the true surface normal (outer normals face out, lining normals face in). Rim strips join the two layers along the side edges, the slit and the top, so the cloth shows its thickness. The vertex colour attribute `Col` darkens the lining to 0.34, and the same attribute adds fold occlusion on the outer face.
   - The source `M_Cloth` multiplies its base colour by `Col`; the bake carries that into the baked base colour, so the GLB has no `COLOR_0`.
-  - The weave is an irregular hand-loomed crimson (yarn-lot tone drift, warp streaks, slubs), no plaid.
-- **Scarf:** one crumpled band wound ~2.6 times around the neck as a spiral, sagging at the front, with a drape over the shoulders and a loose end on the chest.
-  - Emblem: metallic gold satin-stitch with a dark couching outline.
+  - The colour is one solid deep crimson wool (no thread-group tone, so no plaid): only soft large-scale dye unevenness and a wear gradient that dulls and desaturates toward the hem. A fine 3 px twill is in the normal and roughness.
+  - A gold-thread embroidered border (two couched lines with running cloud scrolls) follows the hem and both front edges. The tears cut through it and the gold is rubbed off in places toward the hem.
+  - Emblem: metallic gold satin-stitch with a dark couching outline, raised in the bake.
+- **Scarf (hood mantle, object `Scarf`):** `mantle_point` defines a soft rolled cowl tucked under the helmet rim that falls over the shoulders, low at the back over the top of the cape, shorter at the front so the brooch shows, with deep diagonal folds. After the armour is built, every vertex is pushed clear of the pauldrons, cuirass, sleeves and strap (1.1 cm), and the mesh is solidified (6 mm). The lip follows `neck`; the parts lying on the pauldrons are partly weighted to `shoulder_L/R`. Same crimson wool as the cape.
 - **Spring bones:** the chains carry only a light authored motion in the clips. Cape, plume, skirt and tassel motion comes from the spring simulation in `src/player/character.js` (`CHAIN_DEFS`, `COLLIDERS`).
 
 ## Budgets (current export)
 
 | Item | Value |
 | --- | --- |
-| Triangles | 49.1k |
+| Triangles | 51.5k |
 | Materials | 5 |
 | Textures | 15 embedded WEBP (largest 2048²) |
-| Actions | 13 |
-| GLB size | about 5.3 MB (meshopt + quantized) |
+| Actions | 14 |
+| GLB size | about 4.9 MB (meshopt + quantized) |
