@@ -83,3 +83,7 @@ The boss **is the character in `user_boss_magpie_concept.webp`**, not an armored
   - **B, ceremonial guardian:** the "sealed" story told through ritual fittings: a lacquered lamellar cuirass or gorget showing under the open robe, plus bracers and a breast ornament. Still robe-dominant.
   - **C, creature:** the bird shows through. Sleeves and outer robe become real wing feathers, with more plumage and exposed scaled legs.
 - **Death:** the robe and mask collapse into an empty husk, and a living magpie flies out, as in the concept.
+
+## Decision
+After clay gate G1 (blind ranking B > A > C > v1: B won the close-ups, A the silhouette and the death), the owner chose **A (faithful)**.
+B and C are retired. Each A revision is now judged blind against the previous best A under the same cameras.
