@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { prep, merge, box, cyl, planarUV } from './geom.js';
 import { TERRACE, STEPS, PAVILION } from './config.js';
 import { latticeBay, LAT } from './lattice.js';
+import { addBounce } from './bounce.js';
 
 const COL_STONE_R = 0.45;
 const polyR = (r, n) => (r * (1 + Math.cos(Math.PI / n))) / 2;
@@ -281,6 +282,8 @@ export function createPavilion(ctx, { heightAt, terrainHeight, stoneMat, collide
 
   // ---------- red woodwork: columns, floor rails, gable walls
   const base = fy + PAVILION.floorH + 0.3;
+  // lamp-lit interior: warm bounce on the columns, brackets and dancheong eaves (the composition's lit focal point)
+  for (const sx of [-1, 1]) addBounce(cx + sx * 4.5, base + 1.9, cz + 0.5, 11, 1.6, 0.35);
   const red = [];
   for (const [x, z] of cols) {
     const g = new THREE.CylinderGeometry(0.25, 0.28, 4.0 - 0.3 + 0.05, 16);

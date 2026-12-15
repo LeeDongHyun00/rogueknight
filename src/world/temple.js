@@ -1,6 +1,6 @@
 // The temple precinct along the path (mid-ground depth plane) and the framing pieces near the spawn.
-//  - 돌담 precinct walls with continuous giwa caps that step with the ground, entered by a 솟을삼문 whose open
-//    centre bay the stone path passes through;
+//  - 돌담 precinct walls with continuous giwa caps that step with the ground, entered through an open 홍살문 on the
+//    stone path;
 //  - single-storey halls (전각) on stone 기단 platforms: free-standing front columns (툇간) on 주춧돌, the wall line
 //    set back behind them, 창방/평방 and 퇴보 beams and 익공 brackets in 단청, a deep 팔작 roof whose eaves sweep up
 //    long and hard into the 추녀 corners, and lattice doors over hanji that vary bay by bay (띠살 / 빗살 / 완자살 /
@@ -15,6 +15,7 @@ import { box, cyl as cylBase } from './geom.js';
 import { buildKoreanRoof } from './pavilion.js';
 import { latticeBay, latticeWindow, LAT } from './lattice.js';
 import { SITES, pathX } from './config.js';
+import { addBounce } from './bounce.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const cyl = (rt, rb, h, segs, x = 0, y = 0, z = 0) => cylBase(rt, rb, h, segs, x, y - h / 2, z);
@@ -95,6 +96,8 @@ export function buildHall(add, lattice, mtx, H, res) {
   for (const x of xs) { cols.push([x, zF]); cols.push([x, hzW]); cols.push([x, -hzW]); }
   for (const z of zsW) if (Math.abs(Math.abs(z) - hzW) > 1e-3) { cols.push([-hx, z]); cols.push([hx, z]); }
   const cy0 = P + base;
+  // lamp-lit rooms behind the front doors: warm bounce onto columns, brackets and the dancheong eaves
+  for (const sx of [-1, 1]) { const q = new THREE.Vector3(sx * hx * 0.42, P + 1.9, hzW + 1.1).applyMatrix4(mtx); addBounce(q.x, q.y, q.z, 9.5, 1.7 * H.glow, 0.3); }
   for (const [x, z] of cols) {
     add('stone', box(0.66, base, 0.66, x, P + base / 2, z), mtx, 0.45);
     add('red', cyl(colR * 0.86, colR, colH, segs, x, cy0 + colH / 2, z), mtx, 0.6);
@@ -159,40 +162,42 @@ function hallWorld(S) {
   return { x: S.x + lx * c + lz * s, z: S.z - lx * s + lz * c, hx: (L.px1 - L.px0) / 2, hz: (L.pz1 - L.pz0) / 2, yaw: S.rot };
 }
 
-// ---------------------------------------------------------------- 솟을삼문 with an open centre bay
+// ---------------------------------------------------------------- 홍살문 across the path (open, low: no stacked roofs
+// that would read as a pagoda or spear the eclipse; its top stays well below the sun in the exploration headings)
 function gate(add, colliders, mtx, X, Z, rot, res) {
   const c = Math.cos(rot), s = Math.sin(rot);
   const toW = (lx, lz) => [X + lx * c + lz * s, Z - lx * s + lz * c];
-  const GW = SITES.precinct.GW;
-  const cx = [-GW, -1.7, 1.7, GW], cz = [-1.3, 0, 1.3];
-  add('stone', box(2 * GW + 1.0, 0.4, 3.6, 0, -0.14, 0), mtx, 0.45); // flush base (top 6 cm above ground)
-  for (const x of cx) for (const z of cz) {
-    const tall = Math.abs(x) < 2 ? 4.5 : 3.85;
-    add('stone', box(0.56, 0.06, 0.56, x, 0.09, z), mtx, 0.45);
-    add('red', cyl(GATE_COL_R, GATE_COL_R, tall, 16, x, tall / 2, z), mtx, 0.6);
-    const [wx, wz] = toW(x, z);
+  const GW = SITES.precinct.GW, PH = 5.9;
+  add('stone', box(2 * GW + 1.0, 0.4, 1.6, 0, -0.14, 0), mtx, 0.45); // flush threshold (top 6 cm above ground)
+  for (const sx of [-1, 1]) {
+    add('stone', box(0.7, 0.06, 0.7, sx * GW, 0.09, 0), mtx, 0.45);
+    add('red', cyl(GATE_COL_R, GATE_COL_R, PH, 16, sx * GW, PH / 2, 0), mtx, 0.6);
+    add('dc', cyl(GATE_COL_R + 0.03, GATE_COL_R + 0.03, 0.22, 16, sx * GW, PH - 0.05, 0), mtx, 0.9);
+    const [wx, wz] = toW(sx * GW, 0);
     colliders.push({ x: wx, z: wz, r: polyR(GATE_COL_R, 16) });
   }
-  // shut side bays: threshold, plaster, red door leaves with studs; the centre bay is open (the path runs through)
-  for (const sx of [-1, 1]) {
-    const xc = sx * (GW + 1.7) / 2, w = GW - 1.7;
-    add('wood', box(w, 0.26, 0.3, xc, 0.13, 0), mtx, 0.6);
-    add('red', box(w - 0.44, 2.9, 0.12, xc, 0.26 + 1.45, 0), mtx, 0.6);
-    add('wood', box(0.05, 2.9, 0.14, xc, 1.71, 0), mtx, 0.6);
-    add('wood', box(w, 0.18, 0.3, xc, 3.2, 0), mtx, 0.6);
-    add('plaster', box(w, 0.42, 0.2, xc, 3.5, 0), mtx, 0.8);
-    for (const sz of [-1, 1]) for (const x of [-0.5, 0.5]) for (const y of [0.9, 1.9, 2.8]) add('wallTile', box(0.11, 0.11, 0.04, xc + x, y, sz * 0.07), mtx, 0);
-    const [bx, bz] = toW(xc, 0);
-    colliders.push({ type: 'box', x: bx, z: bz, hx: w / 2, hz: 0.15, yaw: rot });
+  // two cross beams, a screen of red arrow shafts between them, taegeuk medallion and trident above
+  add('red', box(2 * GW + 0.5, 0.26, 0.26, 0, 4.55, 0), mtx, 0.6);
+  add('red', box(2 * GW + 0.9, 0.3, 0.3, 0, 5.55, 0), mtx, 0.6);
+  const n = Math.round(GW / 0.42);
+  for (let i = -n + 1; i < n; i++) {
+    if (i === 0) continue;
+    const x = (i * GW) / n;
+    add('red', box(0.045, 1.55, 0.045, x, 5.25, 0), mtx, 0);
+    const tip = new THREE.ConeGeometry(0.07, 0.28, 4);
+    tip.translate(x, 6.15, 0);
+    add('red', tip, mtx, 0);
   }
-  // open centre: lintel + the 홍살 arrow screen above the passage (red bars, taegeuk board)
-  add('wood', box(3.4, 0.24, 0.3, 0, 3.86, 0), mtx, 0.6);
-  for (let i = 0; i < 11; i++) add('red', box(0.05, 0.62, 0.05, -1.25 + i * 0.25, 4.3, 0), mtx, 0.6);
-  // beams + roofs: tall centre roof, lower side roofs
-  for (const z of cz) if (z) { add('dc', box(2 * GW + 0.4, 0.32, 0.28, 0, 3.8, z), mtx, 0.9); add('dc', box(3.8, 0.32, 0.28, 0, 4.45, z), mtx, 0.9); }
-  for (const x of cx) add('dc', box(0.28, 0.3, 2.9, x, Math.abs(x) < 2 ? 4.5 : 3.85, 0), mtx, 0.9);
-  roofParts(add, { A: 2.85, B: 2.6, OUT: 0.5, YE: 4.85, LIFT: 0.7, LP: 2.4, H: 7.1, XG: 1.4, VB: 0.5 }, res, mtx);
-  for (const sx of [-1, 1]) roofParts(add, { A: 1.8, B: 2.35, OUT: 0.35, YE: 4.15, LIFT: 0.45, LP: 2.4, H: 5.7, XG: 0.7, VB: 0.5 }, res * 0.7, mtx.clone().multiply(Mx(sx * 3.1, 0, 0)));
+  const disc = new THREE.CylinderGeometry(0.42, 0.42, 0.09, 18);
+  disc.rotateX(Math.PI / 2); disc.translate(0, 5.95, 0);
+  add('dc', disc, mtx, 0.9);
+  add('red', box(0.05, 0.6, 0.05, 0, 6.55, 0), mtx, 0);
+  for (const sx of [-1, 0, 1]) {
+    const pr = new THREE.ConeGeometry(0.05, 0.34, 4);
+    pr.translate(sx * 0.17, 6.9 + (sx ? -0.1 : 0), 0);
+    add('red', pr, mtx, 0);
+  }
+  add('red', box(0.42, 0.05, 0.05, 0, 6.7, 0), mtx, 0);
 }
 
 // ---------------------------------------------------------------- layout queries (terrain pads, clearing)
@@ -201,19 +206,26 @@ export function gatePos() { const P = SITES.precinct; return { x: pathX(P.z), z:
 // world-space wall lines of the precinct (+ the framing corner)
 export function templeWalls() {
   const P = SITES.precinct, g = gatePos();
-  const F = SITES.frameWall;
+  const F = SITES.frameWall, J = SITES.midJeongja.wall;
   return [
     // corners: the cross line runs to the outer face, the side line starts at its inner face (no notch)
     [P.x0 - 0.31, P.z, g.x - P.GW, P.z], [g.x + P.GW, P.z, P.x1 + 0.31, P.z],
     [P.x0, P.z - 0.31, P.x0, P.zBack], [P.x1, P.z - 0.31, P.x1, P.zBack],
     [F.x - 0.31, F.z, F.x + F.ax, F.z], [F.x, F.z - 0.31, F.x, F.z - F.az],
+    // the mid-ground 정자's wall corner (side line meets the precinct front wall's north face)
+    [J.x - 0.31, J.z0, J.x1, J.z0], [J.x, J.z0 - 0.31, J.x, J.z1],
   ];
 }
+// footprint of the mid-ground 정자 (7.8 x 6.8 base + full-width front ledge = one 7.8 x 7.8 box, +0.5 m local z)
+export function jeongjaRect() {
+  const J = SITES.midJeongja, c = Math.cos(J.rot), s = Math.sin(J.rot);
+  return { x: J.x + 0.5 * s, z: J.z + 0.5 * c, hx: 3.9, hz: 3.9, yaw: J.rot };
+}
+const templeRects = () => [...templeHalls().map(hallWorld), jeongjaRect()];
 // 0..1: how strongly the crop/ground is cleared by temple structures at (x,z)
 export function templeClear(x, z) {
   let k = 0;
-  for (const S of templeHalls()) {
-    const r = hallWorld(S);
+  for (const r of templeRects()) {
     const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
     const dx = x - r.x, dz = z - r.z;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
@@ -227,19 +239,18 @@ export function templeClear(x, z) {
     k = Math.max(k, 1 - THREE.MathUtils.smoothstep(d, 0.7, 1.7));
   }
   const g = gatePos();
-  const gd = Math.hypot(Math.max(Math.abs(x - g.x) - 5.0, 0), Math.max(Math.abs(z - g.z) - 2.0, 0));
+  const gd = Math.hypot(Math.max(Math.abs(x - g.x) - SITES.precinct.GW - 0.6, 0), Math.max(Math.abs(z - g.z) - 1.2, 0));
   k = Math.max(k, 1 - THREE.MathUtils.smoothstep(gd, 0.5, 2.0));
   return k;
 }
 // level pads: [{x, z, hx, hz, yaw}] rectangles the terrain is flattened under (halls + gate)
 export function templePads() {
   const g = gatePos();
-  return [...templeHalls().map(hallWorld), { x: g.x, z: g.z, hx: 5.3, hz: 2.2, yaw: 0 }];
+  return [...templeRects(), { x: g.x, z: g.z, hx: SITES.precinct.GW + 1.0, hz: 1.4, yaw: 0 }];
 }
 // is (x,z) within m metres of any temple structure (for props / trees exclusion)
 export function nearTemple(x, z, m = 1.5) {
-  for (const S of templeHalls()) {
-    const r = hallWorld(S);
+  for (const r of templeRects()) {
     const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
     const dx = x - r.x, dz = z - r.z;
     if (Math.abs(dx * c - dz * s) < r.hx + m && Math.abs(dx * s + dz * c) < r.hz + m) return true;
@@ -250,7 +261,7 @@ export function nearTemple(x, z, m = 1.5) {
     if (Math.hypot(x - x0 - vx * t, z - z0 - vz * t) < 0.31 + m) return true;
   }
   const g = gatePos();
-  return Math.abs(x - g.x) < 5 + m && Math.abs(z - g.z) < 1.8 + m;
+  return Math.abs(x - g.x) < SITES.precinct.GW + 0.6 + m && Math.abs(z - g.z) < 1.0 + m;
 }
 
 // ---------------------------------------------------------------- build everything

@@ -69,8 +69,6 @@ export function createLanterns(ctx, { heightAt, stoneMat, colliders }) {
     const th = (a * Math.PI) / 180;
     spots.push({ x: PLAZA.x + Math.sin(th) * r, z: PLAZA.z + Math.cos(th) * r, yaw: th });
   }
-  // one big 석등 framing the spawn view (left edge), placed after the rows so their indices stay the same
-  { const B = SITES.bigLantern; spots.push({ x: B.x, z: B.z, yaw: 0.3, k: B.k }); }
   const unlit = new Set([3, 6, 9]);
   const geo = lanternGeometry(ctx.quality.tier === 'high' ? 32 : 16);
   const body = new THREE.InstancedMesh(geo, stoneMat, spots.length);

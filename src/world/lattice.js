@@ -15,16 +15,17 @@ attribute vec4 aLat;  // u, v (m from the panel's lower left), pattern, lamp glo
 attribute vec3 aTu;   // panel u axis (object space)
 attribute vec2 aSize; // panel width, height (m)
 attribute vec3 aBar;  // bar colour (linear)
-varying vec4 vLat; varying vec3 vTuW; varying vec3 vNW; varying vec2 vSize; varying vec3 vBar;
+varying vec4 vLat; varying vec3 vTuW; varying vec3 vNW; varying vec2 vSize; varying vec3 vBar; varying vec3 vLW;
 `;
 const VERT_MAIN = /* glsl */ `
 vLat = aLat; vSize = aSize; vBar = aBar;
 vTuW = normalize(mat3(modelMatrix) * aTu);
 vNW = normalize(mat3(modelMatrix) * objectNormal);
+vLW = (modelMatrix * vec4(position, 1.0)).xyz;
 `;
 
 const FRAG_PARS = /* glsl */ `
-varying vec4 vLat; varying vec3 vTuW; varying vec3 vNW; varying vec2 vSize; varying vec3 vBar;
+varying vec4 vLat; varying vec3 vTuW; varying vec3 vNW; varying vec2 vSize; varying vec3 vBar; varying vec3 vLW;
 uniform vec3 uPaper; uniform vec3 uLamp; uniform vec3 uSunCol; uniform vec3 uSunW;
 // integral of a unit-period pulse train with duty w (pulse on [0,w))
 float pI(float x, float w) { return floor(x) * w + min(fract(x), w); }
@@ -131,7 +132,16 @@ const FRAG_COLOR = /* glsl */ `
   diffuseColor.rgb = mix(paper, vBar, latCov);
   // light through the paper: low sun behind the panel, and the lamp-lit rooms
   float open = 1.0 - latCov;
-  latEmit = uSunCol * uPaper * 0.22 * max(-sn, 0.0) * open + uLamp * vLat.w * open;
+  // lamp light through hanji is never flat: brightest low-centre where the lamp stands, each panel its own
+  // lamp strength, each pane a slightly different paper thickness, warmer at the dim edges
+  vec2 q = vLat.xy / max(vSize, vec2(0.05));
+  vec3 po = vLW - vTuW * vLat.x - vec3(0.0, vLat.y, 0.0);
+  float ph = fract(sin(dot(floor(po * 2.0 + 0.5), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float lampF = (0.6 + 0.45 * ph) * (0.45 + 0.85 * exp(-(pow((q.x - 0.5) * 2.2, 2.0) + pow((q.y - 0.35) * 1.8, 2.0))));
+  float ch = fract(sin(dot(floor(vLat.xy / 0.12), vec2(41.3, 289.1)) + ph * 17.0) * 15731.7);
+  lampF *= 0.82 + 0.3 * ch;
+  vec3 lampC = uLamp * mix(vec3(1.0, 0.72, 0.5), vec3(1.0, 1.05, 1.1), clamp(lampF - 0.5, 0.0, 1.0));
+  latEmit = uSunCol * uPaper * 0.22 * max(-sn, 0.0) * open + lampC * vLat.w * open * lampF;
 }
 `;
 
@@ -183,7 +193,7 @@ export function createLattice() {
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(latPert, 0.0)).xyz * (gl_FrontFacing ? 1.0 : -1.0));')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += latEmit;');
     };
-    mat.customProgramCacheKey = () => 'lattice-v1';
+    mat.customProgramCacheKey = () => 'lattice-v2';
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = 'lattice';
     mesh.receiveShadow = true;

@@ -489,8 +489,4 @@ export function createPines(ctx, { heightAt, maskAt, mats, colliders }) {
   };
   place(near, 1, ctx.quality.tier === 'high' ? 5 : 3, true);
   place(far, 0, 3, false);
-  // framing pine left of the spawn view: its long bough reaches out over the path (rotation fixed so the
-  // bough points toward the path; local x = bough direction)
-  const BP = SITES.boughPine;
-  place([{ x: BP.x, z: BP.z, s: BP.s, rot: BP.rot }], 1, 1, true, { bough: { ang: 0, len: 5.6 } });
 }

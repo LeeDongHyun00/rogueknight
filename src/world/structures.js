@@ -8,6 +8,7 @@ import { buildKoreanRoof } from './pavilion.js';
 import { latticeWindow, LAT } from './lattice.js';
 import { buildCompound } from './compound.js';
 import { buildTemple } from './temple.js';
+import { addBounce } from './bounce.js';
 import { SITES, pathX, BOUNDS, SPAWN, PATH_HALF } from './config.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -33,7 +34,7 @@ function roofParts(add, params, res, mtx) {
   for (const g of roof.top) add('tile', g, mtx, 0);
   for (const g of roof.under) add('soffit', g, mtx, 0);
   for (const g of roof.ridges) add('ridge', g, mtx, 0.5);
-  for (const g of roof.gables) add('red', g, mtx, 0.6);
+  for (const g of roof.gables) add('wood', g, mtx, 0.6);
 }
 
 const M = (x, y, z, ry = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, ry), new THREE.Vector3(s, s, s));
@@ -240,6 +241,22 @@ export function createStructures(ctx, { heightAt, terrainHeight, mats, colliders
   // mid-ground walled compounds (real-scale halls, gate, walls)
   // temple precinct across the path: walls, 솟을삼문, flanking halls, framing wall corner, far rooflines
   buildTemple(near.add, far.add, lattice, colliders, { terrainHeight, res: hi ? 0.6 : 0.3, resFar: hi ? 0.3 : 0.2, rand });
+  // mid-ground open 정자 left of the path with a hanging paper lamp (warm bounce on its columns and beams)
+  {
+    const J = SITES.midJeongja;
+    const y = terrainHeight(J.x, J.z) + 0.55;
+    const m = M(J.x, y, J.z, J.rot);
+    jeongja(near.add, m, colliders, J.x, J.z, J.rot, hi ? 0.55 : 0.35);
+    near.add('wood', box(0.46, 0.08, 0.46, 0, 3.36, 0), m, 0);
+    near.add('wood', box(0.46, 0.08, 0.46, 0, 3.94, 0), m, 0);
+    near.add('red', box(0.03, 0.62, 0.03, 0, 4.28, 0), m, 0);
+    for (let k = 0; k < 4; k++) {
+      const pm = m.clone().multiply(new THREE.Matrix4().makeRotationY((k * Math.PI) / 2)).multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.2));
+      lattice.panel(pm, -0.2, 3.4, 0, 0.4, 0.5, LAT.GRID, 1.6);
+    }
+    const q = new THREE.Vector3(0, 3.6, 0).applyMatrix4(m);
+    addBounce(q.x, q.y, q.z, 8, 1.5, 0.45);
+  }
   for (const S of [SITES.hallB]) {
     buildCompound(near.add, lattice, colliders, S, terrainHeight(S.x, S.z), hi ? 0.6 : 0.3);
     for (let k = 0; k < 7; k++) {
