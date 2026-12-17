@@ -4,7 +4,7 @@ var e=.85,t=.08;function n(){if(typeof window>`u`)return!1;try{if(window.matchMe
 .rkt-stick{position:absolute;left:0;top:0;width:var(--d);height:var(--d);margin:calc(var(--d)/-2) 0 0 calc(var(--d)/-2);border-radius:50%;
   background:radial-gradient(circle,rgba(8,9,14,.10) 0,rgba(8,9,14,.34) 62%,rgba(8,9,14,.46) 100%);
   box-shadow:inset 0 0 0 1.5px rgba(var(--g),.55),inset 0 0 0 5px rgba(8,9,14,.22),0 0 18px rgba(0,0,0,.35);
-  opacity:.26;transition:opacity .25s ease;will-change:transform}
+  opacity:.54;transition:opacity .25s ease;will-change:transform}
 .rkt-stick.live{opacity:1;transition:opacity .08s ease}
 .rkt-stick::before{content:"";position:absolute;inset:7.5%;border-radius:50%;border:1px dashed rgba(var(--g),.28)}
 .rkt-stick::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:rgba(var(--g),.5)}
@@ -24,7 +24,8 @@ var e=.85,t=.08;function n(){if(typeof window>`u`)return!1;try{if(window.matchMe
 .rkt-btn svg{width:46%;height:46%;stroke:rgba(var(--gl),.92);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
 .rkt-btn.down{transform:scale(.92);background:radial-gradient(circle at 50% 40%,rgba(120,92,40,.55),rgba(14,13,16,.7) 72%);
   box-shadow:inset 0 0 0 1.5px rgba(255,232,170,.95),inset 0 0 0 5px rgba(8,9,14,.25),inset 0 0 0 6px rgba(var(--gl),.4),0 0 16px rgba(var(--g),.5)}
-.rkt-btn .lbl{position:absolute;bottom:-1.35em;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.18em;color:rgba(var(--gl),.6);white-space:nowrap;text-shadow:0 1px 2px #000}
+.rkt-btn .lbl{position:absolute;bottom:-1.35em;left:50%;transform:translateX(-50%);font-size:11px;line-height:1.2;letter-spacing:.12em;color:#ffdfa0;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 3px #000;
+  padding:1px 5px;border-radius:6px;background:rgba(14,11,10,.7)}
 .rkt-btn.ready{box-shadow:0 0 0 1.5px rgba(var(--gl),.95),0 0 18px rgba(214,168,80,.55),inset 0 0 14px rgba(214,168,80,.25);animation:rkReady 1.1s ease-in-out infinite}
 .rkt-btn.ready .lbl{color:rgba(var(--gl),.95)}
 .rkt-btn.ready .lbl::after{content:" · 처단";color:#f3d08a}
