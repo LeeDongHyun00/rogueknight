@@ -1,4 +1,4 @@
-import{t as e}from"./GLTFLoader-fBvpoZdT.js";import{t}from"./meshopt_decoder.module-DDLmvpjg.js";import{D as n,E as r,Et as i,Ft as a,Nt as o,Pt as s,R as c,St as l,T as u,Yt as d,_ as f,b as ee,bt as p,d as m,dt as h,f as g,it as _,j as te,k as v,nt as ne,ot as re,pt as y,r as ie,s as ae,st as oe,tt as se,zt as ce}from"./index-BZHtzLCi.js";var b=`
+import{t as e}from"./GLTFLoader-Byb1Qchr.js";import{t}from"./meshopt_decoder.module-DDLmvpjg.js";import{D as n,E as r,Et as i,Ft as a,Nt as o,Pt as s,R as c,St as l,T as u,Yt as d,_ as f,b as ee,bt as p,d as m,dt as h,f as g,it as _,j as te,k as v,nt as ne,ot as re,pt as y,r as ie,s as ae,st as oe,tt as se,zt as ce}from"./index-DuU9DYfy.js";var b=`
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 `;function x(e,t,n,r={}){return new s({uniforms:e,vertexShader:t,fragmentShader:n,transparent:!0,depthWrite:!1,blending:2,side:r.side??2,toneMapped:!0,...r.extra})}var le=`
